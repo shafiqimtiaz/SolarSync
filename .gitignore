@@ -1,0 +1,13 @@
+# SolarSync - Haylou Solar LS05 BLE connection and data analysis app
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.aab
+*~

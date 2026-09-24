@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="solar_orange">#FFFF8C42</color>
+    <color name="solar_amber">#FFFFC107</color>
+    <color name="deep_space">#FF0D1117</color>
+    <color name="dark_surface">#FF161B22</color>
+</resources>
