@@ -5,9 +5,12 @@ import android.bluetooth.*
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.nio.ByteBuffer
@@ -59,7 +62,7 @@ class HaylouConnectionManager(private val context: Context) {
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager.adapter
-    private val scanner = bluetoothAdapter?.bluetoothLeScanner
+    private val scanner get() = bluetoothAdapter?.bluetoothLeScanner
 
     @Volatile private var gatt: BluetoothGatt? = null
     private var generalWriteChar: BluetoothGattCharacteristic? = null
@@ -152,6 +155,24 @@ class HaylouConnectionManager(private val context: Context) {
         connectSaved()
     }
 
+    /** Bonded and GATT-connected devices; a paired watch usually doesn't advertise. */
+    @SuppressLint("MissingPermission")
+    private fun seedKnownDevices(): List<ScannedDevice> {
+        val found = LinkedHashMap<String, ScannedDevice>()
+        try {
+            bluetoothAdapter?.bondedDevices?.forEach { d ->
+                if (d.type == BluetoothDevice.DEVICE_TYPE_CLASSIC) return@forEach
+                found[d.address] = ScannedDevice(d.name, d.address, null, ScannedDevice.Source.PAIRED)
+            }
+            bluetoothManager.getConnectedDevices(BluetoothProfile.GATT).forEach { d ->
+                found[d.address] = ScannedDevice(d.name ?: found[d.address]?.name, d.address, null, ScannedDevice.Source.CONNECTED)
+            }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Cannot list paired/connected devices without permission", e)
+        }
+        return found.values.toList()
+    }
+
     fun startScan() {
         if (isScanning) return
         val bleScanner = scanner
@@ -159,8 +180,20 @@ class HaylouConnectionManager(private val context: Context) {
             _connectionState.value = ConnectionState.Error("Bluetooth LE scanning is unavailable")
             return
         }
+        if (bluetoothAdapter?.isEnabled == false) {
+            _connectionState.value = ConnectionState.Error("Bluetooth is off")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
+        ) {
+            _connectionState.value =
+                ConnectionState.Error("Bluetooth permission is required — allow Nearby devices in app settings")
+            return
+        }
         isScanning = true
-        _discoveredDevices.value = emptyList()
+        _discoveredDevices.value = seedKnownDevices()
         _connectionState.value = ConnectionState.Scanning
 
         val settings = ScanSettings.Builder()
@@ -174,7 +207,8 @@ class HaylouConnectionManager(private val context: Context) {
                 _discoveredDevices.update { list ->
                     val index = list.indexOfFirst { it.address == address }
                     if (index >= 0) {
-                        val merged = ScannedDevice(name ?: list[index].name, address, result.rssi)
+                        val old = list[index]
+                        val merged = old.copy(name = name ?: old.name, rssi = result.rssi)
                         list.toMutableList().also { it[index] = merged }
                     } else {
                         list + ScannedDevice(name, address, result.rssi)

@@ -14,8 +14,12 @@ import java.util.concurrent.atomic.AtomicLong
 data class ScannedDevice(
     val name: String?,
     val address: String,
-    val rssi: Int
+    /** Signal strength in dBm; null for paired/connected entries not seen in a scan. */
+    val rssi: Int? = null,
+    val source: Source = Source.SCAN
 ) {
+    enum class Source { SCAN, PAIRED, CONNECTED }
+
     /** True if the advertised name looks like a Haylou / Solar watch. */
     val isLikelyWatch: Boolean
         get() {

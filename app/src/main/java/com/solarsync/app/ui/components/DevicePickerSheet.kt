@@ -26,6 +26,19 @@ fun DevicePickerSheet(
     onRescan: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        DevicePickerContent(devices, isScanning, errorMessage, onSelect, onRescan)
+    }
+}
+
+@Composable
+fun DevicePickerContent(
+    devices: List<ScannedDevice>,
+    isScanning: Boolean,
+    errorMessage: String?,
+    onSelect: (ScannedDevice) -> Unit,
+    onRescan: () -> Unit
+) {
     var showUnnamed by remember { mutableStateOf(false) }
 
     val visible = remember(devices, showUnnamed) {
@@ -33,11 +46,12 @@ fun DevicePickerSheet(
             .filter { showUnnamed || !it.name.isNullOrBlank() }
             .sortedWith(
                 compareByDescending<ScannedDevice> { it.isLikelyWatch }
-                    .thenByDescending { it.rssi }
+                    .thenByDescending { it.source != ScannedDevice.Source.SCAN }
+                    .thenByDescending { it.rssi ?: Int.MIN_VALUE }
             )
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Surface(color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(modifier = Modifier.padding(bottom = 24.dp)) {
             Row(
                 modifier = Modifier
@@ -77,6 +91,14 @@ fun DevicePickerSheet(
                 )
                 Switch(checked = showUnnamed, onCheckedChange = { showUnnamed = it })
             }
+            if (visible.isEmpty() && isScanning) {
+                Text(
+                    text = "Make sure Bluetooth is on and the watch is nearby. If the watch is connected to another app (Hello Haylou / Haylou Fun), close it first.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                )
+            }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -86,7 +108,14 @@ fun DevicePickerSheet(
                     ListItem(
                         headlineContent = { Text(device.name ?: "Unnamed device") },
                         supportingContent = { Text(device.address) },
-                        trailingContent = { Text("${device.rssi} dBm") },
+                        trailingContent = { Text(
+                                when (device.source) {
+                                    ScannedDevice.Source.CONNECTED -> "Connected to phone"
+                                    ScannedDevice.Source.PAIRED -> "Paired"
+                                    ScannedDevice.Source.SCAN -> device.rssi?.let { "$it dBm" } ?: ""
+                                },
+                                style = MaterialTheme.typography.labelMedium
+                            ) },
                         colors = ListItemDefaults.colors(
                             containerColor = if (device.isLikelyWatch)
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)

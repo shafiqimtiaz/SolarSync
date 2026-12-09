@@ -265,4 +265,22 @@ class ScreenshotTest {
             onSend = { _, _ -> null }
         )
     }
+
+    @Test
+    fun devicePicker() = capture("device_picker") {
+        com.solarsync.app.ui.components.DevicePickerContent(
+            devices = listOf(
+                com.solarsync.app.ble.ScannedDevice("MX Anywhere 3", "D4:11:22:33:44:55", -75),
+                com.solarsync.app.ble.ScannedDevice("AirPods", "AA:BB:CC:DD:EE:FF", -60),
+                com.solarsync.app.ble.ScannedDevice(
+                    "Haylou Solar", "C4:7C:8D:12:AB:34", null,
+                    com.solarsync.app.ble.ScannedDevice.Source.PAIRED
+                )
+            ),
+            isScanning = false,
+            errorMessage = null,
+            onSelect = {},
+            onRescan = {}
+        )
+    }
 }
