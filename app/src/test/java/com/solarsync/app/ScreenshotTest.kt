@@ -24,7 +24,14 @@ import com.solarsync.app.data.entity.StepEntity
 import com.solarsync.app.data.entity.WorkoutEntity
 import com.solarsync.app.domain.StatsRange
 import com.solarsync.app.domain.WorkoutSummary
+import com.solarsync.app.domain.caloriesKcal
+import com.solarsync.app.domain.distanceText
+import com.solarsync.app.domain.maxHeartRate
+import com.solarsync.app.domain.weekInsight
 import com.solarsync.app.domain.workoutStats
+import com.solarsync.app.domain.zoneMinutes
+import com.solarsync.app.viewmodel.InsightsUiState
+import com.solarsync.app.viewmodel.WatchUiState
 import com.solarsync.app.settings.AppEntry
 import com.solarsync.app.health.AutostartHelp
 import com.solarsync.app.health.HealthId
@@ -391,6 +398,76 @@ class ScreenshotTest {
                 onSyncClick = {}
             )
         }
+    }
+
+    private val watchState = WatchUiState(
+        connection = ConnectionState.Connected,
+        device = SavedDevice("C4:7C:8D:12:AB:34", "Haylou Solar LS05"),
+        battery = 84,
+        batteryAt = millis(14, 5),
+        drainPerHour = 0.4f,
+        timeLeft = "About 8 days left",
+        firmware = "RH208DV000924",
+        lastSyncMs = millis(14, 2)
+    )
+
+    private fun insightsState(): InsightsUiState {
+        val summaries = fakeSummaries()
+        val week = weekInsight(summaries, today, 8000)
+        val maxHr = maxHeartRate(30)
+        val distance = distanceText(week.steps, 172, metric = true)
+        return InsightsUiState(
+            hasData = true,
+            week = week,
+            distance = distance.first,
+            distanceUnit = distance.second,
+            calories = caloriesKcal(week.steps, 68),
+            maxHr = maxHr,
+            zones = zoneMinutes(fakeHeartRates(), maxHr),
+            hasZoneHistory = true,
+            allTimeSteps = 336_430,
+            daysTracked = 45
+        )
+    }
+
+    @Test
+    fun moreTab() = capture("more") {
+        Framed(Routes.MORE) {
+            MoreContent(
+                watchState, {}, {}, {}, {}, {}, {}, {},
+                nowProvider = { millis(14, 10) }
+            )
+        }
+    }
+
+    /** Five tabs at the largest common font size: every label must stay readable, none may clip. */
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun moreTabFontScale15() = capture("more_font_1_5", fontScale = 1.5f) {
+        Framed(Routes.MORE) {
+            MoreContent(
+                watchState, {}, {}, {}, {}, {}, {}, {},
+                nowProvider = { millis(14, 10) }
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun watch() = capture("watch") {
+        Framed(Routes.WATCH) {
+            WatchContent(
+                watchState, onBack = {}, onOpenHealth = {}, onSync = {},
+                onConnect = {}, onDisconnect = {}, onForget = {},
+                nowProvider = { millis(14, 10) }
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
+    fun insights() = capture("insights") {
+        Framed(Routes.INSIGHTS) { InsightsContent(insightsState(), onBack = {}) }
     }
 
     @Test

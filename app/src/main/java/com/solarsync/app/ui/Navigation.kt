@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
@@ -43,18 +44,33 @@ object Routes {
     const val SETTINGS = "settings"
     const val DEBUG = "debug"
     const val CONNECTION_HEALTH = "connection_health"
+    const val MORE = "more"
+    const val WATCH = "watch"
+    const val INSIGHTS = "insights"
     const val DAY_DETAIL = "day/{date}"
 
     fun dayDetail(date: LocalDate) = "day/$date"
 }
 
-private data class TopLevelTab(val route: String, val label: String, val icon: ImageVector)
+/** [alsoSelects] are screens that open from this tab; the tab stays selected while they show. */
+private data class TopLevelTab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+    val alsoSelects: Set<String> = emptySet()
+) {
+    fun isSelected(route: String?): Boolean = route == this.route || route in alsoSelects
+}
 
 private val tabs = listOf(
-    TopLevelTab(Routes.DASHBOARD, "Today", Icons.Rounded.WbSunny),
+    TopLevelTab(Routes.DASHBOARD, "Today", Icons.Rounded.WbSunny, setOf(Routes.BATTERY)),
     TopLevelTab(Routes.HEART_RATE, "Heart", Icons.Rounded.Favorite),
     TopLevelTab(Routes.STEPS, "Steps", Icons.AutoMirrored.Rounded.DirectionsWalk),
-    TopLevelTab(Routes.TRENDS, "Trends", Icons.Rounded.Timeline)
+    TopLevelTab(Routes.TRENDS, "Trends", Icons.Rounded.Timeline, setOf(Routes.DAY_DETAIL)),
+    TopLevelTab(
+        Routes.MORE, "More", Icons.Rounded.MoreHoriz,
+        setOf(Routes.WATCH, Routes.INSIGHTS, Routes.WORKOUTS)
+    )
 )
 
 @Composable
@@ -69,9 +85,7 @@ fun SolarBottomBar(
         tonalElevation = 0.dp
     ) {
         tabs.forEach { tab ->
-            val selected = selectedRoute == tab.route ||
-                (tab.route == Routes.DASHBOARD && selectedRoute == Routes.BATTERY) ||
-                (tab.route == Routes.TRENDS && selectedRoute == Routes.DAY_DETAIL)
+            val selected = tab.isSelected(selectedRoute)
             NavigationBarItem(
                 selected = selected,
                 onClick = { onTabClick(tab.route) },
@@ -135,6 +149,24 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onNavigateToHealth = { navController.navigate(Routes.CONNECTION_HEALTH) }
                 )
             }
+            composable(Routes.MORE) {
+                MoreScreen(
+                    onOpenWatch = { navController.navigate(Routes.WATCH) },
+                    onOpenInsights = { navController.navigate(Routes.INSIGHTS) },
+                    onOpenWorkouts = { navController.navigate(Routes.WORKOUTS) },
+                    onOpenBattery = { navController.navigate(Routes.BATTERY) },
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                    onOpenHealth = { navController.navigate(Routes.CONNECTION_HEALTH) },
+                    onOpenDebug = { navController.navigate(Routes.DEBUG) }
+                )
+            }
+            composable(Routes.WATCH) {
+                WatchScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenHealth = { navController.navigate(Routes.CONNECTION_HEALTH) }
+                )
+            }
+            composable(Routes.INSIGHTS) { InsightsScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.HEART_RATE) { HeartRateScreen() }
             composable(Routes.STEPS) { StepsScreen() }
             composable(Routes.BATTERY) { BatteryScreen(onBack = { navController.popBackStack() }) }

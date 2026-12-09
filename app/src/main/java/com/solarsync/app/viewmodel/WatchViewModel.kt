@@ -1,0 +1,90 @@
+package com.solarsync.app.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
+import com.solarsync.app.ble.SavedDevice
+import com.solarsync.app.domain.batteryDrainPerHour
+import com.solarsync.app.domain.batteryTimeLeftText
+import com.solarsync.app.repository.SensorRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
+import javax.inject.Inject
+
+/** Everything the Watch screen and the More tab show about the saved watch. */
+data class WatchUiState(
+    val connection: ConnectionState = ConnectionState.Disconnected,
+    val device: SavedDevice? = null,
+    val battery: Int? = null,
+    /** When the latest battery level arrived. */
+    val batteryAt: Long? = null,
+    val drainPerHour: Float? = null,
+    /** \"About 9 days left\" from the 14-day battery history; null until there is a drain. */
+    val timeLeft: String? = null,
+    val firmware: String? = null,
+    val lastSyncMs: Long = 0L,
+    val isSyncing: Boolean = false
+)
+
+@HiltViewModel
+class WatchViewModel @Inject constructor(
+    private val repository: SensorRepository
+) : ViewModel() {
+
+    private val batteryHistory = repository.getBatteryHistory(
+        System.currentTimeMillis() - HISTORY_MS,
+        Long.MAX_VALUE
+    )
+
+    private val battery = combine(
+        repository.batteryLevel,
+        repository.getLatestBattery(),
+        batteryHistory
+    ) { level, latest, history ->
+        // After a restart the live level is null until the watch answers; the stored reading fills the gap.
+        val percent = level ?: latest?.percent
+        val drain = batteryDrainPerHour(history)
+        BatteryInfo(percent, latest?.timestamp, drain, batteryTimeLeftText(percent, drain))
+    }.flowOn(Dispatchers.Default)
+
+    private val details = combine(
+        repository.firmwareVersion,
+        repository.lastSyncMs,
+        repository.isSyncing
+    ) { firmware, lastSync, syncing -> Triple(firmware, lastSync, syncing) }
+
+    val state: StateFlow<WatchUiState> = combine(
+        repository.connectionState,
+        repository.savedDevice,
+        battery,
+        details
+    ) { connection, device, b, d ->
+        WatchUiState(
+            connection = connection,
+            device = device,
+            battery = b.percent,
+            batteryAt = b.at,
+            drainPerHour = b.drain,
+            timeLeft = b.timeLeft,
+            firmware = d.first,
+            lastSyncMs = d.second,
+            isSyncing = d.third
+        )
+    }.stateIn(viewModelScope, WhileUiSubscribed, WatchUiState())
+
+    fun syncNow() = repository.syncAllData()
+    fun connect() = repository.connectSaved()
+    fun disconnect() = repository.disconnect()
+    fun forget() = repository.forgetDevice()
+
+    private data class BatteryInfo(val percent: Int?, val at: Long?, val drain: Float?, val timeLeft: String?)
+
+    private companion object {
+        /** Two weeks of readings is enough to average the drain without the first days dominating. */
+        const val HISTORY_MS = 14L * 24 * 60 * 60 * 1000
+    }
+}

@@ -104,4 +104,16 @@ class ChartMathTest {
         // unordered input
         assertEquals(10f, batteryDrainPerHour(listOf(BatteryEntity(hour, 80), BatteryEntity(0, 90)))!!, 1e-4f)
     }
+
+    @Test
+    fun batteryTimeLeftUsesTheDrainRate() {
+        assertEquals(90f / 0.4f / 24f, batteryDaysLeft(90, 0.4f)!!, 1e-4f)
+        assertEquals("About 9 days left", batteryTimeLeftText(90, 0.4f))
+        assertEquals("About 1 day left", batteryTimeLeftText(24, 1f))
+        assertEquals("Less than a day left", batteryTimeLeftText(10, 1f))
+        assertNull(batteryDaysLeft(null, 0.4f))
+        assertNull(batteryDaysLeft(90, null))
+        assertNull(batteryDaysLeft(90, 0f))
+        assertNull(batteryTimeLeftText(null, null))
+    }
 }

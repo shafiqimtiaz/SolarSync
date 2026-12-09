@@ -298,4 +298,38 @@ class HealthMathTest {
         assertEquals("\"say \"\"hi\"\"\"", csvField("say \"hi\""))
         assertEquals("a,,3", csvLine("a", null, 3))
     }
+
+    // ---- insights ----
+
+    @Test
+    fun weekInsightTotalsGoalsBestDayAndStreak() {
+        fun summary(daysAgo: Long, steps: Int) = DailySummaryEntity(
+            date = today.minusDays(daysAgo).toString(),
+            totalSteps = steps, avgHeartRate = 70f, maxHeartRate = 120, minHeartRate = 60,
+            activeMinutes = 30, lastUpdated = 0L, restingHeartRate = 55
+        )
+        val summaries = listOf(
+            summary(0, 9000), summary(1, 5000), summary(2, 10_000),
+            summary(3, 5000), summary(4, 5000), summary(5, 5000), summary(6, 5000)
+        )
+        val insight = weekInsight(summaries, today, goal = 8000)
+        assertEquals(44_000, insight.steps)
+        assertEquals(7, insight.daysWithData)
+        assertEquals(2, insight.goalDays)
+        assertEquals(today.minusDays(2), insight.bestDay)
+        assertEquals(10_000, insight.bestSteps)
+        assertEquals(1, insight.streak)
+        assertEquals(55, insight.resting)
+        assertEquals(3, insight.notes.size)
+    }
+
+    @Test
+    fun weekInsightWithoutDataHasNoNotes() {
+        val insight = weekInsight(emptyList(), today, goal = 8000)
+        assertEquals(0, insight.steps)
+        assertEquals(0, insight.daysWithData)
+        assertNull(insight.bestDay)
+        assertNull(insight.resting)
+        assertTrue(insight.notes.isEmpty())
+    }
 }
