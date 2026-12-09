@@ -24,6 +24,9 @@ data class WatchSettings(
     val hrMonitoring: Boolean
 )
 
+private const val HEALTH_CONNECT_ENABLED = "health_connect_enabled"
+private const val HEALTH_LAST_SYNC_AT = "health_last_sync_at"
+
 /** Settings kept in SharedPreferences (written with apply(), never commit()). The files are preloaded in SolarSyncApp. */
 @Singleton
 class SettingsRepository @Inject constructor(@ApplicationContext context: Context) {
@@ -109,6 +112,47 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val weatherCity: StateFlow<String> = _weatherCity.asStateFlow()
     fun setWeatherCity(v: String) = put(_weatherCity, v) { putString(WEATHER_CITY, v) }
 
+    private val _webhookUrl = MutableStateFlow(prefs.getString(WEBHOOK_URL, "") ?: "")
+    /** HTTPS address that rules and macros call. Empty means no webhook. */
+    val webhookUrl: StateFlow<String> = _webhookUrl.asStateFlow()
+    fun setWebhookUrl(v: String) = put(_webhookUrl, v.trim()) { putString(WEBHOOK_URL, v.trim()) }
+
+    private val _webhookHeaderName = MutableStateFlow(prefs.getString(WEBHOOK_HEADER_NAME, "") ?: "")
+    /** Optional request header, e.g. "Authorization". */
+    val webhookHeaderName: StateFlow<String> = _webhookHeaderName.asStateFlow()
+    fun setWebhookHeaderName(v: String) = put(_webhookHeaderName, v.trim()) { putString(WEBHOOK_HEADER_NAME, v.trim()) }
+
+    private val _webhookHeaderValue = MutableStateFlow(prefs.getString(WEBHOOK_HEADER_VALUE, "") ?: "")
+    /** Optional header value, e.g. "Bearer abc123". */
+    val webhookHeaderValue: StateFlow<String> = _webhookHeaderValue.asStateFlow()
+    fun setWebhookHeaderValue(v: String) = put(_webhookHeaderValue, v.trim()) { putString(WEBHOOK_HEADER_VALUE, v.trim()) }
+
+    private val _macroEnabled = MutableStateFlow(prefs.getBoolean(MACRO_ENABLED, false))
+    /** When no media plays, the watch music buttons run the macro actions instead of media keys. */
+    val macroEnabled: StateFlow<Boolean> = _macroEnabled.asStateFlow()
+    fun setMacroEnabled(v: Boolean) = put(_macroEnabled, v) { putBoolean(MACRO_ENABLED, v) }
+
+    // Stored by enum name; "NONE" is the safe default for every button.
+    private val _macroPlayPause = MutableStateFlow(prefs.getString(MACRO_PLAY_PAUSE, null) ?: "NONE")
+    val macroPlayPause: StateFlow<String> = _macroPlayPause.asStateFlow()
+    fun setMacroPlayPause(v: String) = put(_macroPlayPause, v) { putString(MACRO_PLAY_PAUSE, v) }
+
+    private val _macroNext = MutableStateFlow(prefs.getString(MACRO_NEXT, null) ?: "NONE")
+    val macroNext: StateFlow<String> = _macroNext.asStateFlow()
+    fun setMacroNext(v: String) = put(_macroNext, v) { putString(MACRO_NEXT, v) }
+
+    private val _macroPrevious = MutableStateFlow(prefs.getString(MACRO_PREVIOUS, null) ?: "NONE")
+    val macroPrevious: StateFlow<String> = _macroPrevious.asStateFlow()
+    fun setMacroPrevious(v: String) = put(_macroPrevious, v) { putString(MACRO_PREVIOUS, v) }
+
+    private val _healthConnectEnabled = MutableStateFlow(prefs.getBoolean(HEALTH_CONNECT_ENABLED, false))
+    val healthConnectEnabled: StateFlow<Boolean> = _healthConnectEnabled.asStateFlow()
+    fun setHealthConnectEnabled(v: Boolean) = put(_healthConnectEnabled, v) { putBoolean(HEALTH_CONNECT_ENABLED, v) }
+
+    private val _healthLastSyncAt = MutableStateFlow(prefs.getLong(HEALTH_LAST_SYNC_AT, 0L))
+    val healthLastSyncAt: StateFlow<Long> = _healthLastSyncAt.asStateFlow()
+    fun setHealthLastSyncAt(v: Long) = put(_healthLastSyncAt, v) { putLong(HEALTH_LAST_SYNC_AT, v) }
+
     private val _lastSyncMs = MutableStateFlow(prefs.getLong(LAST_SYNC_MS, 0L))
     /** When watch data last arrived (0 = never). */
     val lastSyncMs: StateFlow<Long> = _lastSyncMs.asStateFlow()
@@ -154,5 +198,12 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val WEATHER_ENABLED = "weather_enabled"
         const val WEATHER_CITY = "weather_city"
         const val LAST_SYNC_MS = "last_sync_ms"
+        const val WEBHOOK_URL = "webhook_url"
+        const val WEBHOOK_HEADER_NAME = "webhook_header_name"
+        const val WEBHOOK_HEADER_VALUE = "webhook_header_value"
+        const val MACRO_ENABLED = "macro_enabled"
+        const val MACRO_PLAY_PAUSE = "macro_play_pause"
+        const val MACRO_NEXT = "macro_next"
+        const val MACRO_PREVIOUS = "macro_previous"
     }
 }

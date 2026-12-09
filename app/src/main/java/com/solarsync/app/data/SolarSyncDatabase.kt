@@ -15,9 +15,11 @@ import com.solarsync.app.data.entity.*
         DailySummaryEntity::class,
         MinuteStepEntity::class,
         RawPacketEntity::class,
-        WorkoutEntity::class
+        WorkoutEntity::class,
+        RuleEntity::class,
+        TrackPointEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class SolarSyncDatabase : RoomDatabase() {
@@ -28,6 +30,8 @@ abstract class SolarSyncDatabase : RoomDatabase() {
     abstract fun minuteStepDao(): MinuteStepDao
     abstract fun rawPacketDao(): RawPacketDao
     abstract fun workoutDao(): WorkoutDao
+    abstract fun ruleDao(): RuleDao
+    abstract fun trackDao(): TrackDao
 
     companion object {
         /**
@@ -43,6 +47,24 @@ abstract class SolarSyncDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `daily_summary` ADD COLUMN `restingHeartRate` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("INSERT OR REPLACE INTO minute_steps (timestamp, steps) SELECT timestamp, steps FROM steps WHERE minute != 0")
                 db.execSQL("DELETE FROM steps WHERE minute != 0")
+            }
+        }
+
+        /** v3: local automation rules and GPS track points. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rules` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `conditionKind` TEXT NOT NULL, " +
+                        "`threshold` INTEGER NOT NULL, `durationSec` INTEGER NOT NULL, `actionKind` TEXT NOT NULL, " +
+                        "`actionText` TEXT NOT NULL, `cooldownMin` INTEGER NOT NULL, `lastFiredAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `track_points` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`workoutId` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, `lat` REAL NOT NULL, " +
+                        "`lon` REAL NOT NULL, `altitude` REAL, `accuracy` REAL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_track_points_workoutId` ON `track_points` (`workoutId`)")
             }
         }
     }

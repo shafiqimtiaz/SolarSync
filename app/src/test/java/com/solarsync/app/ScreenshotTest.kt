@@ -537,6 +537,106 @@ class ScreenshotTest {
     }
 
     @Test
+    fun settingsHealthConnect() = capture("settings_health") {
+        SettingsContent(
+            settingsState.copy(
+                healthConnect = com.solarsync.app.health.HealthConnectUi(enabled = true, granted = false)
+            ),
+            object : SettingsActions {}, fakeApps, onBack = {},
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 4)
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun automation() = capture("automation") {
+        AutomationContent(
+            rules = listOf(
+                com.solarsync.app.domain.Rule(
+                    id = 1, name = "High heart rate",
+                    condition = com.solarsync.app.domain.RuleConditionKind.HR_ABOVE,
+                    threshold = 120, durationSec = 30,
+                    action = com.solarsync.app.domain.RuleActionKind.WATCH_ALERT,
+                    actionText = "Easy there", cooldownMin = 15
+                ),
+                com.solarsync.app.domain.Rule(
+                    id = 2, name = "Desk reminder",
+                    condition = com.solarsync.app.domain.RuleConditionKind.NO_STEPS,
+                    threshold = 45, durationSec = 0,
+                    action = com.solarsync.app.domain.RuleActionKind.RING_PHONE,
+                    cooldownMin = 60
+                )
+            ),
+            webhookUrl = "https://ntfy.sh/solarsync-demo",
+            headerName = "Title",
+            headerValue = "SolarSync",
+            webhookStatus = "Sent (HTTP 200).",
+            testing = false,
+            dndAccess = true,
+            macroEnabled = true,
+            macroPlayPause = "WEBHOOK",
+            macroNext = "CAMERA",
+            macroPrevious = "NONE"
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun automationEmpty() = capture("automation_empty") {
+        AutomationContent(
+            rules = emptyList(),
+            webhookUrl = "",
+            headerName = "",
+            headerValue = "",
+            webhookStatus = null,
+            testing = false,
+            dndAccess = false,
+            macroEnabled = false,
+            macroPlayPause = "NONE",
+            macroNext = "NONE",
+            macroPrevious = "NONE"
+        )
+    }
+
+    @Test
+    fun automationFontScale15() = capture("automation_font_1_5", fontScale = 1.5f) {
+        AutomationContent(
+            rules = listOf(
+                com.solarsync.app.domain.Rule(
+                    id = 1, name = "High heart rate during training",
+                    condition = com.solarsync.app.domain.RuleConditionKind.HR_ABOVE,
+                    threshold = 120, durationSec = 30,
+                    action = com.solarsync.app.domain.RuleActionKind.WATCH_ALERT,
+                    actionText = "Easy there", cooldownMin = 15
+                )
+            ),
+            webhookUrl = "https://ntfy.sh/solarsync-demo",
+            headerName = "Title",
+            headerValue = "SolarSync",
+            webhookStatus = null,
+            testing = false,
+            dndAccess = false,
+            macroEnabled = true,
+            macroPlayPause = "WEBHOOK",
+            macroNext = "CAMERA",
+            macroPrevious = "NONE"
+        )
+    }
+
+    @Test
+    fun workoutsLive() = capture("workouts_live") {
+        WorkoutsContent(
+            workouts = emptyList(),
+            onBack = {},
+            activeStartMs = System.currentTimeMillis() - 1_260_000,
+            activeDistanceMeters = 2_340.0,
+            activeHeartRate = 112,
+            onStartLive = {},
+            onStopLive = {}
+        )
+    }
+
+    @Test
     fun appPicker() = capture("app_picker") {
         Box(modifier = Modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.surface).padding(top = 20.dp)) {
             AppPickerContent(fakeApps, settingsState.forwardedApps, onToggle = {})

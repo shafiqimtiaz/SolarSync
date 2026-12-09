@@ -35,6 +35,7 @@ fun MoreScreen(
     onOpenSettings: () -> Unit,
     onOpenHealth: () -> Unit,
     onOpenDebug: () -> Unit,
+    onOpenAutomation: () -> Unit,
     viewModel: WatchViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -46,7 +47,8 @@ fun MoreScreen(
         onOpenBattery = onOpenBattery,
         onOpenSettings = onOpenSettings,
         onOpenHealth = onOpenHealth,
-        onOpenDebug = onOpenDebug
+        onOpenDebug = onOpenDebug,
+        onOpenAutomation = onOpenAutomation
     )
 }
 
@@ -60,6 +62,7 @@ fun MoreContent(
     onOpenSettings: () -> Unit,
     onOpenHealth: () -> Unit,
     onOpenDebug: () -> Unit,
+    onOpenAutomation: () -> Unit = {},
     modifier: Modifier = Modifier,
     nowProvider: () -> Long = System::currentTimeMillis
 ) {
@@ -88,6 +91,11 @@ fun MoreContent(
                     ActionRow(
                         "Battery", onClick = onOpenBattery,
                         subtitle = "Charge level and drain today"
+                    )
+                    SettingsDivider()
+                    ActionRow(
+                        "Automation", onClick = onOpenAutomation,
+                        subtitle = "Rules, webhook and macro pad"
                     )
                 }
             }

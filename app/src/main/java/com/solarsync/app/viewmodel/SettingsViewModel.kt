@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.solarsync.app.export.CsvExporter
 import com.solarsync.app.health.ConnectionHealthMonitor
+import com.solarsync.app.health.HealthConnectUi
+import com.solarsync.app.health.HealthSyncManager
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.AppEntry
 import com.solarsync.app.settings.SettingsRepository
@@ -26,7 +28,8 @@ class SettingsViewModel @Inject constructor(
     val settings: SettingsRepository,
     private val repository: SensorRepository,
     private val exporter: CsvExporter,
-    private val health: ConnectionHealthMonitor
+    private val health: ConnectionHealthMonitor,
+    private val healthSync: HealthSyncManager
 ) : ViewModel() {
 
     val savedDevice = repository.savedDevice
@@ -43,8 +46,56 @@ class SettingsViewModel @Inject constructor(
     private val _sendingWeather = MutableStateFlow(false)
     val sendingWeather: StateFlow<Boolean> = _sendingWeather.asStateFlow()
 
+    private val _healthConnect = MutableStateFlow(HealthConnectUi())
+    val healthConnect: StateFlow<HealthConnectUi> = _healthConnect.asStateFlow()
+
     init {
         viewModelScope.launch { _apps.value = withContext(Dispatchers.IO) { loadLaunchableApps(context) } }
+        refreshHealthConnect()
+    }
+
+    fun refreshHealthConnect() {
+        viewModelScope.launch {
+            val status = healthSync.status()
+            _healthConnect.value = _healthConnect.value.copy(
+                enabled = status.enabled,
+                available = status.available,
+                granted = status.granted,
+                lastSyncAt = status.lastSyncAt
+            )
+        }
+    }
+
+    /** Permission strings for the Health Connect request screen. */
+    fun healthPermissions(): Set<String> = healthSync.permissions
+
+    fun setHealthConnectEnabled(v: Boolean) {
+        settings.setHealthConnectEnabled(v)
+        _healthConnect.value = _healthConnect.value.copy(enabled = v, message = null)
+        if (v) {
+            refreshHealthConnect()
+            if (_healthConnect.value.granted) syncHealthConnect()
+        }
+    }
+
+    fun healthAccessDenied() {
+        _healthConnect.value = _healthConnect.value.copy(message = "Access was not allowed.")
+    }
+
+    fun syncHealthConnect() {
+        if (_healthConnect.value.busy) return
+        viewModelScope.launch {
+            _healthConnect.value = _healthConnect.value.copy(busy = true, message = null)
+            val result = healthSync.sync()
+            val status = healthSync.status()
+            _healthConnect.value = _healthConnect.value.copy(
+                busy = false,
+                available = status.available,
+                granted = status.granted,
+                lastSyncAt = status.lastSyncAt,
+                message = result.message
+            )
+        }
     }
 
     fun sendWeatherNow() {

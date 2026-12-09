@@ -47,6 +47,7 @@ object Routes {
     const val MORE = "more"
     const val WATCH = "watch"
     const val INSIGHTS = "insights"
+    const val AUTOMATION = "automation"
     const val DAY_DETAIL = "day/{date}"
 
     fun dayDetail(date: LocalDate) = "day/$date"
@@ -69,7 +70,7 @@ private val tabs = listOf(
     TopLevelTab(Routes.TRENDS, "Trends", Icons.Rounded.Timeline, setOf(Routes.DAY_DETAIL)),
     TopLevelTab(
         Routes.MORE, "More", Icons.Rounded.MoreHoriz,
-        setOf(Routes.WATCH, Routes.INSIGHTS, Routes.WORKOUTS)
+        setOf(Routes.WATCH, Routes.INSIGHTS, Routes.WORKOUTS, Routes.AUTOMATION)
     )
 )
 
@@ -157,9 +158,11 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onOpenBattery = { navController.navigate(Routes.BATTERY) },
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                     onOpenHealth = { navController.navigate(Routes.CONNECTION_HEALTH) },
-                    onOpenDebug = { navController.navigate(Routes.DEBUG) }
+                    onOpenDebug = { navController.navigate(Routes.DEBUG) },
+                    onOpenAutomation = { navController.navigate(Routes.AUTOMATION) }
                 )
             }
+            composable(Routes.AUTOMATION) { AutomationScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.WATCH) {
                 WatchScreen(
                     onBack = { navController.popBackStack() },
@@ -185,7 +188,8 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                 SettingsScreen(
                     onBack = { navController.popBackStack() },
                     onOpenDebug = { navController.navigate(Routes.DEBUG) },
-                    onOpenHealth = { navController.navigate(Routes.CONNECTION_HEALTH) }
+                    onOpenHealth = { navController.navigate(Routes.CONNECTION_HEALTH) },
+                    onOpenAutomation = { navController.navigate(Routes.AUTOMATION) }
                 )
             }
             composable(Routes.CONNECTION_HEALTH) { ConnectionHealthScreen(onBack = { navController.popBackStack() }) }

@@ -22,6 +22,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.solarsync.app.MainActivity
 import com.solarsync.app.R
+import com.solarsync.app.automation.MacroPad
+import com.solarsync.app.automation.RuleRunner
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.SensorData.WatchAction
 import com.solarsync.app.ble.hasBluetoothConnectPermission
@@ -43,6 +45,8 @@ class WatchConnectionService : Service() {
 
     @Inject lateinit var repository: SensorRepository
     @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var macroPad: MacroPad
+    @Inject lateinit var ruleRunner: RuleRunner
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate +
@@ -91,6 +95,7 @@ class WatchConnectionService : Service() {
             }
         }
         scope.launch { runWeatherUpdates() }
+        scope.launch { runRules() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -195,12 +200,19 @@ class WatchConnectionService : Service() {
     private fun handleWatchAction(kind: WatchAction.Kind) {
         when (kind) {
             WatchAction.Kind.FIND_PHONE -> if (settings.findPhone.value) startFindPhone()
-            WatchAction.Kind.PLAY_PAUSE -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-            WatchAction.Kind.NEXT -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
-            WatchAction.Kind.PREVIOUS -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            WatchAction.Kind.PLAY_PAUSE -> mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            WatchAction.Kind.NEXT -> mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_NEXT)
+            WatchAction.Kind.PREVIOUS -> mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             // Ending a call needs a dangerous permission (ANSWER_PHONE_CALLS); not supported.
             WatchAction.Kind.HANG_UP -> Log.i(TAG, "Watch asked to hang up the call (ignored)")
         }
+    }
+
+    /** A macro takes the press only when no player is active, so music control keeps working. */
+    private fun mediaOrMacro(kind: WatchAction.Kind, keyCode: Int) {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (!audio.isMusicActive && macroPad.handle(kind)) return
+        sendMediaKey(keyCode)
     }
 
     private fun sendMediaKey(keyCode: Int) {
@@ -321,6 +333,21 @@ class WatchConnectionService : Service() {
         repository.sendAlert(ALERT_TYPE_MESSAGE, text)
     }
 
+    // ---- Local rules ----
+
+    private suspend fun runRules() {
+        while (true) {
+            try {
+                ruleRunner.tick()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Rule tick failed", e)
+            }
+            delay(RULE_TICK_MS)
+        }
+    }
+
     // ---- Weather ----
 
     private suspend fun runWeatherUpdates() {
@@ -353,6 +380,7 @@ class WatchConnectionService : Service() {
         private const val ALERT_TYPE_MESSAGE = 0x04
         private const val HOUR_MS = 60L * 60 * 1000
         private const val INACTIVITY_CHECK_MS = 5L * 60 * 1000
+        private const val RULE_TICK_MS = 15_000L
         private const val FIND_PHONE_MAX_MS = 30_000L
         private const val WEATHER_INTERVAL_MS = 2L * HOUR_MS
         private const val WEATHER_RETRY_MS = 15L * 60 * 1000

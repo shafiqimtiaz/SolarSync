@@ -16,9 +16,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Room 1 -> 2. The v1 schema file (schemas/1.json) was never exported, so the v1 database is created by hand
+ * Room 1 -> 2 -> 3. The v1 schema file (schemas/1.json) was never exported, so the v1 database is created by hand
  * from the entity definitions of commit 5c1aa99 (the last version-1 commit) through the plain SupportSQLite API.
- * Opening it with the real Room database then runs MIGRATION_1_2 and Room's own schema validation against v2.
+ * Opening it with the real Room database then runs both migrations and Room's own schema validation against v3.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -64,7 +64,7 @@ class MigrationTest {
 
     private fun open(): SolarSyncDatabase =
         Room.databaseBuilder(context, SolarSyncDatabase::class.java, name)
-            .addMigrations(SolarSyncDatabase.MIGRATION_1_2)
+            .addMigrations(SolarSyncDatabase.MIGRATION_1_2, SolarSyncDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
@@ -90,6 +90,8 @@ class MigrationTest {
             assertEquals(0, db.count("SELECT COUNT(*) FROM workouts"))
             assertEquals(0, db.count("SELECT COUNT(*) FROM raw_packets"))
             assertEquals(0, db.count("SELECT restingHeartRate FROM daily_summary WHERE date = '2026-12-08'"))
+            assertEquals(0, db.count("SELECT COUNT(*) FROM rules"))
+            assertEquals(0, db.count("SELECT COUNT(*) FROM track_points"))
         } finally {
             db.close()
         }

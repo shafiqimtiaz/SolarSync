@@ -101,6 +101,10 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
 
+    // Phone-recorded workouts and Health Connect sync
+    implementation(libs.play.services.location)
+    implementation(libs.androidx.health.connect)
+
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)

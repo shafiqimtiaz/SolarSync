@@ -5,6 +5,8 @@ import androidx.room.Room
 import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.data.SolarSyncDatabase
 import com.solarsync.app.data.dao.*
+import com.solarsync.app.health.SleepHealthSource
+import com.solarsync.app.health.StubSleepHealthSource
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -29,7 +31,7 @@ object AppModule {
             SolarSyncDatabase::class.java,
             "solarsync.db"
         )
-            .addMigrations(SolarSyncDatabase.MIGRATION_1_2)
+            .addMigrations(SolarSyncDatabase.MIGRATION_1_2, SolarSyncDatabase.MIGRATION_2_3)
             .build()
     }
 
@@ -55,10 +57,20 @@ object AppModule {
     fun provideWorkoutDao(db: SolarSyncDatabase): WorkoutDao = db.workoutDao()
 
     @Provides
+    fun provideRuleDao(db: SolarSyncDatabase): RuleDao = db.ruleDao()
+
+    @Provides
+    fun provideTrackDao(db: SolarSyncDatabase): TrackDao = db.trackDao()
+
+    @Provides
     @Singleton
     fun provideHaylouConnectionManager(@ApplicationContext context: Context): HaylouConnectionManager {
         return HaylouConnectionManager(context)
     }
+
+    @Provides
+    @Singleton
+    fun provideSleepHealthSource(): SleepHealthSource = StubSleepHealthSource()
 
     @Provides
     @Singleton

@@ -15,6 +15,12 @@ interface WorkoutDao {
     @Query("UPDATE workouts SET endTime = :endTime WHERE id = :id")
     suspend fun setEnd(id: Long, endTime: Long)
 
+    @Query("SELECT * FROM workouts WHERE endTime IS NULL AND sportKind = :kind ORDER BY startTime DESC LIMIT 1")
+    fun observeOpen(kind: Int): Flow<WorkoutEntity?>
+
+    @Query("SELECT * FROM workouts WHERE endTime IS NULL AND sportKind = :kind ORDER BY startTime DESC LIMIT 1")
+    suspend fun getOpenAny(kind: Int): WorkoutEntity?
+
     @Query("SELECT * FROM workouts ORDER BY startTime DESC LIMIT :limit")
     fun getRecent(limit: Int = 50): Flow<List<WorkoutEntity>>
 

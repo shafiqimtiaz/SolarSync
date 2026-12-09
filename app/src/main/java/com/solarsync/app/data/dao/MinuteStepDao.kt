@@ -28,6 +28,9 @@ interface MinuteStepDao {
     @Query("SELECT * FROM minute_steps ORDER BY timestamp ASC")
     suspend fun getAll(): List<MinuteStepEntity>
 
+    @Query("SELECT MAX(timestamp) FROM minute_steps")
+    suspend fun getLatestTimestamp(): Long?
+
     @Query("DELETE FROM minute_steps")
     suspend fun deleteAll()
 }

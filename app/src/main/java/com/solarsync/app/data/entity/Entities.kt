@@ -68,3 +68,30 @@ data class WorkoutEntity(
     val sportKind: Int,
     val sportName: String
 )
+
+/** A local automation rule. Condition and action are stored by name, so an enum may grow safely. */
+@Entity(tableName = "rules")
+data class RuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val enabled: Boolean = true,
+    val conditionKind: String,
+    val threshold: Int,
+    val durationSec: Int,
+    val actionKind: String,
+    val actionText: String = "",
+    val cooldownMin: Int,
+    val lastFiredAt: Long = 0
+)
+
+/** One GPS fix of a phone-recorded workout. */
+@Entity(tableName = "track_points", indices = [Index("workoutId")])
+data class TrackPointEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val workoutId: Long,
+    val timestamp: Long,
+    val lat: Double,
+    val lon: Double,
+    val altitude: Double? = null,
+    val accuracy: Float? = null
+)

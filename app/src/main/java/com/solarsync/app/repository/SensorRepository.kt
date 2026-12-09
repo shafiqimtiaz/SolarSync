@@ -13,6 +13,8 @@ import com.solarsync.app.ble.hasBluetoothScanPermission
 import com.solarsync.app.data.dao.*
 import com.solarsync.app.data.entity.*
 import com.solarsync.app.domain.MAX_VALID_BPM
+import com.solarsync.app.domain.OUTDOOR_SPORT_KIND
+import com.solarsync.app.domain.OUTDOOR_SPORT_NAME
 import com.solarsync.app.domain.MIN_VALID_BPM
 import com.solarsync.app.domain.WorkoutSummary
 import com.solarsync.app.domain.sanitizeBpm
@@ -83,6 +85,10 @@ class SensorRepository @Inject constructor(
 
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    private val _liveHeartRate = MutableStateFlow<Int?>(null)
+    /** The latest heart rate from the watch (live or saved), used by the rules engine. */
+    val liveHeartRate: StateFlow<Int?> = _liveHeartRate.asStateFlow()
 
     private val _todaySteps = MutableStateFlow(0)
     /** Today's step total (see [totalStepsFor]); refreshed after every data change. */
@@ -239,6 +245,9 @@ class SensorRepository @Inject constructor(
                 val bpm = sanitizeBpm(data.bpm) ?: return
                 val ts = data.timestamp ?: System.currentTimeMillis()
                 heartRateDao.insert(HeartRateEntity(ts, bpm, if (data.live) 0 else 1))
+                if (data.timestamp == null || data.timestamp >= System.currentTimeMillis() - FRESH_BPM_MS) {
+                    _liveHeartRate.value = bpm
+                }
                 markDirty(ts)
                 if (!data.live) markSynced()
             }
@@ -501,6 +510,12 @@ class SensorRepository @Inject constructor(
 
     suspend fun movingMinutesSince(sinceTs: Long): Int = minuteStepDao.getMovingMinutes(sinceTs, Long.MAX_VALUE)
 
+    /** Minutes since the last step the watch reported; 0 when there is no step data at all. */
+    suspend fun minutesWithoutSteps(): Int {
+        val last = minuteStepDao.getLatestTimestamp() ?: return 0
+        return ((System.currentTimeMillis() - last) / 60_000L).toInt().coerceAtLeast(0)
+    }
+
     // ---- Raw packets ----
 
     /** The newest [limit] packets since [sinceTs], oldest first. */
@@ -536,6 +551,23 @@ class SensorRepository @Inject constructor(
         dailySummaryDao.observeByDate(date.toString()).safe(null)
 
     fun observeWorkouts(limit: Int = 100): Flow<List<WorkoutEntity>> = workoutDao.getRecent(limit).safe(emptyList())
+
+    /** The phone-recorded workout that is still running, if any. */
+    fun observeOpenOutdoorWorkout(): Flow<WorkoutEntity?> = workoutDao.observeOpen(OUTDOOR_SPORT_KIND).safe(null)
+
+    suspend fun getOpenOutdoorWorkout(): WorkoutEntity? = workoutDao.getOpenAny(OUTDOOR_SPORT_KIND)
+
+    /** Inserts the workout row and returns its id. The service adds the track points. */
+    suspend fun startOutdoorWorkout(): Long = workoutDao.insert(
+        WorkoutEntity(
+            startTime = System.currentTimeMillis(),
+            endTime = null,
+            sportKind = OUTDOOR_SPORT_KIND,
+            sportName = OUTDOOR_SPORT_NAME
+        )
+    )
+
+    suspend fun finishWorkout(id: Long) = workoutDao.setEnd(id, System.currentTimeMillis())
 
     fun observeWorkoutsBetween(startTs: Long, endTs: Long): Flow<List<WorkoutEntity>> =
         workoutDao.observeInRange(startTs, endTs).safe(emptyList())
@@ -596,6 +628,7 @@ class SensorRepository @Inject constructor(
         const val INITIAL_SYNC_DELAY_MS = 2_000L
         const val SETTINGS_DEBOUNCE_MS = 500L
         const val ACTIVE_MINUTE_STEPS = 60
+        const val FRESH_BPM_MS = 30L * 60 * 1000
         const val MS_PER_HOUR = 3_600_000L
         const val RAW_EXPORT_LIMIT = 20_000
         const val RAW_BATCH_MAX = 50
