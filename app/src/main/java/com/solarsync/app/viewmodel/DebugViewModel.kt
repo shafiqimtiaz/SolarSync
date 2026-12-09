@@ -6,18 +6,25 @@ import com.solarsync.app.ble.GattCharInfo
 import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.ble.describe
 import com.solarsync.app.ble.parseHex
+import com.solarsync.app.repository.SensorRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
 @HiltViewModel
 class DebugViewModel @Inject constructor(
-    private val connectionManager: HaylouConnectionManager
+    private val connectionManager: HaylouConnectionManager,
+    private val repository: SensorRepository
 ) : ViewModel() {
 
     val log = connectionManager.debugLog.entries
     val connectionState = connectionManager.connectionState
     val savedDevice = connectionManager.savedDevice
     val writableCharacteristics = connectionManager.writableCharacteristics
+
+    val unknownPacketCount = repository.unknownPacketCount
 
     fun clearLog() = connectionManager.debugLog.clear()
 
@@ -28,7 +35,7 @@ class DebugViewModel @Inject constructor(
         return if (connectionManager.sendRaw(characteristic, bytes)) null else "Not connected"
     }
 
-    fun buildExport(appVersion: String): String {
+    suspend fun buildExport(appVersion: String): String {
         val device = savedDevice.value
         val sb = StringBuilder()
         sb.append("SolarSync BLE log\n")
@@ -44,6 +51,20 @@ class DebugViewModel @Inject constructor(
         sb.append(if (dump.isEmpty()) "(none discovered)" else dump).append("\n\n")
         sb.append("== Log (TX = app to watch, RX = watch to app) ==\n")
         log.value.forEach { sb.append(it.toLine()).append('\n') }
+        val raw = repository.getRawPacketsSince(System.currentTimeMillis() - RAW_EXPORT_WINDOW_MS)
+        sb.append("\n== Raw packets, last 14 days (time characteristic hex decoded) ==\n")
+        val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
+        raw.forEach {
+            sb.append(fmt.format(Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault())))
+                .append(' ').append(it.characteristic)
+                .append(' ').append(it.hex)
+                .append(if (it.decoded) " decoded" else " UNKNOWN")
+                .append('\n')
+        }
         return sb.toString()
+    }
+
+    private companion object {
+        const val RAW_EXPORT_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
     }
 }

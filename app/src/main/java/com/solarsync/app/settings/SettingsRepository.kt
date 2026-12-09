@@ -1,0 +1,148 @@
+package com.solarsync.app.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.solarsync.app.ble.Gender
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** The settings that are pushed to the watch (user info, display format, HR monitoring). */
+data class WatchSettings(
+    val heightCm: Int,
+    val weightKg: Int,
+    val age: Int,
+    val gender: Gender,
+    val stepGoal: Int,
+    val metric: Boolean,
+    val is24h: Boolean,
+    val liftWrist: Boolean,
+    val screenTimeoutSec: Int,
+    val hrMonitoring: Boolean
+)
+
+@Singleton
+class SettingsRepository @Inject constructor(@ApplicationContext context: Context) {
+
+    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _heightCm = MutableStateFlow(prefs.getInt(HEIGHT_CM, 170))
+    val heightCm: StateFlow<Int> = _heightCm.asStateFlow()
+    fun setHeightCm(v: Int) = put(_heightCm, v) { putInt(HEIGHT_CM, v) }
+
+    private val _weightKg = MutableStateFlow(prefs.getInt(WEIGHT_KG, 70))
+    val weightKg: StateFlow<Int> = _weightKg.asStateFlow()
+    fun setWeightKg(v: Int) = put(_weightKg, v) { putInt(WEIGHT_KG, v) }
+
+    private val _age = MutableStateFlow(prefs.getInt(AGE, 30))
+    val age: StateFlow<Int> = _age.asStateFlow()
+    fun setAge(v: Int) = put(_age, v) { putInt(AGE, v) }
+
+    private val _gender = MutableStateFlow(
+        runCatching { Gender.valueOf(prefs.getString(GENDER, null) ?: "") }.getOrDefault(Gender.MALE)
+    )
+    val gender: StateFlow<Gender> = _gender.asStateFlow()
+    fun setGender(v: Gender) = put(_gender, v) { putString(GENDER, v.name) }
+
+    private val _stepGoal = MutableStateFlow(prefs.getInt(STEP_GOAL, 8000))
+    val stepGoal: StateFlow<Int> = _stepGoal.asStateFlow()
+    fun setStepGoal(v: Int) = put(_stepGoal, v) { putInt(STEP_GOAL, v) }
+
+    private val _metric = MutableStateFlow(prefs.getBoolean(METRIC, true))
+    val metric: StateFlow<Boolean> = _metric.asStateFlow()
+    fun setMetric(v: Boolean) = put(_metric, v) { putBoolean(METRIC, v) }
+
+    private val _is24h = MutableStateFlow(prefs.getBoolean(IS_24H, true))
+    val is24h: StateFlow<Boolean> = _is24h.asStateFlow()
+    fun setIs24h(v: Boolean) = put(_is24h, v) { putBoolean(IS_24H, v) }
+
+    private val _liftWrist = MutableStateFlow(prefs.getBoolean(LIFT_WRIST, true))
+    val liftWrist: StateFlow<Boolean> = _liftWrist.asStateFlow()
+    fun setLiftWrist(v: Boolean) = put(_liftWrist, v) { putBoolean(LIFT_WRIST, v) }
+
+    private val _screenTimeoutSec = MutableStateFlow(prefs.getInt(SCREEN_TIMEOUT_SEC, 5))
+    val screenTimeoutSec: StateFlow<Int> = _screenTimeoutSec.asStateFlow()
+    fun setScreenTimeoutSec(v: Int) = put(_screenTimeoutSec, v) { putInt(SCREEN_TIMEOUT_SEC, v) }
+
+    private val _hrMonitoring = MutableStateFlow(prefs.getBoolean(HR_MONITORING, true))
+    val hrMonitoring: StateFlow<Boolean> = _hrMonitoring.asStateFlow()
+    fun setHrMonitoring(v: Boolean) = put(_hrMonitoring, v) { putBoolean(HR_MONITORING, v) }
+
+    private val _autoConnect = MutableStateFlow(prefs.getBoolean(AUTO_CONNECT, true))
+    val autoConnect: StateFlow<Boolean> = _autoConnect.asStateFlow()
+    fun setAutoConnect(v: Boolean) = put(_autoConnect, v) { putBoolean(AUTO_CONNECT, v) }
+
+    private val _syncIntervalMin = MutableStateFlow(prefs.getInt(SYNC_INTERVAL_MIN, 30))
+    val syncIntervalMin: StateFlow<Int> = _syncIntervalMin.asStateFlow()
+    fun setSyncIntervalMin(v: Int) = put(_syncIntervalMin, v) { putInt(SYNC_INTERVAL_MIN, v) }
+
+    private val _forwardNotifications = MutableStateFlow(prefs.getBoolean(FORWARD_NOTIFICATIONS, false))
+    val forwardNotifications: StateFlow<Boolean> = _forwardNotifications.asStateFlow()
+    fun setForwardNotifications(v: Boolean) = put(_forwardNotifications, v) { putBoolean(FORWARD_NOTIFICATIONS, v) }
+
+    private val _forwardedApps = MutableStateFlow(prefs.getStringSet(FORWARDED_APPS, emptySet())?.toSet() ?: emptySet())
+    val forwardedApps: StateFlow<Set<String>> = _forwardedApps.asStateFlow()
+    fun setForwardedApps(v: Set<String>) = put(_forwardedApps, v.toSet()) { putStringSet(FORWARDED_APPS, v.toSet()) }
+
+    private val _findPhone = MutableStateFlow(prefs.getBoolean(FIND_PHONE, true))
+    val findPhone: StateFlow<Boolean> = _findPhone.asStateFlow()
+    fun setFindPhone(v: Boolean) = put(_findPhone, v) { putBoolean(FIND_PHONE, v) }
+
+    private val _musicControl = MutableStateFlow(prefs.getBoolean(MUSIC_CONTROL, true))
+    val musicControl: StateFlow<Boolean> = _musicControl.asStateFlow()
+    fun setMusicControl(v: Boolean) = put(_musicControl, v) { putBoolean(MUSIC_CONTROL, v) }
+
+    private val _inactivityReminder = MutableStateFlow(prefs.getBoolean(INACTIVITY_REMINDER, false))
+    val inactivityReminder: StateFlow<Boolean> = _inactivityReminder.asStateFlow()
+    fun setInactivityReminder(v: Boolean) = put(_inactivityReminder, v) { putBoolean(INACTIVITY_REMINDER, v) }
+
+    private val _weatherEnabled = MutableStateFlow(prefs.getBoolean(WEATHER_ENABLED, false))
+    val weatherEnabled: StateFlow<Boolean> = _weatherEnabled.asStateFlow()
+    fun setWeatherEnabled(v: Boolean) = put(_weatherEnabled, v) { putBoolean(WEATHER_ENABLED, v) }
+
+    private val _weatherCity = MutableStateFlow(prefs.getString(WEATHER_CITY, "") ?: "")
+    val weatherCity: StateFlow<String> = _weatherCity.asStateFlow()
+    fun setWeatherCity(v: String) = put(_weatherCity, v) { putString(WEATHER_CITY, v) }
+
+    private val _watchSettings = MutableStateFlow(snapshot())
+
+    /** Everything that is pushed to the watch; emits on any change. */
+    val watchSettings: StateFlow<WatchSettings> = _watchSettings.asStateFlow()
+
+    private fun snapshot() = WatchSettings(
+        _heightCm.value, _weightKg.value, _age.value, _gender.value, _stepGoal.value,
+        _metric.value, _is24h.value, _liftWrist.value, _screenTimeoutSec.value, _hrMonitoring.value
+    )
+
+    private fun <T> put(flow: MutableStateFlow<T>, value: T, write: SharedPreferences.Editor.() -> Unit) {
+        prefs.edit().apply(write).apply()
+        flow.value = value
+        _watchSettings.value = snapshot()
+    }
+
+    private companion object {
+        const val PREFS_NAME = "solarsync_settings"
+        const val HEIGHT_CM = "height_cm"
+        const val WEIGHT_KG = "weight_kg"
+        const val AGE = "age"
+        const val GENDER = "gender"
+        const val STEP_GOAL = "step_goal"
+        const val METRIC = "metric"
+        const val IS_24H = "is_24h"
+        const val LIFT_WRIST = "lift_wrist"
+        const val SCREEN_TIMEOUT_SEC = "screen_timeout_sec"
+        const val HR_MONITORING = "hr_monitoring"
+        const val AUTO_CONNECT = "auto_connect"
+        const val SYNC_INTERVAL_MIN = "sync_interval_min"
+        const val FORWARD_NOTIFICATIONS = "forward_notifications"
+        const val FORWARDED_APPS = "forwarded_apps"
+        const val FIND_PHONE = "find_phone"
+        const val MUSIC_CONTROL = "music_control"
+        const val INACTIVITY_REMINDER = "inactivity_reminder"
+        const val WEATHER_ENABLED = "weather_enabled"
+        const val WEATHER_CITY = "weather_city"
+    }
+}

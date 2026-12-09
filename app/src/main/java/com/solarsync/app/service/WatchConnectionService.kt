@@ -1,0 +1,319 @@
+package com.solarsync.app.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import android.view.KeyEvent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.solarsync.app.MainActivity
+import com.solarsync.app.R
+import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
+import com.solarsync.app.ble.SensorData.WatchAction
+import com.solarsync.app.ble.hasBluetoothConnectPermission
+import com.solarsync.app.repository.SensorRepository
+import com.solarsync.app.settings.SettingsRepository
+import com.solarsync.app.weather.WeatherClient
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import java.text.NumberFormat
+import java.time.LocalTime
+import javax.inject.Inject
+
+/**
+ * Keeps the process alive while the watch is connected and reacts to the watch on the phone side.
+ * It owns no connection state: that lives in the singleton HaylouConnectionManager / SensorRepository.
+ */
+@AndroidEntryPoint
+class WatchConnectionService : Service() {
+
+    @Inject lateinit var repository: SensorRepository
+    @Inject lateinit var settings: SettingsRepository
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private var player: MediaPlayer? = null
+    private var findPhoneJob: Job? = null
+    private var connectedSince = 0L
+    private var lastInactivityReminder = 0L
+
+    private val notificationManager get() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannels()
+        startInForeground()
+
+        scope.launch {
+            combine(repository.connectionState, repository.batteryLevel, repository.todaySteps) { state, battery, steps ->
+                buildNotification(state, battery, steps)
+            }.collect { notificationManager.notify(NOTIFICATION_ID, it) }
+        }
+        scope.launch {
+            repository.connectionState.collect { state ->
+                if (state is ConnectionState.Connected) {
+                    if (connectedSince == 0L) connectedSince = System.currentTimeMillis()
+                } else {
+                    connectedSince = 0L
+                }
+            }
+        }
+        scope.launch { repository.watchActions.collect { handleWatchAction(it.kind) } }
+        scope.launch {
+            while (isActive) {
+                delay(INACTIVITY_CHECK_MS)
+                checkInactivity()
+            }
+        }
+        scope.launch { runWeatherUpdates() }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_DISCONNECT -> {
+                repository.disconnect() // also stops this service
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_STOP_FIND_PHONE -> stopFindPhone()
+            null -> repository.autoConnectIfNeeded() // restarted by the system after the process was killed
+        }
+        startInForeground()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        stopFindPhone()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    // ---- Foreground notification ----
+
+    private fun startInForeground() {
+        try {
+            ServiceCompat.startForeground(
+                this, NOTIFICATION_ID,
+                buildNotification(repository.connectionState.value, repository.batteryLevel.value, repository.todaySteps.value),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot start in foreground", e)
+            stopSelf()
+        }
+    }
+
+    private fun buildNotification(state: ConnectionState, battery: Int?, steps: Int): Notification {
+        val title = when (state) {
+            is ConnectionState.Connected -> "Connected to Haylou Solar"
+            is ConnectionState.ConnectedUnknownProtocol -> "Connected (unknown protocol)"
+            is ConnectionState.Connecting -> "Connecting…"
+            is ConnectionState.Reconnecting -> "Reconnecting…"
+            else -> "Not connected"
+        }
+        val parts = listOfNotNull(
+            battery?.let { "Battery $it%" },
+            "${NumberFormat.getIntegerInstance().format(steps)} steps today"
+        )
+        return NotificationCompat.Builder(this, CHANNEL_CONNECTION)
+            .setSmallIcon(R.drawable.ic_stat_watch)
+            .setContentTitle(title)
+            .setContentText(parts.joinToString(" · "))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this, 0,
+                    Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+            )
+            .addAction(0, "Disconnect", servicePendingIntent(ACTION_DISCONNECT, 1))
+            .build()
+    }
+
+    private fun servicePendingIntent(action: String, requestCode: Int) = PendingIntent.getService(
+        this, requestCode,
+        Intent(this, WatchConnectionService::class.java).setAction(action),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    private fun createChannels() {
+        notificationManager.createNotificationChannel(
+            NotificationChannel(CHANNEL_CONNECTION, "Watch connection", NotificationManager.IMPORTANCE_LOW)
+        )
+        notificationManager.createNotificationChannel(
+            NotificationChannel(CHANNEL_FIND_PHONE, "Find my phone", NotificationManager.IMPORTANCE_HIGH)
+        )
+        notificationManager.createNotificationChannel(
+            NotificationChannel(CHANNEL_REMINDERS, "Reminders", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+    }
+
+    // ---- Watch actions ----
+
+    private fun handleWatchAction(kind: WatchAction.Kind) {
+        when (kind) {
+            WatchAction.Kind.FIND_PHONE -> if (settings.findPhone.value) startFindPhone()
+            WatchAction.Kind.PLAY_PAUSE -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            WatchAction.Kind.NEXT -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            WatchAction.Kind.PREVIOUS -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            // Ending a call needs a dangerous permission (ANSWER_PHONE_CALLS); not supported.
+            WatchAction.Kind.HANG_UP -> Log.i(TAG, "Watch asked to hang up the call (ignored)")
+        }
+    }
+
+    private fun sendMediaKey(keyCode: Int) {
+        if (!settings.musicControl.value) return
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+    }
+
+    private fun startFindPhone() {
+        stopFindPhone()
+        try {
+            val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                setDataSource(this@WatchConnectionService, uri)
+                isLooping = true
+                prepare()
+                start()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot play find-phone alarm", e)
+        }
+        notificationManager.notify(
+            FIND_PHONE_NOTIFICATION_ID,
+            NotificationCompat.Builder(this, CHANNEL_FIND_PHONE)
+                .setSmallIcon(R.drawable.ic_stat_watch)
+                .setContentTitle("Your watch is looking for this phone")
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setOngoing(true)
+                .addAction(0, "Stop", servicePendingIntent(ACTION_STOP_FIND_PHONE, 2))
+                .build()
+        )
+        findPhoneJob = scope.launch {
+            delay(FIND_PHONE_MAX_MS)
+            stopFindPhone()
+        }
+    }
+
+    private fun stopFindPhone() {
+        findPhoneJob?.cancel()
+        findPhoneJob = null
+        player?.let {
+            try { it.stop() } catch (_: IllegalStateException) { }
+            it.release()
+        }
+        player = null
+        notificationManager.cancel(FIND_PHONE_NOTIFICATION_ID)
+    }
+
+    // ---- Inactivity reminder ----
+
+    private suspend fun checkInactivity() {
+        if (!settings.inactivityReminder.value) return
+        val now = System.currentTimeMillis()
+        // Connected for a full hour, so a gap in minute data really means no steps (not just no phone nearby).
+        if (connectedSince == 0L || now - connectedSince < HOUR_MS) return
+        val hour = LocalTime.now().hour
+        if (hour < 9 || hour >= 21) return
+        if (now - lastInactivityReminder < 2 * HOUR_MS) return
+        if (!repository.hasMinuteStepsToday()) return
+        if (repository.movingMinutesSince(now - HOUR_MS) > 0) return
+
+        lastInactivityReminder = now
+        val text = "You've been still for an hour — a short walk helps."
+        notificationManager.notify(
+            INACTIVITY_NOTIFICATION_ID,
+            NotificationCompat.Builder(this, CHANNEL_REMINDERS)
+                .setSmallIcon(R.drawable.ic_stat_watch)
+                .setContentTitle("Time to move")
+                .setContentText(text)
+                .setAutoCancel(true)
+                .build()
+        )
+        repository.sendAlert(ALERT_TYPE_MESSAGE, text)
+    }
+
+    // ---- Weather ----
+
+    private suspend fun runWeatherUpdates() {
+        val inputs = combine(
+            repository.connectionState.map { it is ConnectionState.Connected }.distinctUntilChanged(),
+            settings.weatherEnabled,
+            settings.weatherCity
+        ) { connected, enabled, city -> if (connected && enabled && city.isNotBlank()) city else null }
+        inputs.collectLatest { city ->
+            if (city == null) return@collectLatest
+            while (true) {
+                val forecast = WeatherClient.fetch(city)
+                if (forecast != null) repository.setWeather(forecast)
+                delay(if (forecast != null) WEATHER_INTERVAL_MS else WEATHER_RETRY_MS)
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "WatchConnectionService"
+        const val ACTION_DISCONNECT = "com.solarsync.app.action.DISCONNECT"
+        const val ACTION_STOP_FIND_PHONE = "com.solarsync.app.action.STOP_FIND_PHONE"
+
+        private const val CHANNEL_CONNECTION = "watch_connection"
+        private const val CHANNEL_FIND_PHONE = "find_phone"
+        private const val CHANNEL_REMINDERS = "reminders"
+        private const val NOTIFICATION_ID = 1
+        private const val FIND_PHONE_NOTIFICATION_ID = 2
+        private const val INACTIVITY_NOTIFICATION_ID = 3
+
+        private const val ALERT_TYPE_MESSAGE = 0x04
+        private const val HOUR_MS = 60L * 60 * 1000
+        private const val INACTIVITY_CHECK_MS = 5L * 60 * 1000
+        private const val FIND_PHONE_MAX_MS = 30_000L
+        private const val WEATHER_INTERVAL_MS = 2L * HOUR_MS
+        private const val WEATHER_RETRY_MS = 15L * 60 * 1000
+
+        /** Start the keep-alive service (no-op without Bluetooth permission). */
+        fun start(context: Context) {
+            if (!hasBluetoothConnectPermission(context)) return
+            try {
+                ContextCompat.startForegroundService(context, Intent(context, WatchConnectionService::class.java))
+            } catch (e: Exception) {
+                Log.w(TAG, "Cannot start service", e)
+            }
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, WatchConnectionService::class.java))
+        }
+    }
+}

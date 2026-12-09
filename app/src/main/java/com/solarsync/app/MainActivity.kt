@@ -16,15 +16,20 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.compose.rememberNavController
 import com.solarsync.app.ui.SolarSyncNavGraph
 import com.solarsync.app.ui.theme.SolarSyncTheme
+import com.solarsync.app.repository.SensorRepository
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    @Inject lateinit var repository: SensorRepository
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        // Permissions result — the ViewModel will handle reconnection if needed
+    ) {
+        // Bluetooth may have just been granted: connect to the saved watch if we haven't yet.
+        repository.autoConnectIfNeeded()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,6 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         checkAndRequestPermissions()
+        repository.autoConnectIfNeeded()
 
         setContent {
             SolarSyncTheme {
@@ -61,6 +67,12 @@ class MainActivity : ComponentActivity() {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 permissions.add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
         }
 
         if (permissions.isNotEmpty()) {

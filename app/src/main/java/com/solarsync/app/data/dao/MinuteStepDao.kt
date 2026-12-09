@@ -1,0 +1,23 @@
+package com.solarsync.app.data.dao
+
+import androidx.room.*
+import com.solarsync.app.data.entity.MinuteStepEntity
+
+@Dao
+interface MinuteStepDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(step: MinuteStepEntity)
+
+    @Query("SELECT SUM(steps) FROM minute_steps WHERE timestamp BETWEEN :startTs AND :endTs")
+    suspend fun getTotal(startTs: Long, endTs: Long): Int?
+
+    @Query("SELECT COUNT(*) FROM minute_steps WHERE timestamp BETWEEN :startTs AND :endTs")
+    suspend fun getCount(startTs: Long, endTs: Long): Int
+
+    /** Minutes in the range with at least [minSteps] steps. */
+    @Query("SELECT COUNT(*) FROM minute_steps WHERE timestamp BETWEEN :startTs AND :endTs AND steps >= :minSteps")
+    suspend fun getActiveMinutes(startTs: Long, endTs: Long, minSteps: Int): Int
+
+    @Query("SELECT COUNT(*) FROM minute_steps WHERE timestamp BETWEEN :startTs AND :endTs AND steps > 0")
+    suspend fun getMovingMinutes(startTs: Long, endTs: Long): Int
+}

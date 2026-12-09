@@ -5,7 +5,6 @@ import androidx.room.Room
 import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.data.SolarSyncDatabase
 import com.solarsync.app.data.dao.*
-import com.solarsync.app.repository.SensorRepository
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -27,7 +26,7 @@ object AppModule {
             SolarSyncDatabase::class.java,
             "solarsync.db"
         )
-            .fallbackToDestructiveMigration()
+            .addMigrations(SolarSyncDatabase.MIGRATION_1_2)
             .build()
     }
 
@@ -44,6 +43,15 @@ object AppModule {
     fun provideDailySummaryDao(db: SolarSyncDatabase): DailySummaryDao = db.dailySummaryDao()
 
     @Provides
+    fun provideMinuteStepDao(db: SolarSyncDatabase): MinuteStepDao = db.minuteStepDao()
+
+    @Provides
+    fun provideRawPacketDao(db: SolarSyncDatabase): RawPacketDao = db.rawPacketDao()
+
+    @Provides
+    fun provideWorkoutDao(db: SolarSyncDatabase): WorkoutDao = db.workoutDao()
+
+    @Provides
     @Singleton
     fun provideHaylouConnectionManager(@ApplicationContext context: Context): HaylouConnectionManager {
         return HaylouConnectionManager(context)
@@ -53,25 +61,5 @@ object AppModule {
     @Singleton
     fun provideCoroutineScope(): CoroutineScope {
         return CoroutineScope(SupervisorJob())
-    }
-
-    @Provides
-    @Singleton
-    fun provideSensorRepository(
-        heartRateDao: HeartRateDao,
-        stepDao: StepDao,
-        batteryDao: BatteryDao,
-        dailySummaryDao: DailySummaryDao,
-        connectionManager: HaylouConnectionManager,
-        scope: CoroutineScope
-    ): SensorRepository {
-        return SensorRepository(
-            heartRateDao = heartRateDao,
-            stepDao = stepDao,
-            batteryDao = batteryDao,
-            dailySummaryDao = dailySummaryDao,
-            connectionManager = connectionManager,
-            scope = scope
-        )
     }
 }

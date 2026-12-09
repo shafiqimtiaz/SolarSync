@@ -35,6 +35,7 @@ import com.solarsync.app.ui.theme.BatteryColor
 import com.solarsync.app.ui.theme.SleepColor
 import com.solarsync.app.viewmodel.DebugViewModel
 import java.io.File
+import kotlinx.coroutines.launch
 
 @Composable
 fun DebugScreen(
@@ -46,15 +47,18 @@ fun DebugScreen(
     val connectionState by viewModel.connectionState.collectAsState()
     val savedDevice by viewModel.savedDevice.collectAsState()
     val writable by viewModel.writableCharacteristics.collectAsState()
+    val unknownPackets by viewModel.unknownPacketCount.collectAsState(initial = 0)
+    val scope = rememberCoroutineScope()
 
     DebugContent(
         entries = entries,
         connectionState = connectionState,
         savedDevice = savedDevice,
         writable = writable,
+        unknownPackets = unknownPackets,
         onBack = onBack,
         onClear = { viewModel.clearLog() },
-        onShare = { shareLog(context, viewModel.buildExport(appVersionName(context))) },
+        onShare = { scope.launch { shareLog(context, viewModel.buildExport(appVersionName(context))) } },
         onSend = { characteristic, hex -> viewModel.sendRaw(characteristic, hex) }
     )
 }
@@ -69,7 +73,8 @@ fun DebugContent(
     onClear: () -> Unit,
     onShare: () -> Unit,
     onSend: (GattCharInfo?, String) -> String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    unknownPackets: Int = 0
 ) {
     var selectedIndex by remember { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -124,6 +129,11 @@ fun DebugContent(
                     text = "State: ${connectionState.describe()}",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (connectionState is ConnectionState.Connected) BatteryColor else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Unknown packets: $unknownPackets",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 

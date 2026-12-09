@@ -38,26 +38,17 @@ class HaylouConnectionManager(private val context: Context) {
         private const val PREF_ADDRESS = "saved_device_address"
         private const val PREF_NAME = "saved_device_name"
 
-        private const val MAX_RECONNECT_ATTEMPTS = 10
         private const val BASE_BACKOFF_MS = 2_000L
         private const val MAX_BACKOFF_MS = 60_000L
         private const val OP_TIMEOUT_MS = 5_000L
 
-        // Command IDs
+        // Command ids used for outgoing requests
         const val CMD_PAIRING: Int = 0x20
-        const val CMD_RESET: Int = 0x07
         const val CMD_BATTERY: Int = 0xA2
         const val CMD_FIRMWARE: Int = 0xA1
         const val CMD_SET_TIME: Int = 0x04
-        const val CMD_SET_DISPLAY_FORMAT: Int = 0x01
-        const val CMD_SET_USER_INFO: Int = 0x05
-        const val CMD_SET_WEATHER: Int = 0x11
         const val CMD_GET_STEP_HISTORY: Int = 0xB2
-        const val CMD_HEART_RATE_LIVE: Int = 0xE5
         const val CMD_HR_HISTORY: Int = 0x18
-        const val CMD_STEP_HISTORY_ALT: Int = 0x0A
-
-        const val MAX_WRITE_SIZE = 48
     }
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
@@ -65,16 +56,27 @@ class HaylouConnectionManager(private val context: Context) {
     private val scanner get() = bluetoothAdapter?.bluetoothLeScanner
 
     @Volatile private var gatt: BluetoothGatt? = null
-    private var generalWriteChar: BluetoothGattCharacteristic? = null
-    private var generalNotifyChar: BluetoothGattCharacteristic? = null
-    private var dataWriteChar: BluetoothGattCharacteristic? = null
-    private var dataNotifyChar: BluetoothGattCharacteristic? = null
+    @Volatile private var generalWriteChar: BluetoothGattCharacteristic? = null
+    @Volatile private var generalNotifyChar: BluetoothGattCharacteristic? = null
+    @Volatile private var dataWriteChar: BluetoothGattCharacteristic? = null
+    @Volatile private var dataNotifyChar: BluetoothGattCharacteristic? = null
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
-    private val _sensorData = MutableSharedFlow<SensorData>(extraBufferCapacity = 64)
+    private val _sensorData = MutableSharedFlow<SensorData>(extraBufferCapacity = 256)
     val sensorData: SharedFlow<SensorData> = _sensorData.asSharedFlow()
+
+    /** Every received packet (all characteristics), for the raw_packets table. */
+    private val _rawPackets = MutableSharedFlow<RawPacket>(extraBufferCapacity = 256)
+    val rawPackets: SharedFlow<RawPacket> = _rawPackets.asSharedFlow()
+
+    private val _silentMode = MutableStateFlow<Boolean?>(null)
+    /** True when the watch's silent mode is on; null until the watch reports it. */
+    val silentMode: StateFlow<Boolean?> = _silentMode.asStateFlow()
+
+    private val _firmwareVersion = MutableStateFlow<String?>(null)
+    val firmwareVersion: StateFlow<String?> = _firmwareVersion.asStateFlow()
 
     private val _batteryLevel = MutableStateFlow<Int?>(null)
     val batteryLevel: StateFlow<Int?> = _batteryLevel.asStateFlow()
@@ -107,6 +109,8 @@ class HaylouConnectionManager(private val context: Context) {
     // Reconnect state
     private val connectGeneration = AtomicInteger(0)
     @Volatile private var userDisconnected = false
+    /** True after an explicit disconnect() until the next connect; auto-connect respects it. */
+    val isUserDisconnected: Boolean get() = userDisconnected
     @Volatile private var reconnectAttempt = 0
     private var reconnectJob: Job? = null
 
@@ -406,11 +410,6 @@ class HaylouConnectionManager(private val context: Context) {
             return
         }
         val attempt = reconnectAttempt + 1
-        if (attempt > MAX_RECONNECT_ATTEMPTS) {
-            reconnectAttempt = 0
-            _connectionState.value = ConnectionState.Error("Could not reconnect to the watch")
-            return
-        }
         reconnectAttempt = attempt
         _connectionState.value = ConnectionState.Reconnecting(attempt)
 
@@ -568,131 +567,21 @@ class HaylouConnectionManager(private val context: Context) {
     private fun handleIncomingData(charUuid: UUID, data: ByteArray) {
         if (data.isEmpty()) return
 
-        val cmdId = data[0].toInt() and 0xFF
-
-        when (charUuid) {
-            CHAR_GENERAL_NOTIFY -> handleGeneralResponse(cmdId, data)
-            CHAR_DATA_NOTIFY -> handleDataResponse(cmdId, data)
+        val parsed = when (charUuid) {
+            CHAR_GENERAL_NOTIFY -> LsProtocol.parseGeneral(data)
+            CHAR_DATA_NOTIFY -> LsProtocol.parseData(data)
+            else -> null
         }
-    }
-
-    private fun handleGeneralResponse(cmdId: Int, data: ByteArray) {
-        when (cmdId) {
-            CMD_BATTERY -> {
-                if (data.size >= 2) {
-                    val level = data[1].toInt() and 0xFF
-                    _batteryLevel.value = level
-                    _sensorData.tryEmit(SensorData.Battery(level))
-                }
+        _rawPackets.tryEmit(RawPacket(System.currentTimeMillis(), shortUuid(charUuid), data.toSpacedHex(), parsed != null))
+        parsed?.forEach { event ->
+            when (event) {
+                is SensorData.Battery -> _batteryLevel.value = event.percent
+                is SensorData.SilentMode -> _silentMode.value = event.enabled
+                is SensorData.Firmware -> _firmwareVersion.value = event.version
+                else -> Unit
             }
-            CMD_FIRMWARE -> {
-                val fwString = String(data, 1, data.size - 1, Charsets.US_ASCII)
-                _sensorData.tryEmit(SensorData.Firmware(fwString))
-            }
-            CMD_PAIRING -> {
-                // Handle pairing responses
-                if (data.size >= 3) {
-                    val op = data[1].toInt() and 0xFF
-                    val status = data[2].toInt() and 0xFF
-                    Log.d(TAG, "Pairing response op=$op status=$status")
-                }
-            }
-            CMD_HEART_RATE_LIVE -> {
-                if (data.size >= 2) {
-                    val subId = data[1].toInt() and 0xFF
-                    if (subId == 0x11 && data.size >= 4) {
-                        val hr = data[3].toInt() and 0xFF
-                        if (hr != 0xFF) {
-                            _sensorData.tryEmit(SensorData.HeartRate(hr))
-                        }
-                    }
-                }
-            }
-            CMD_GET_STEP_HISTORY -> {
-                // Step history via general channel
-                if (data.size >= 2) {
-                    val subId = data[1].toInt() and 0xFF
-                    if (subId == 0x03 && data.size >= 16) {
-                        parseStepEntry(data)
-                    } else if (subId == 0xFD) {
-                        Log.d(TAG, "Step history complete (general)")
-                    }
-                }
-            }
+            _sensorData.tryEmit(event)
         }
-    }
-
-    private fun handleDataResponse(cmdId: Int, data: ByteArray) {
-        when (cmdId) {
-            CMD_HR_HISTORY -> {
-                if (data.size >= 2) {
-                    val subId = data[1].toInt() and 0xFF
-                    if (subId == 0x04 && data.size >= 11) {
-                        // Daily summary: year(2) month(1) day(1) hour(1) min(1) max(1) min(1) avg(1)
-                        val year = ByteBuffer.wrap(data, 2, 2).order(ByteOrder.BIG_ENDIAN).short.toInt()
-                        val month = data[4].toInt() and 0xFF
-                        val day = data[5].toInt() and 0xFF
-                        val hour = data[6].toInt() and 0xFF
-                        val minute = data[7].toInt() and 0xFF
-                        val maxHr = data[8].toInt() and 0xFF
-                        val minHr = data[9].toInt() and 0xFF
-                        val avgHr = data[10].toInt() and 0xFF
-                        _sensorData.tryEmit(SensorData.HourlyHeartRate(
-                            year, month, day, hour, minute, maxHr, minHr, avgHr
-                        ))
-                    } else if (subId == 0x03 && data.size >= 9) {
-                        // 10-min periodic HR
-                        val year = ByteBuffer.wrap(data, 2, 2).order(ByteOrder.BIG_ENDIAN).short.toInt()
-                        val month = data[4].toInt() and 0xFF
-                        val day = data[5].toInt() and 0xFF
-                        val hour = data[6].toInt() and 0xFF
-                        val minute = data[7].toInt() and 0xFF
-                        val hr = data[8].toInt() and 0xFF
-                        if (hr != 0xFF) {
-                            _sensorData.tryEmit(SensorData.HeartRate(hr))
-                        }
-                    } else if (subId == 0xFD) {
-                        Log.d(TAG, "HR history complete")
-                    }
-                }
-            }
-            CMD_STEP_HISTORY_ALT -> {
-                if (data.size >= 8) {
-                    val year = ByteBuffer.wrap(data, 1, 2).order(ByteOrder.BIG_ENDIAN).short.toInt()
-                    val month = data[3].toInt() and 0xFF
-                    val day = data[4].toInt() and 0xFF
-                    val hour = data[5].toInt() and 0xFF
-                    val minute = data[6].toInt() and 0xFF
-                    val steps = data[7].toInt() and 0xFF
-                    _sensorData.tryEmit(SensorData.StepCount(year, month, day, hour, minute, steps))
-                }
-            }
-            0x09 -> {
-                // Alternative step notification
-                if (data.size >= 8) {
-                    val year = ByteBuffer.wrap(data, 1, 2).order(ByteOrder.BIG_ENDIAN).short.toInt()
-                    val month = data[3].toInt() and 0xFF
-                    val day = data[4].toInt() and 0xFF
-                    val hour = data[5].toInt() and 0xFF
-                    val minute = data[6].toInt() and 0xFF
-                    val steps = data[7].toInt() and 0xFF
-                    _sensorData.tryEmit(SensorData.StepCount(year, month, day, hour, minute, steps))
-                }
-            }
-        }
-    }
-
-    private fun parseStepEntry(data: ByteArray) {
-        // The walk-step field occupies bytes 16-17.
-        if (data.size < 18) return
-        val year = ByteBuffer.wrap(data, 1, 2).order(ByteOrder.BIG_ENDIAN).short.toInt()
-        val month = data[3].toInt() and 0xFF
-        val day = data[4].toInt() and 0xFF
-        val hour = data[5].toInt() and 0xFF
-        val totalSteps = ByteBuffer.wrap(data, 6, 2).order(ByteOrder.BIG_ENDIAN).short.toInt()
-        val runSteps = ByteBuffer.wrap(data, 11, 2).order(ByteOrder.BIG_ENDIAN).short.toInt()
-        val walkSteps = ByteBuffer.wrap(data, 16, 2).order(ByteOrder.BIG_ENDIAN).short.toInt()
-        _sensorData.tryEmit(SensorData.StepHistory(year, month, day, hour, totalSteps, runSteps, walkSteps))
     }
 
     // ---- Public command API ----
@@ -745,16 +634,30 @@ class HaylouConnectionManager(private val context: Context) {
         writeToData(payload)
     }
 
-    fun enableHeartRate(enable: Boolean) {
-        val subId = if (enable) 0x01 else 0x02
-        val payload = byteArrayOf(CMD_HR_HISTORY.toByte(), subId.toByte())
-        writeToData(payload)
+    fun setHeartRateMonitoring(enabled: Boolean) {
+        writeToData(LsProtocol.buildHeartRateMonitoring(enabled))
     }
 
-    fun setDisplayFormat(distanceMetric: Boolean, time24h: Boolean) {
-        val dist = if (distanceMetric) 0x01 else 0x02
-        val time = if (time24h) 0x01 else 0x02
-        writeToGeneral(byteArrayOf(CMD_SET_DISPLAY_FORMAT.toByte(), dist.toByte(), time.toByte()))
+    fun setDisplayFormat(metric: Boolean, is24h: Boolean) {
+        writeToGeneral(LsProtocol.buildDisplayFormat(metric, is24h))
+    }
+
+    fun setUserInfo(
+        heightCm: Int, weightKg: Int, screenTimeoutSec: Int, stepGoal: Int,
+        liftWrist: Boolean, age: Int, gender: Gender
+    ) {
+        writeToGeneral(LsProtocol.buildUserInfo(heightCm, weightKg, screenTimeoutSec, stepGoal, liftWrist, age, gender))
+    }
+
+    fun setWeather(forecast: WeatherForecast) {
+        LsProtocol.buildWeather(forecast).forEach { writeToGeneral(it) }
+    }
+
+    /** Send a notification-style alert to the watch. Returns false if not connected. */
+    fun sendAlert(type: Int, text: String): Boolean {
+        if (generalWriteChar == null || gatt == null) return false
+        LsProtocol.buildAlert(type, text).forEach { writeToGeneral(it) }
+        return true
     }
 
     fun pair(key: ByteArray = byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())) {
@@ -792,30 +695,31 @@ class HaylouConnectionManager(private val context: Context) {
         _writableCharacteristics.value = emptyList()
     }
 
-    private fun writeToGeneral(payload: ByteArray) {
-        writeChunked(generalWriteChar, payload)
+    private fun writeToGeneral(payload: ByteArray): Boolean {
+        return writeChunked(generalWriteChar, payload)
     }
 
-    private fun writeToData(payload: ByteArray) {
-        writeChunked(dataWriteChar, payload)
+    private fun writeToData(payload: ByteArray): Boolean {
+        return writeChunked(dataWriteChar, payload)
     }
 
-    private fun writeChunked(char: BluetoothGattCharacteristic?, payload: ByteArray) {
+    private fun writeChunked(char: BluetoothGattCharacteristic?, payload: ByteArray): Boolean {
         if (char == null || gatt == null) {
             Log.w(TAG, "Cannot write — characteristic or GATT is null")
-            return
+            return false
         }
 
-        if (payload.size <= MAX_WRITE_SIZE) {
+        if (payload.size <= LsProtocol.MAX_WRITE_SIZE) {
             enqueue(GattOp.Write(char, payload))
         } else {
             var offset = 0
             while (offset < payload.size) {
-                val end = minOf(offset + MAX_WRITE_SIZE, payload.size)
+                val end = minOf(offset + LsProtocol.MAX_WRITE_SIZE, payload.size)
                 enqueue(GattOp.Write(char, payload.copyOfRange(offset, end)))
                 offset = end
             }
         }
+        return true
     }
 
     sealed class ConnectionState {
@@ -829,12 +733,5 @@ class HaylouConnectionManager(private val context: Context) {
         data class Error(val message: String) : ConnectionState()
     }
 
-    sealed class SensorData {
-        data class HeartRate(val bpm: Int) : SensorData()
-        data class Battery(val percent: Int) : SensorData()
-        data class Firmware(val version: String) : SensorData()
-        data class StepCount(val year: Int, val month: Int, val day: Int, val hour: Int, val minute: Int, val steps: Int) : SensorData()
-        data class StepHistory(val year: Int, val month: Int, val day: Int, val hour: Int, val totalSteps: Int, val runSteps: Int, val walkSteps: Int) : SensorData()
-        data class HourlyHeartRate(val year: Int, val month: Int, val day: Int, val hour: Int, val minute: Int, val maxHr: Int, val minHr: Int, val avgHr: Int) : SensorData()
-    }
+    data class RawPacket(val timestamp: Long, val characteristic: String, val hex: String, val decoded: Boolean)
 }

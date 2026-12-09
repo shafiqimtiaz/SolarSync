@@ -18,6 +18,9 @@ interface HeartRateDao {
     @Query("SELECT * FROM heart_rate WHERE timestamp BETWEEN :startTs AND :endTs ORDER BY timestamp ASC")
     fun getInRange(startTs: Long, endTs: Long): Flow<List<HeartRateEntity>>
 
+    @Query("SELECT * FROM heart_rate WHERE timestamp BETWEEN :startTs AND :endTs ORDER BY timestamp ASC")
+    suspend fun getListInRange(startTs: Long, endTs: Long): List<HeartRateEntity>
+
     @Query("SELECT AVG(bpm) FROM heart_rate WHERE timestamp BETWEEN :startTs AND :endTs")
     suspend fun getAverage(startTs: Long, endTs: Long): Float?
 

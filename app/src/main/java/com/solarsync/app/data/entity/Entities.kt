@@ -1,6 +1,8 @@
 package com.solarsync.app.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "heart_rate", primaryKeys = ["timestamp"])
@@ -37,5 +39,32 @@ data class DailySummaryEntity(
     val maxHeartRate: Int,
     val minHeartRate: Int,
     val activeMinutes: Int,
-    val lastUpdated: Long
+    val lastUpdated: Long,
+    @ColumnInfo(defaultValue = "0") val restingHeartRate: Int = 0
+)
+
+/** Per-minute new-step increments (0x09 packets). */
+@Entity(tableName = "minute_steps", primaryKeys = ["timestamp"])
+data class MinuteStepEntity(
+    val timestamp: Long,
+    val steps: Int
+)
+
+/** Every received BLE packet, kept 14 days; decoded=false means no parser matched. */
+@Entity(tableName = "raw_packets", indices = [Index("timestamp")])
+data class RawPacketEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timestamp: Long,
+    val characteristic: String,
+    val hex: String,
+    val decoded: Boolean
+)
+
+@Entity(tableName = "workouts")
+data class WorkoutEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val startTime: Long,
+    val endTime: Long?,
+    val sportKind: Int,
+    val sportName: String
 )

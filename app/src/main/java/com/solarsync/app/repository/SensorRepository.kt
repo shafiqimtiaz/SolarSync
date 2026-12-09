@@ -1,161 +1,291 @@
 package com.solarsync.app.repository
 
+import android.content.Context
+import android.util.Log
 import com.solarsync.app.ble.HaylouConnectionManager
+import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
+import com.solarsync.app.ble.SensorData
+import com.solarsync.app.ble.WeatherForecast
+import com.solarsync.app.ble.hasBluetoothConnectPermission
 import com.solarsync.app.data.dao.*
 import com.solarsync.app.data.entity.*
+import com.solarsync.app.service.WatchConnectionService
+import com.solarsync.app.settings.SettingsRepository
+import com.solarsync.app.settings.WatchSettings
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
+@OptIn(FlowPreview::class)
 @Singleton
 class SensorRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val heartRateDao: HeartRateDao,
     private val stepDao: StepDao,
+    private val minuteStepDao: MinuteStepDao,
     private val batteryDao: BatteryDao,
     private val dailySummaryDao: DailySummaryDao,
+    private val rawPacketDao: RawPacketDao,
+    private val workoutDao: WorkoutDao,
     private val connectionManager: HaylouConnectionManager,
+    private val settings: SettingsRepository,
     private val scope: CoroutineScope
 ) {
     val connectionState = connectionManager.connectionState
     val batteryLevel = connectionManager.batteryLevel
     val discoveredDevices = connectionManager.discoveredDevices
     val savedDevice = connectionManager.savedDevice
+    val silentMode = connectionManager.silentMode
+    val firmwareVersion = connectionManager.firmwareVersion
+
+    /** Pulses from the watch (find phone, music, hang up). */
+    val watchActions: Flow<SensorData.WatchAction> = connectionManager.sensorData.filterIsInstance()
+
+    val unknownPacketCount: Flow<Int> = rawPacketDao.unknownCount()
 
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
+    private val _todaySteps = MutableStateFlow(0)
+    /** Today's step total (see [totalStepsFor]); refreshed after every data change. */
+    val todaySteps: StateFlow<Int> = _todaySteps.asStateFlow()
+
+    /** Days whose daily_summary needs recomputing. */
+    private val dirtyDays = ConcurrentHashMap.newKeySet<LocalDate>()
+    private val summaryTrigger = Channel<Unit>(Channel.CONFLATED)
+
+    private val zone get() = ZoneId.systemDefault()
+
     init {
-        // Listen for incoming sensor data and persist it
+        scope.launch {
+            rawPacketDao.deleteOlderThan(System.currentTimeMillis() - RAW_PACKET_RETENTION_MS)
+            dailySummaryDao.getDataHourBuckets()
+                .mapTo(HashSet()) { Instant.ofEpochMilli(it * 3_600_000L).atZone(zone).toLocalDate() }
+                .let { dirtyDays.addAll(it) }
+            dirtyDays.add(LocalDate.now(zone))
+            summaryTrigger.trySend(Unit)
+        }
+
+        scope.launch {
+            connectionManager.rawPackets.collect {
+                rawPacketDao.insert(RawPacketEntity(timestamp = it.timestamp, characteristic = it.characteristic, hex = it.hex, decoded = it.decoded))
+            }
+        }
+
         scope.launch {
             connectionManager.sensorData.collect { data ->
-                when (data) {
-                    is HaylouConnectionManager.SensorData.HeartRate -> {
-                        heartRateDao.insert(HeartRateEntity(
-                            timestamp = System.currentTimeMillis(),
-                            bpm = data.bpm,
-                            source = 0
-                        ))
-                        updateDailySummary()
-                    }
-                    is HaylouConnectionManager.SensorData.Battery -> {
-                        batteryDao.insert(BatteryEntity(
-                            timestamp = System.currentTimeMillis(),
-                            percent = data.percent
-                        ))
-                    }
-                    is HaylouConnectionManager.SensorData.StepCount -> {
-                        val ts = dataTimestamp(data.year, data.month, data.day, data.hour, data.minute)
-                        stepDao.insert(StepEntity(
-                            timestamp = ts,
-                            steps = data.steps,
-                            runSteps = 0,
-                            walkSteps = 0,
-                            year = data.year,
-                            month = data.month,
-                            day = data.day,
-                            hour = data.hour,
-                            minute = data.minute
-                        ))
-                        updateDailySummary()
-                    }
-                    is HaylouConnectionManager.SensorData.StepHistory -> {
-                        val ts = dataTimestamp(data.year, data.month, data.day, data.hour, 0)
-                        stepDao.insert(StepEntity(
-                            timestamp = ts,
-                            steps = data.totalSteps,
-                            runSteps = data.runSteps,
-                            walkSteps = data.walkSteps,
-                            year = data.year,
-                            month = data.month,
-                            day = data.day,
-                            hour = data.hour,
-                            minute = 0
-                        ))
-                        updateDailySummary()
-                    }
-                    is HaylouConnectionManager.SensorData.HourlyHeartRate -> {
-                        val ts = dataTimestamp(data.year, data.month, data.day, data.hour, data.minute)
-                        // Store max, min, avg as separate entries for analysis
-                        if (data.maxHr > 0) {
-                            heartRateDao.insert(HeartRateEntity(ts, data.maxHr, 1))
-                        }
-                        if (data.minHr > 0 && data.minHr != data.maxHr) {
-                            heartRateDao.insert(HeartRateEntity(ts, data.minHr, 1))
-                        }
-                        if (data.avgHr > 0 && data.avgHr != data.maxHr && data.avgHr != data.minHr) {
-                            heartRateDao.insert(HeartRateEntity(ts, data.avgHr, 1))
-                        }
-                        updateDailySummary()
-                    }
-                    is HaylouConnectionManager.SensorData.Firmware -> {
-                        // Could store in preferences
+                try {
+                    persist(data)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to store $data", e)
+                }
+            }
+        }
+
+        scope.launch {
+            for (ignored in summaryTrigger) {
+                delay(SUMMARY_DEBOUNCE_MS)
+                recomputeDirtyDays()
+            }
+        }
+
+        val connected = connectionManager.connectionState.map { it is ConnectionState.Connected }.distinctUntilChanged()
+
+        // Periodic auto-sync while connected (the first one right after connecting).
+        scope.launch {
+            combine(connected, settings.syncIntervalMin) { c, i -> c to i }.collectLatest { (isConnected, intervalMin) ->
+                if (isConnected) {
+                    delay(INITIAL_SYNC_DELAY_MS)
+                    while (isActive) {
+                        requestWatchData()
+                        delay(intervalMin.coerceAtLeast(1) * 60_000L)
                     }
                 }
             }
         }
+
+        // Push profile/display/HR settings on connect and whenever one changes.
+        scope.launch {
+            combine(connected, settings.watchSettings.debounce(SETTINGS_DEBOUNCE_MS)) { c, w -> c to w }
+                .collectLatest { (isConnected, w) -> if (isConnected) pushSettings(w) }
+        }
     }
 
-    private suspend fun updateDailySummary() {
-        val cal = Calendar.getInstance()
-        val today = cal.timeInMillis
-        val startOfDay = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+    private fun pushSettings(w: WatchSettings) {
+        connectionManager.setUserInfo(w.heightCm, w.weightKg, w.screenTimeoutSec, w.stepGoal, w.liftWrist, w.age, w.gender)
+        connectionManager.setDisplayFormat(w.metric, w.is24h)
+        connectionManager.setHeartRateMonitoring(w.hrMonitoring)
+    }
 
-        val endOfDay = today
+    private fun requestWatchData() {
+        connectionManager.requestBattery()
+        connectionManager.requestStepHistory()
+        connectionManager.requestHrHistory()
+    }
 
-        val totalSteps = stepDao.getTotalSteps(startOfDay, endOfDay) ?: 0
-        val avgHr = heartRateDao.getAverage(startOfDay, endOfDay) ?: 0f
-        val maxHr = heartRateDao.getMax(startOfDay, endOfDay) ?: 0
-        val minHr = heartRateDao.getMin(startOfDay, endOfDay) ?: 0
+    private suspend fun persist(data: SensorData) {
+        when (data) {
+            is SensorData.HeartRate -> {
+                val ts = data.timestamp ?: System.currentTimeMillis()
+                heartRateDao.insert(HeartRateEntity(ts, data.bpm, if (data.live) 0 else 1))
+                markDirty(ts)
+            }
+            is SensorData.HeartRateSummary -> {
+                // Max/min/avg of the current period; only the average is stored (as a history reading).
+                if (data.avgHr in 1..254) {
+                    heartRateDao.insert(HeartRateEntity(data.timestamp, data.avgHr, 1))
+                    markDirty(data.timestamp)
+                }
+            }
+            is SensorData.Battery -> batteryDao.insert(BatteryEntity(System.currentTimeMillis(), data.percent))
+            is SensorData.StepCount -> {
+                minuteStepDao.insert(MinuteStepEntity(data.timestamp, data.steps))
+                markDirty(data.timestamp)
+            }
+            is SensorData.StepHistory -> {
+                val t = Instant.ofEpochMilli(data.hourTimestamp).atZone(zone)
+                stepDao.insert(
+                    StepEntity(
+                        timestamp = data.hourTimestamp,
+                        steps = data.totalSteps,
+                        runSteps = data.runSteps,
+                        walkSteps = data.walkSteps,
+                        year = t.year, month = t.monthValue, day = t.dayOfMonth, hour = t.hour, minute = 0
+                    )
+                )
+                markDirty(data.hourTimestamp)
+            }
+            is SensorData.SportStart -> {
+                if (workoutDao.getOpen(data.kind) == null) {
+                    workoutDao.insert(WorkoutEntity(startTime = System.currentTimeMillis(), endTime = null, sportKind = data.kind, sportName = data.name))
+                }
+            }
+            is SensorData.SportEnd -> {
+                val now = System.currentTimeMillis()
+                val open = workoutDao.getOpen(data.kind)
+                if (open != null) {
+                    workoutDao.setEnd(open.id, now)
+                } else {
+                    workoutDao.insert(WorkoutEntity(startTime = now, endTime = now, sportKind = data.kind, sportName = data.name))
+                }
+            }
+            is SensorData.Firmware, is SensorData.SilentMode, is SensorData.WatchAction -> Unit
+        }
+    }
 
-        val dateStr = String.format("%04d-%02d-%02d",
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH) + 1,
-            cal.get(Calendar.DAY_OF_MONTH)
+    private fun markDirty(timestamp: Long) {
+        dirtyDays.add(Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate())
+        summaryTrigger.trySend(Unit)
+    }
+
+    private suspend fun recomputeDirtyDays() {
+        val days = dirtyDays.toList()
+        dirtyDays.removeAll(days.toSet())
+        days.forEach { recomputeDay(it) }
+        _todaySteps.value = totalStepsFor(LocalDate.now(zone))
+    }
+
+    private fun startOf(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
+    private fun endOf(date: LocalDate) = startOf(date.plusDays(1)) - 1
+
+    /**
+     * A day's step total is max(sum of the watch's hourly totals, sum of per-minute increments):
+     * hourly totals are authoritative once synced, minute increments cover the time since the last sync.
+     */
+    private suspend fun totalStepsFor(date: LocalDate): Int {
+        val start = startOf(date)
+        val end = endOf(date)
+        val hourly = stepDao.getTotalSteps(start, end) ?: 0
+        val minute = minuteStepDao.getTotal(start, end) ?: 0
+        return maxOf(hourly, minute)
+    }
+
+    private suspend fun recomputeDay(date: LocalDate) {
+        val start = startOf(date)
+        val end = endOf(date)
+        val steps = totalStepsFor(date)
+        val readings = heartRateDao.getListInRange(start, end).filter { it.bpm in 1..254 }
+        if (steps == 0 && readings.isEmpty() && minuteStepDao.getCount(start, end) == 0) return
+
+        val resting = readings.filter { it.source != 0 }.map { it.bpm }.sorted().let {
+            if (it.isEmpty()) 0 else it[((it.size - 1) * 0.10).toInt()]
+        }
+        val active = if (minuteStepDao.getCount(start, end) > 0) {
+            minuteStepDao.getActiveMinutes(start, end, ACTIVE_MINUTE_STEPS)
+        } else {
+            steps / 100
+        }
+
+        dailySummaryDao.upsert(
+            DailySummaryEntity(
+                date = date.toString(),
+                totalSteps = steps,
+                avgHeartRate = if (readings.isEmpty()) 0f else readings.map { it.bpm }.average().toFloat(),
+                maxHeartRate = readings.maxOfOrNull { it.bpm } ?: 0,
+                minHeartRate = readings.minOfOrNull { it.bpm } ?: 0,
+                activeMinutes = active,
+                lastUpdated = System.currentTimeMillis(),
+                restingHeartRate = resting
+            )
         )
-
-        dailySummaryDao.upsert(DailySummaryEntity(
-            date = dateStr,
-            totalSteps = totalSteps,
-            avgHeartRate = avgHr,
-            maxHeartRate = maxHr,
-            minHeartRate = minHr,
-            activeMinutes = totalSteps / 100, // rough estimate
-            lastUpdated = System.currentTimeMillis()
-        ))
     }
 
-    private fun dataTimestamp(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long {
-        return Calendar.getInstance().apply {
-            set(year, month - 1, day, hour, minute, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-    }
+    // ---- Connection control (starts/stops the keep-alive service) ----
 
     fun startScan() = connectionManager.startScan()
     fun stopScan() = connectionManager.stopScan()
-    fun connectSaved() = connectionManager.connectSaved()
-    fun connectToDevice(address: String, name: String?) = connectionManager.connectToDevice(address, name)
-    fun forgetDevice() = connectionManager.forgetDevice()
-    fun disconnect() = connectionManager.disconnect()
+
+    fun connectSaved() {
+        if (savedDevice.value == null) return
+        WatchConnectionService.start(context)
+        connectionManager.connectSaved()
+    }
+
+    fun connectToDevice(address: String, name: String?) {
+        connectionManager.connectToDevice(address, name)
+        WatchConnectionService.start(context)
+    }
+
+    fun forgetDevice() {
+        connectionManager.forgetDevice()
+        WatchConnectionService.stop(context)
+    }
+
+    fun disconnect() {
+        connectionManager.disconnect()
+        WatchConnectionService.stop(context)
+    }
+
+    /** Connect to the saved watch if auto-connect is on, the user hasn't disconnected, and we're idle. */
+    fun autoConnectIfNeeded() {
+        if (savedDevice.value == null || !settings.autoConnect.value) return
+        if (connectionManager.isUserDisconnected || !hasBluetoothConnectPermission(context)) return
+        val state = connectionState.value
+        if (state is ConnectionState.Disconnected || state is ConnectionState.Error) connectSaved()
+    }
+
     fun syncTime() = connectionManager.syncTime()
+
+    fun sendAlert(type: Int, text: String): Boolean = connectionManager.sendAlert(type, text)
+    fun setWeather(forecast: WeatherForecast) = connectionManager.setWeather(forecast)
 
     fun syncAllData() {
         scope.launch {
             _isSyncing.value = true
             connectionManager.syncTime()
-            connectionManager.requestBattery()
-            connectionManager.requestStepHistory()
-            connectionManager.requestHrHistory()
-            kotlinx.coroutines.delay(1000)
+            requestWatchData()
+            delay(1000)
             _isSyncing.value = false
         }
     }
@@ -164,7 +294,7 @@ class SensorRepository @Inject constructor(
         scope.launch {
             _isSyncing.value = true
             connectionManager.requestStepHistory()
-            kotlinx.coroutines.delay(500)
+            delay(500)
             _isSyncing.value = false
         }
     }
@@ -173,10 +303,23 @@ class SensorRepository @Inject constructor(
         scope.launch {
             _isSyncing.value = true
             connectionManager.requestHrHistory()
-            kotlinx.coroutines.delay(500)
+            delay(500)
             _isSyncing.value = false
         }
     }
+
+    // ---- Inactivity reminder support ----
+
+    suspend fun hasMinuteStepsToday(): Boolean {
+        val today = LocalDate.now(zone)
+        return minuteStepDao.getCount(startOf(today), endOf(today)) > 0
+    }
+
+    suspend fun movingMinutesSince(sinceTs: Long): Int = minuteStepDao.getMovingMinutes(sinceTs, Long.MAX_VALUE)
+
+    // ---- Raw packets ----
+
+    suspend fun getRawPacketsSince(sinceTs: Long): List<RawPacketEntity> = rawPacketDao.getSince(sinceTs)
 
     // Queries for UI
     fun getRecentHeartRates(limit: Int = 100): Flow<List<HeartRateEntity>> =
@@ -197,16 +340,12 @@ class SensorRepository @Inject constructor(
         dailySummaryDao.getRecent(limit)
 
     suspend fun getTodayStats(): TodayStats {
-        val startOfDay = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        val today = LocalDate.now(zone)
+        val startOfDay = startOf(today)
         val now = System.currentTimeMillis()
 
         return TodayStats(
-            totalSteps = stepDao.getTotalSteps(startOfDay, now) ?: 0,
+            totalSteps = totalStepsFor(today),
             avgHeartRate = heartRateDao.getAverage(startOfDay, now) ?: 0f,
             maxHeartRate = heartRateDao.getMax(startOfDay, now) ?: 0,
             minHeartRate = heartRateDao.getMin(startOfDay, now) ?: 0,
@@ -218,7 +357,7 @@ class SensorRepository @Inject constructor(
     suspend fun getAllTimeStats(): AllTimeStats {
         return AllTimeStats(
             totalSteps = dailySummaryDao.getAllTimeSteps() ?: 0,
-            daysTracked = 30 // TODO: implement properly
+            daysTracked = dailySummaryDao.getDayCount()
         )
     }
 
@@ -235,4 +374,13 @@ class SensorRepository @Inject constructor(
         val totalSteps: Int,
         val daysTracked: Int
     )
+
+    private companion object {
+        const val TAG = "SensorRepository"
+        const val RAW_PACKET_RETENTION_MS = 14L * 24 * 60 * 60 * 1000
+        const val SUMMARY_DEBOUNCE_MS = 1_000L
+        const val INITIAL_SYNC_DELAY_MS = 2_000L
+        const val SETTINGS_DEBOUNCE_MS = 500L
+        const val ACTIVE_MINUTE_STEPS = 60
+    }
 }
