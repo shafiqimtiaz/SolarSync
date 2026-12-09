@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.annotation.RequiresApi
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.Executor
 import javax.inject.Inject
@@ -116,7 +117,10 @@ class CompanionAssociations @Inject constructor(@ApplicationContext private val 
         }
     }
 
-    /** Removes the association (and the presence observation) for [address]. */
+    /**
+     * Removes the association (and the presence observation) for [address]. On Android 16 and later the
+     * Bluetooth bond goes too, so the phone does not keep pairing with the watch behind the app's back.
+     */
     @Suppress("DEPRECATION")
     fun disassociate(address: String) {
         val cdm = manager ?: return
@@ -127,7 +131,11 @@ class CompanionAssociations @Inject constructor(@ApplicationContext private val 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 cdm.myAssociations
                     .filter { it.deviceMacAddress?.toString().equals(address, ignoreCase = true) }
-                    .forEach { cdm.disassociate(it.id) }
+                    .forEach { association ->
+                        if (Build.VERSION.SDK_INT >= ANDROID_16) removeBond(cdm, association.id)
+                        runCatching { cdm.disassociate(association.id) }
+                            .onFailure { Log.w(TAG, "Cannot remove association ${association.id}", it) }
+                    }
             } else {
                 cdm.associations.filter { it.equals(address, ignoreCase = true) }.forEach { cdm.disassociate(it) }
             }
@@ -136,8 +144,26 @@ class CompanionAssociations @Inject constructor(@ApplicationContext private val 
         }
     }
 
+    /** Android 16: unpair the watch. A failure here leaves the association removal to run. */
+    @RequiresApi(ANDROID_16)
+    private fun removeBond(cdm: CompanionDeviceManager, associationId: Int) {
+        try {
+            val removed = cdm.removeBond(associationId)
+            Log.i(TAG, "Bluetooth bond for association $associationId removed: $removed")
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Not allowed to remove the bond", e)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "No association with id $associationId", e)
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot remove the bond", e)
+        }
+    }
+
     private companion object {
         const val TAG = "CompanionAssociations"
+
+        /** Android 16 (Baklava) is the first version with [CompanionDeviceManager.removeBond]. */
+        const val ANDROID_16 = 36
     }
 }
 

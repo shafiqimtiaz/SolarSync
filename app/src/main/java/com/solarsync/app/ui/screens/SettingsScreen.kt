@@ -498,7 +498,8 @@ private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onFor
         if (state.watchName != null) {
             SettingsDivider()
             ActionRow(
-                "Forget watch", onClick = onForget, subtitle = state.watchName,
+                "Forget watch", onClick = onForget,
+                subtitle = "Removes the saved watch and its Android registration. On Android 16 and later it also removes the Bluetooth pairing.",
                 titleColor = MaterialTheme.colorScheme.error, showChevron = false
             )
         }
