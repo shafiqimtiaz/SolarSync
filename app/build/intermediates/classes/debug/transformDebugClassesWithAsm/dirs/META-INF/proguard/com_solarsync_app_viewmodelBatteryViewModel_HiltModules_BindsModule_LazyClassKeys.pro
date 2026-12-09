@@ -1,0 +1,1 @@
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.BatteryViewModel

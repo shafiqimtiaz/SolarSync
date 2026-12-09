@@ -1,0 +1,11 @@
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.BatteryViewModel
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.BatteryViewModel
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.DashboardViewModel
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.DashboardViewModel
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.DebugViewModel
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.DebugViewModel
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.HistoryViewModel
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.HistoryViewModel
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.HeartRateViewModel
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.HeartRateViewModel
+-keep,allowobfuscation,allowshrinking class com.solarsync.app.viewmodel.StepsViewModel
