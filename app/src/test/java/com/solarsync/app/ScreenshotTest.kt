@@ -17,6 +17,7 @@ import com.solarsync.app.ble.GattCharInfo
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.LogEntry
 import com.solarsync.app.ble.SavedDevice
+import com.solarsync.app.ble.SensorData
 import com.solarsync.app.data.entity.BatteryEntity
 import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
@@ -408,7 +409,8 @@ class ScreenshotTest {
         drainPerHour = 0.4f,
         timeLeft = "About 8 days left",
         firmware = "RH208DV000924",
-        lastSyncMs = millis(14, 2)
+        lastSyncMs = millis(14, 2),
+        watchFace = SensorData.WatchFaceInfo(plateId = 3, width = 240, height = 240, type = 1, maxSizeBytes = 1_048_576)
     )
 
     private fun insightsState(): InsightsUiState {
@@ -457,7 +459,7 @@ class ScreenshotTest {
     fun watch() = capture("watch") {
         Framed(Routes.WATCH) {
             WatchContent(
-                watchState, onBack = {}, onOpenHealth = {}, onSync = {},
+                watchState, onBack = {}, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
                 onConnect = {}, onDisconnect = {}, onForget = {},
                 nowProvider = { millis(14, 10) }
             )

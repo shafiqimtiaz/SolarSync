@@ -36,6 +36,7 @@ fun WatchScreen(
         onBack = onBack,
         onOpenHealth = onOpenHealth,
         onSync = viewModel::syncNow,
+        onReadWatchFace = viewModel::readWatchFace,
         onConnect = viewModel::connect,
         onDisconnect = viewModel::disconnect,
         onForget = viewModel::forget
@@ -48,6 +49,7 @@ fun WatchContent(
     onBack: () -> Unit,
     onOpenHealth: () -> Unit,
     onSync: () -> Unit,
+    onReadWatchFace: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onForget: () -> Unit,
@@ -138,6 +140,29 @@ fun WatchContent(
                     )
                 }
             }
+            item(key = "face", contentType = "card") {
+                val face = state.watchFace
+                SettingsCard(
+                    "Watch face",
+                    note = "Changing the face from SolarSync is not available yet. Use the Haylou app for now."
+                ) {
+                    if (face != null) {
+                        InfoRow("Face ID", face.plateId.toString())
+                        SettingsDivider()
+                        InfoRow("Screen", "${face.width} × ${face.height} px")
+                        SettingsDivider()
+                        InfoRow("Face type", face.type.toString())
+                        SettingsDivider()
+                        InfoRow("Largest face file", formatBytes(face.maxSizeBytes))
+                    } else {
+                        InfoRow("Status", if (connected) "Waiting for the watch" else "Connect to read it")
+                    }
+                    if (connected) {
+                        SettingsDivider()
+                        ActionRow("Read again", onClick = onReadWatchFace, showChevron = false)
+                    }
+                }
+            }
             if (state.device != null) {
                 item(key = "forget", contentType = "card") {
                     SettingsCard("Remove") {
@@ -152,4 +177,10 @@ fun WatchContent(
             }
         }
     }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f))
+    bytes >= 1024 -> "${bytes / 1024} KB"
+    else -> "$bytes bytes"
 }
