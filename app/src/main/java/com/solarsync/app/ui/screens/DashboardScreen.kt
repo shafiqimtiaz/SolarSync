@@ -51,6 +51,7 @@ fun DashboardScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToDebug: () -> Unit,
     onNavigateToHealth: () -> Unit,
+    onNavigateToSleep: () -> Unit,
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshHealth() }
@@ -128,6 +129,7 @@ fun DashboardScreen(
         onNavigateToSteps = onNavigateToSteps,
         onNavigateToBattery = onNavigateToBattery,
         onNavigateToWorkouts = onNavigateToWorkouts,
+        onNavigateToSleep = onNavigateToSleep,
         onNavigateToSettings = onNavigateToSettings,
         onNavigateToDebug = onNavigateToDebug,
         showHealthBanner = showHealthBanner,
@@ -160,6 +162,7 @@ fun DashboardContent(
     onNavigateToWorkouts: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToDebug: () -> Unit,
+    onNavigateToSleep: () -> Unit = {},
     modifier: Modifier = Modifier,
     hour: Int = LocalTime.now().hour,
     date: LocalDate = LocalDate.now(),
@@ -322,6 +325,27 @@ fun DashboardContent(
                     onClick = onNavigateToWorkouts,
                     modifier = Modifier.padding(horizontal = ScreenGutter, vertical = 16.dp)
                 )
+            }
+            item {
+                SolarCard(
+                    modifier = Modifier.padding(horizontal = ScreenGutter).fillMaxWidth(),
+                    onClick = onNavigateToSleep,
+                    contentPadding = PaddingValues(20.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconChip(Icons.Rounded.Bedtime, SleepColor)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Sleep", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "Sleep history is not decoded yet. Captured frames are stored for a future decode.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         } else if (!isLoading) {
             item {

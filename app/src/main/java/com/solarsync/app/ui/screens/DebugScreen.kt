@@ -2,6 +2,7 @@ package com.solarsync.app.ui.screens
 
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import com.solarsync.app.ble.GattCharInfo
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.LogEntry
 import com.solarsync.app.ble.SavedDevice
+import com.solarsync.app.ble.bluetoothDumpFileName
 import com.solarsync.app.ble.describe
 import com.solarsync.app.ui.components.ScreenGutter
 import com.solarsync.app.ui.components.ScreenHeader
@@ -52,13 +54,15 @@ fun DebugScreen(
     viewModel: DebugViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val entries by viewModel.log.collectAsStateWithLifecycle()
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val writable by viewModel.writableCharacteristics.collectAsStateWithLifecycle()
     val unknownPackets by viewModel.unknownPacketCount.collectAsStateWithLifecycle(initialValue = 0)
+    val isCapturing by viewModel.isCapturing.collectAsStateWithLifecycle()
+    val packetCount by viewModel.packetCount.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
 
     DebugContent(
         entries = entries,
@@ -66,8 +70,25 @@ fun DebugScreen(
         savedDevice = savedDevice,
         writable = writable,
         unknownPackets = unknownPackets,
+        isCapturing = isCapturing,
+        packetCount = packetCount,
         onBack = onBack,
         onClear = { viewModel.clearLog() },
+        onStartCapture = { viewModel.startCapture() },
+        onStopCapture = { viewModel.stopCapture() },
+        onCopy = {
+            scope.launch {
+                try {
+                    val text = withContext(Dispatchers.Default) { viewModel.buildExport(appVersionName(context)) }
+                    clipboard.setText(AnnotatedString(text))
+                    Toast.makeText(context, "Log copied (${viewModel.packetCount.value} packets)", Toast.LENGTH_SHORT).show()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Copy failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        },
         onShare = {
             scope.launch {
                 try {
@@ -77,18 +98,6 @@ fun DebugScreen(
                     throw e
                 } catch (e: Exception) {
                     Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        },
-        onCopy = {
-            scope.launch {
-                try {
-                    clipboard.setText(AnnotatedString(viewModel.buildExport(appVersionName(context))))
-                    Toast.makeText(context, "Log copied", Toast.LENGTH_SHORT).show()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Copy failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
         },
@@ -105,16 +114,21 @@ fun DebugContent(
     writable: List<GattCharInfo>,
     onBack: (() -> Unit)?,
     onClear: () -> Unit,
-    onShare: () -> Unit,
     onCopy: () -> Unit = {},
+    onShare: () -> Unit,
     onSend: (GattCharInfo?, String) -> String?,
     modifier: Modifier = Modifier,
-    unknownPackets: Int = 0
+    unknownPackets: Int = 0,
+    isCapturing: Boolean = true,
+    packetCount: Int = 0,
+    onStartCapture: () -> Unit = {},
+    onStopCapture: () -> Unit = {}
 ) {
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
     var hexInput by rememberSaveable { mutableStateOf("") }
     var sendStatus by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     var selectedEntry by remember { mutableStateOf<LogEntry?>(null) }
     val clipboard = LocalClipboardManager.current
 
@@ -181,6 +195,70 @@ fun DebugContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+                Text(
+                    text = "Bluetooth dump",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "In-app GATT capture: every write and notify, with channel, bytes and trigger. " +
+                        "Watch channel is 60ff / 6001 write, 6002 notify (LS05-1); each packet is labelled " +
+                        "with its opcode name, unknown opcodes show as UNKNOWN. " +
+                        "Copy puts the whole log (with header) on the clipboard; Export shares it as a .log text file. " +
+                        "$packetCount packets held (max 2000 entries / 1 MB payload, oldest drop first).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { if (isCapturing) onStopCapture() else onStartCapture() },
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Text(if (isCapturing) "Stop capture" else "Start capture")
+                    }
+                    OutlinedButton(onClick = onShare, shape = MaterialTheme.shapes.small) {
+                        Text("Export")
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onCopy, shape = MaterialTheme.shapes.small) {
+                        Text("Copy")
+                    }
+                    OutlinedButton(onClick = onClear, shape = MaterialTheme.shapes.small) {
+                        Text("Clear")
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (isCapturing) "Capturing: ON (a sync is recorded by default)" else "Capturing: OFF",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isCapturing) BatteryColor else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+                Text(
+                    text = "System HCI snoop log",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "SolarSync cannot turn this on or read it: the file lives in a system folder and needs " +
+                        "the \"Enable Bluetooth HCI snoop log\" switch in Developer Options plus a Bluetooth restart. " +
+                        "Turn it on, do the action in Hello Haylou, then pull it from a computer with " +
+                        "adb bugreport (FS/data/misc/bluetooth/logs/btsnoop_hci.log) or Samsung *#9900# dumpstate.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { openDeveloperOptions(context) },
+                    shape = MaterialTheme.shapes.small
+                ) {
+                    Text("Open Developer Options")
+                }
             }
 
             Box {
@@ -334,9 +412,19 @@ internal fun appVersionName(context: Context): String {
 private fun writeLog(context: Context, text: String): File {
     val dir = File(context.cacheDir, "logs").apply { mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
-    val file = File(dir, "solarsync-ble-log-${System.currentTimeMillis()}.txt")
+    val file = File(dir, bluetoothDumpFileName())
     file.writeText(text)
     return file
+}
+
+/** Opens Developer Options; falls back to a toast when the screen does not exist. */
+private fun openDeveloperOptions(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+    if (intent.resolveActivity(context.packageManager) != null) {
+        context.startActivity(intent)
+    } else {
+        Toast.makeText(context, "Developer Options not found on this device", Toast.LENGTH_LONG).show()
+    }
 }
 
 private fun shareLog(context: Context, file: File) {

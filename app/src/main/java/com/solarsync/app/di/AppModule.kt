@@ -31,7 +31,11 @@ object AppModule {
             SolarSyncDatabase::class.java,
             "solarsync.db"
         )
-            .addMigrations(SolarSyncDatabase.MIGRATION_1_2, SolarSyncDatabase.MIGRATION_2_3)
+            .addMigrations(
+                SolarSyncDatabase.MIGRATION_1_2,
+                SolarSyncDatabase.MIGRATION_2_3,
+                SolarSyncDatabase.MIGRATION_3_4
+            )
             .build()
     }
 
@@ -55,6 +59,12 @@ object AppModule {
 
     @Provides
     fun provideWorkoutDao(db: SolarSyncDatabase): WorkoutDao = db.workoutDao()
+
+    @Provides
+    fun provideLiveStepsDao(db: SolarSyncDatabase): LiveStepsDao = db.liveStepsDao()
+
+    @Provides
+    fun provideSleepFrameDao(db: SolarSyncDatabase): SleepFrameDao = db.sleepFrameDao()
 
     @Provides
     fun provideRuleDao(db: SolarSyncDatabase): RuleDao = db.ruleDao()

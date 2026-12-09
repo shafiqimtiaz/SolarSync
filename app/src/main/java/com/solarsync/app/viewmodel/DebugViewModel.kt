@@ -26,6 +26,14 @@ class DebugViewModel @Inject constructor(
     val savedDevice = connectionManager.savedDevice
     val writableCharacteristics = connectionManager.writableCharacteristics
 
+    /** Bluetooth dump capture: starts ON so a sync is recorded by default. */
+    val isCapturing = connectionManager.debugLog.isCapturing
+    /** Live TX + RX packet count in the capture. */
+    val packetCount = connectionManager.debugLog.packetCount
+
+    fun startCapture() = connectionManager.debugLog.startCapture()
+    fun stopCapture() = connectionManager.debugLog.stopCapture()
+
     val unknownPacketCount = repository.unknownPacketCount
 
     fun clearLog() = connectionManager.debugLog.clear()
@@ -44,11 +52,15 @@ class DebugViewModel @Inject constructor(
         sb.append("SolarSync BLE log\n")
         sb.append("Device name: ").append(device?.name ?: "(unknown)").append('\n')
         sb.append("Device address: ").append(device?.address ?: "(none)").append('\n')
+        sb.append("Watch model: ").append(repository.watchModel.value).append('\n')
+        sb.append("Firmware: ").append(repository.firmwareVersion.value ?: "(not read yet)").append('\n')
         sb.append("Connection state: ").append(connectionState.value.describe()).append('\n')
         sb.append("Android version: ").append(Build.VERSION.RELEASE)
             .append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n")
         sb.append("Phone model: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
-        sb.append("App version: ").append(appVersion).append("\n\n")
+        sb.append("App version: ").append(appVersion).append('\n')
+        sb.append("Capture: ").append(if (connectionManager.debugLog.isCapturing.value) "ON" else "OFF")
+            .append(" (").append(connectionManager.debugLog.packetCount.value).append(" packets)\n\n")
         sb.append("== GATT services ==\n")
         val dump = connectionManager.servicesDump.value
         sb.append(if (dump.isEmpty()) "(none discovered)" else dump).append("\n\n")

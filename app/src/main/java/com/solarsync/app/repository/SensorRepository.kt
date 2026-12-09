@@ -2,12 +2,15 @@ package com.solarsync.app.repository
 
 import android.content.Context
 import android.util.Log
+import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.RangeWakeup
 import com.solarsync.app.ble.RangeWakeupPolicy
 import com.solarsync.app.ble.SensorData
+import com.solarsync.app.ble.WatchModel
 import com.solarsync.app.ble.WeatherForecast
+import com.solarsync.app.ble.WeatherForecast7Day
 import com.solarsync.app.ble.hasBluetoothConnectPermission
 import com.solarsync.app.ble.hasBluetoothScanPermission
 import com.solarsync.app.data.dao.*
@@ -57,6 +60,8 @@ class SensorRepository @Inject constructor(
     private val dailySummaryDao: DailySummaryDao,
     private val rawPacketDao: RawPacketDao,
     private val workoutDao: WorkoutDao,
+    private val liveStepsDao: LiveStepsDao,
+    private val sleepFrameDao: SleepFrameDao,
     private val connectionManager: HaylouConnectionManager,
     private val settings: SettingsRepository,
     private val scope: CoroutineScope,
@@ -70,6 +75,13 @@ class SensorRepository @Inject constructor(
     val savedDevice = connectionManager.savedDevice
     val silentMode = connectionManager.silentMode
     val firmwareVersion = connectionManager.firmwareVersion
+    val watchModel = connectionManager.watchModel
+    val bindState = connectionManager.bindState
+    val watchFaceInfo = connectionManager.watchFaceInfo
+
+    /** Raw LS05-1 sleep frames (0x1D/0x1E) as captured: layout NOT decoded yet. */
+    val sleepFrames: Flow<List<SleepFrameEntity>> = sleepFrameDao.getRecent(100)
+    val sleepFrameCount: Flow<Int> = sleepFrameDao.getCount()
 
     /** Pulses from the watch (find phone, music, hang up). */
     val watchActions: Flow<SensorData.WatchAction> = connectionManager.sensorData.filterIsInstance()
@@ -109,6 +121,7 @@ class SensorRepository @Inject constructor(
     init {
         scope.launch {
             rawPacketDao.deleteOlderThan(System.currentTimeMillis() - RAW_PACKET_RETENTION_MS)
+            rawPacketDao.trimToNewest(RAW_PACKET_MAX_ROWS)
             dailySummaryDao.getDataHourBuckets()
                 .flatMapTo(HashSet()) { bucket ->
                     // An hour bucket is UTC-aligned; in zones with :30 offsets it can straddle local midnight.
@@ -228,15 +241,31 @@ class SensorRepository @Inject constructor(
     }
 
     private fun pushSettings(w: WatchSettings) {
+        // LS02-only commands (user info 0x05, display format 0x01, HR monitoring 0x18).
+        // No LS05-1 equivalents are published, so nothing is pushed to an LS05-1.
+        if (connectionManager.watchModel.value != WatchModel.LS02) return
         connectionManager.setUserInfo(w.heightCm, w.weightKg, w.screenTimeoutSec, w.stepGoal, w.liftWrist, w.age, w.gender)
         connectionManager.setDisplayFormat(w.metric, w.is24h)
         connectionManager.setHeartRateMonitoring(w.hrMonitoring)
     }
 
     private fun requestWatchData() {
-        connectionManager.requestBattery()
-        connectionManager.requestStepHistory()
-        connectionManager.requestHrHistory()
+        when (connectionManager.watchModel.value) {
+            WatchModel.LS05_1 -> {
+                // LS05-1: battery 0x03, live steps 0x09, step history 0x0A (frames recorded
+                // undecoded). No HR-history pull exists on LS05-1; HR arrives as live
+                // 0x16 readings and 0x18 pushes during a measurement.
+                connectionManager.requestBattery()
+                connectionManager.requestLiveSteps()
+                connectionManager.requestStepHistory()
+            }
+            WatchModel.LS02 -> {
+                connectionManager.requestBattery()
+                connectionManager.requestStepHistory()
+                connectionManager.requestHrHistory()
+            }
+            WatchModel.UNKNOWN -> connectionManager.requestBattery() // refused until identified
+        }
     }
 
     private suspend fun persist(data: SensorData) {
@@ -268,6 +297,27 @@ class SensorRepository @Inject constructor(
                 minuteStepDao.insert(MinuteStepEntity(data.timestamp, data.steps))
                 markDirty(data.timestamp)
             }
+            is SensorData.LiveSteps -> {
+                // LS05-1 cumulative total for the day: upsert by date, never added to the
+                // hourly sum (that would double-count). totalStepsFor takes the max.
+                val date = Instant.ofEpochMilli(data.dateTimestamp).atZone(zone).toLocalDate().toString()
+                liveStepsDao.upsert(
+                    LiveStepsEntity(date, data.walkSteps, data.runSteps, data.totalSteps, System.currentTimeMillis())
+                )
+                markDirty(data.dateTimestamp)
+                markSynced()
+            }
+            is SensorData.UndecodedHistory -> {
+                // Step-history frames: already in raw_packets; nothing decoded to store.
+                // Sleep frames: keep the raw bytes for a future decode.
+                if (data.kind == SensorData.UndecodedHistory.Kind.SLEEP_HEADER ||
+                    data.kind == SensorData.UndecodedHistory.Kind.SLEEP_RECORD
+                ) {
+                    sleepFrameDao.insert(
+                        SleepFrameEntity(timestamp = System.currentTimeMillis(), kind = data.kind.name, hex = data.hex)
+                    )
+                }
+            }
             is SensorData.StepHistory -> {
                 val t = Instant.ofEpochMilli(data.hourTimestamp).atZone(zone)
                 stepDao.insert(
@@ -296,7 +346,8 @@ class SensorRepository @Inject constructor(
                     workoutDao.insert(WorkoutEntity(startTime = now, endTime = now, sportKind = data.kind, sportName = data.name))
                 }
             }
-            is SensorData.Firmware, is SensorData.SilentMode, is SensorData.WatchAction -> Unit
+            is SensorData.Firmware, is SensorData.SilentMode, is SensorData.WatchAction,
+            is SensorData.BindReply, is SensorData.WatchFaceInfo -> Unit
         }
     }
 
@@ -319,15 +370,17 @@ class SensorRepository @Inject constructor(
     private fun endOf(date: LocalDate) = startOf(date.plusDays(1)) - 1
 
     /**
-     * A day's step total is max(sum of the watch's hourly totals, sum of per-minute increments):
-     * hourly totals are authoritative once synced, minute increments cover the time since the last sync.
+     * A day's step total is max(sum of the watch's hourly totals, sum of per-minute increments,
+     * LS05-1 live-steps cumulative total): hourly totals are authoritative once synced, minute
+     * increments cover the time since the last sync, live steps cover today on LS05-1.
      */
     private suspend fun totalStepsFor(date: LocalDate): Int {
         val start = startOf(date)
         val end = endOf(date)
         val hourly = stepDao.getTotalSteps(start, end) ?: 0
         val minute = minuteStepDao.getTotal(start, end) ?: 0
-        return maxOf(hourly, minute)
+        val live = liveStepsDao.getByDate(date.toString())?.totalSteps ?: 0
+        return maxOf(hourly, minute, live)
     }
 
     private suspend fun recomputeDay(date: LocalDate) {
@@ -370,6 +423,11 @@ class SensorRepository @Inject constructor(
         WatchConnectionService.start(context)
         connectionManager.connectSaved()
         syncAlarm.schedule(settings.syncIntervalMin.value)
+        // Phase 1: (re)start presence observation on every connect — boot, app open and
+        // service restart all flow through here, so a killed process gets woken again when
+        // the watch reappears (companion observation, or the PendingIntent scan fallback).
+        val address = savedDevice.value?.address
+        if (address != null) scope.launch { companion.startObserving(address) }
     }
 
     fun connectToDevice(address: String, name: String?) {
@@ -383,7 +441,14 @@ class SensorRepository @Inject constructor(
         connectionManager.forgetDevice()
         WatchConnectionService.stop(context)
         syncAlarm.cancel()
-        if (address != null) scope.launch { companion.disassociate(address) }
+        if (address != null) scope.launch {
+            // Order matters: removeBond needs the association id, disassociate deletes it.
+            // On Android 16+ this also unpairs the watch from Bluetooth; older phones keep
+            // the bond (graceful fallback: the user can remove it in Bluetooth settings).
+            val bond = companion.removeBond(address)
+            Log.i(TAG, "Forget watch: removeBond=$bond")
+            companion.disassociate(address)
+        }
     }
 
     fun disconnect() {
@@ -436,6 +501,7 @@ class SensorRepository @Inject constructor(
 
     fun sendAlert(type: Int, text: String): Boolean = connectionManager.sendAlert(type, text)
     fun setWeather(forecast: WeatherForecast) = connectionManager.setWeather(forecast)
+    fun setWeather7Day(forecast: WeatherForecast7Day) = connectionManager.setWeather7Day(forecast)
 
     fun syncAllData() {
         scope.launch {
@@ -450,6 +516,9 @@ class SensorRepository @Inject constructor(
     fun syncSteps() {
         scope.launch {
             _isSyncing.value = true
+            if (connectionManager.watchModel.value == WatchModel.LS05_1) {
+                connectionManager.requestLiveSteps()
+            }
             connectionManager.requestStepHistory()
             delay(500)
             _isSyncing.value = false
@@ -459,11 +528,22 @@ class SensorRepository @Inject constructor(
     fun syncHeartRate() {
         scope.launch {
             _isSyncing.value = true
-            connectionManager.requestHrHistory()
+            // LS05-1 has no history pull: start the live 0x16 stream instead.
+            if (connectionManager.watchModel.value == WatchModel.LS05_1) {
+                connectionManager.requestLiveHeartRate()
+            } else {
+                connectionManager.requestHrHistory()
+            }
             delay(500)
             _isSyncing.value = false
         }
     }
+
+    /** LS05-1 only: set/disable an alarm slot, query the watch face. */
+    fun setAlarm(alarm: AlarmSlot) = connectionManager.setAlarm(alarm)
+    fun disableAlarm(slot: Int) = connectionManager.disableAlarm(slot)
+    fun queryWatchFace() = connectionManager.queryWatchFace()
+    fun retryBind() = connectionManager.bind()
 
     // ---- Weather ----
 
@@ -473,6 +553,16 @@ class SensorRepository @Inject constructor(
         if (connectionState.value !is ConnectionState.Connected) {
             _weatherStatus.value = "Not sent at $time: the watch isn't connected."
             return false
+        }
+        if (connectionManager.watchModel.value == WatchModel.LS05_1) {
+            val forecast7 = WeatherClient.fetch7Day(city)
+            if (forecast7 == null) {
+                _weatherStatus.value = "Not sent at $time: couldn't find \"${city.trim()}\" or reach the weather service."
+                return false
+            }
+            setWeather7Day(forecast7)
+            _weatherStatus.value = "Sent at $time: ${forecast7.currentTemp}°, high ${forecast7.maxTemp}°, low ${forecast7.minTemp}° (7-day)."
+            return true
         }
         val forecast = WeatherClient.fetch(city)
         if (forecast == null) {
@@ -495,6 +585,8 @@ class SensorRepository @Inject constructor(
         dailySummaryDao.deleteAll()
         workoutDao.deleteAll()
         rawPacketDao.deleteAll()
+        liveStepsDao.deleteAll()
+        sleepFrameDao.deleteAll()
         dirtyDays.clear()
         settings.setLastSyncMs(0L)
         _todaySteps.value = 0
@@ -624,6 +716,8 @@ class SensorRepository @Inject constructor(
     private companion object {
         const val TAG = "SensorRepository"
         const val RAW_PACKET_RETENTION_MS = 14L * 24 * 60 * 60 * 1000
+        /** Row cap for the raw_packets table (Bluetooth dump storage); see RawPacketDao.trimToNewest. */
+        const val RAW_PACKET_MAX_ROWS = 20_000
         const val SUMMARY_DEBOUNCE_MS = 1_000L
         const val INITIAL_SYNC_DELAY_MS = 2_000L
         const val SETTINGS_DEBOUNCE_MS = 500L
