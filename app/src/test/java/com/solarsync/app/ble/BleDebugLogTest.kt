@@ -154,6 +154,53 @@ class BleDebugLogTest {
         assertEquals("01 1A FF", b(0x01, 0x1A, 0xFF).toSpacedHex())
     }
 
+    @Test fun txLineOnCommandChannelIsLabelledWithOpcodeName() {
+        val log = BleDebugLog()
+        log.tx(service60ff, char6001, b(0x03), action = "sync")
+        val line = log.entries.value.single().toLine()
+        assertTrue(line.contains("// battery"))
+    }
+
+    @Test fun rxLineOnCommandChannelIsLabelledWithOpcodeName() {
+        val log = BleDebugLog()
+        log.rx(service60ff, char6002, b(0x09, 0x07, 0xEA))
+        assertTrue(log.entries.value.single().toLine().contains("// live steps"))
+    }
+
+    @Test fun unknownOpcodeOnCommandChannelIsLabelledUnknown() {
+        val log = BleDebugLog()
+        log.tx(service60ff, char6001, b(0x99, 0x01))
+        assertTrue(log.entries.value.single().toLine().contains("// UNKNOWN opcode"))
+    }
+
+    @Test fun undecodedHistoryOpcodeIsLabelledUndecoded() {
+        val log = BleDebugLog()
+        log.rx(service60ff, char6002, b(0x1E, 0x01, 0x02, 0x03, 0x04, 0x05))
+        assertTrue(log.entries.value.single().toLine().contains("// sleep record (undecoded)"))
+    }
+
+    @Test fun nonCommandChannelIsNotLabelled() {
+        val log = BleDebugLog()
+        val service55ff = UUID.fromString("000055ff-0000-1000-8000-00805f9b34fb")
+        val char33f1 = UUID.fromString("000033f1-0000-1000-8000-00805f9b34fb")
+        log.tx(service55ff, char33f1, b(0x03))
+        assertFalse(log.entries.value.single().toLine().contains("//"))
+    }
+
+    @Test fun infoLineIsNotLabelled() {
+        val log = BleDebugLog()
+        log.info("Connected")
+        assertFalse(log.entries.value.single().toLine().contains("//"))
+    }
+
+    @Test fun exportTextIncludesOpcodeLabels() {
+        val log = BleDebugLog()
+        log.tx(service60ff, char6001, b(0x03))
+        log.rx(service60ff, char6002, b(0x03, 0x64))
+        val text = log.exportText()
+        assertTrue(text.contains("// battery"))
+    }
+
     @Test fun parseHexRoundTripsSpacedHex() {
         val bytes = b(0x01, 0x1A, 0xFF)
         assertArrayEquals(bytes, parseHex(bytes.toSpacedHex()))

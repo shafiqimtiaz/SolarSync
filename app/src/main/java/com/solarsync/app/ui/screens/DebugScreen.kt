@@ -18,7 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +52,7 @@ fun DebugScreen(
     viewModel: DebugViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val entries by viewModel.log.collectAsStateWithLifecycle()
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
@@ -71,6 +74,19 @@ fun DebugScreen(
         onClear = { viewModel.clearLog() },
         onStartCapture = { viewModel.startCapture() },
         onStopCapture = { viewModel.stopCapture() },
+        onCopy = {
+            scope.launch {
+                try {
+                    val text = withContext(Dispatchers.Default) { viewModel.buildExport(appVersionName(context)) }
+                    clipboard.setText(AnnotatedString(text))
+                    Toast.makeText(context, "Log copied (${viewModel.packetCount.value} packets)", Toast.LENGTH_SHORT).show()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Copy failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        },
         onShare = {
             scope.launch {
                 try {
@@ -95,6 +111,7 @@ fun DebugContent(
     writable: List<GattCharInfo>,
     onBack: (() -> Unit)?,
     onClear: () -> Unit,
+    onCopy: () -> Unit = {},
     onShare: () -> Unit,
     onSend: (GattCharInfo?, String) -> String?,
     modifier: Modifier = Modifier,
@@ -179,7 +196,9 @@ fun DebugContent(
                 )
                 Text(
                     text = "In-app GATT capture: every write and notify, with channel, bytes and trigger. " +
-                        "Watch channel is 60ff / 6001 write, 6002 notify (LS05-1). " +
+                        "Watch channel is 60ff / 6001 write, 6002 notify (LS05-1); each packet is labelled " +
+                        "with its opcode name, unknown opcodes show as UNKNOWN. " +
+                        "Copy puts the whole log (with header) on the clipboard; Export shares it as a .log text file. " +
                         "$packetCount packets held (max 2000 entries / 1 MB payload, oldest drop first).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -194,6 +213,11 @@ fun DebugContent(
                     }
                     OutlinedButton(onClick = onShare, shape = MaterialTheme.shapes.small) {
                         Text("Export")
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onCopy, shape = MaterialTheme.shapes.small) {
+                        Text("Copy")
                     }
                     OutlinedButton(onClick = onClear, shape = MaterialTheme.shapes.small) {
                         Text("Clear")

@@ -164,6 +164,35 @@ object Ls05Protocol {
     /** Usable payload for a write-without-response at the negotiated MTU (ATT overhead is 3). */
     fun maxPayloadBytes(mtu: Int): Int = (mtu - 3).coerceIn(1, 512)
 
+    /**
+     * Human-readable name for an LS05-1 command byte, for the Bluetooth log (Phase 1).
+     * Used only to label 60ff/6001/6002 traffic; unknown bytes are labelled UNKNOWN so an
+     * unmapped opcode stands out in the log instead of passing silently. The two dangerous
+     * commands are labelled as such — SolarSync never sends them (no builders exist).
+     */
+    fun opcodeName(cmd: Int): String = when (cmd) {
+        CMD_VERSION -> "version"
+        CMD_BATTERY -> "battery"
+        CMD_SET_TIME -> "time"
+        CMD_ALARM -> "alarm"
+        CMD_FACTORY_RESET -> "factory reset (DANGEROUS)"
+        CMD_LIVE_STEPS -> "live steps"
+        CMD_STEP_HISTORY -> "step history (undecoded)"
+        CMD_NOTIFY -> "notification"
+        CMD_WEATHER -> "weather"
+        CMD_MUSIC -> "music key"
+        CMD_LIVE_HR -> "live heart rate"
+        CMD_POWER_OFF -> "power off (DANGEROUS)"
+        CMD_HR_PUSH -> "heart-rate push"
+        CMD_WATCH_FACE -> "watch face"
+        CMD_SLEEP_HEADER -> "sleep header (undecoded)"
+        CMD_SLEEP_RECORD -> "sleep record (undecoded)"
+        CMD_BIND -> "bind"
+        CMD_LANGUAGE -> "language"
+        CMD_SUBSCRIBE_HELLO -> "subscribe hello"
+        else -> "UNKNOWN opcode"
+    }
+
     private fun ByteArray.u(i: Int) = this[i].toInt() and 0xFF
     private fun ByteArray.u16(i: Int) = (u(i) shl 8) or u(i + 1)
     private fun ByteArray.u32(i: Int) =

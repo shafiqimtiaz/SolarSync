@@ -71,9 +71,15 @@ data class LogEntry(
     fun toLine(): String {
         val charPart = if (serviceUuid.isNotEmpty()) "$serviceUuid/$characteristic" else characteristic
         val actionPart = if (action != null) " [$action]" else ""
+        // Phase 1: label the opcode on the LS05-1 command channel (60ff) so unmapped opcodes
+        // stand out in the log/export. Other services (e.g. 55ff config blob) stay unlabeled:
+        // the first byte there is not a command.
+        val opcodePart = if (direction != Direction.INFO && serviceUuid == "60ff") {
+            text.split(' ').firstOrNull()?.toIntOrNull(16)?.let { " // ${Ls05Protocol.opcodeName(it)}" } ?: ""
+        } else ""
         return when (direction) {
             Direction.INFO -> "$timeText --  $text$actionPart"
-            else -> "$timeText ${direction.name}  $charPart$actionPart  $text"
+            else -> "$timeText ${direction.name}  $charPart$actionPart  $text$opcodePart"
         }
     }
 

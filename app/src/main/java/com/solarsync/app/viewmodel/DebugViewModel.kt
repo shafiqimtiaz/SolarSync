@@ -52,6 +52,8 @@ class DebugViewModel @Inject constructor(
         sb.append("SolarSync BLE log\n")
         sb.append("Device name: ").append(device?.name ?: "(unknown)").append('\n')
         sb.append("Device address: ").append(device?.address ?: "(none)").append('\n')
+        sb.append("Watch model: ").append(repository.watchModel.value).append('\n')
+        sb.append("Firmware: ").append(repository.firmwareVersion.value ?: "(not read yet)").append('\n')
         sb.append("Connection state: ").append(connectionState.value.describe()).append('\n')
         sb.append("Android version: ").append(Build.VERSION.RELEASE)
             .append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n")

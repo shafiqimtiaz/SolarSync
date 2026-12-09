@@ -258,7 +258,7 @@ fun SettingsContent(
             title = { Text(if (forget) "Forget this watch?" else "Delete all data?") },
             text = {
                 Text(
-                    if (forget) "SolarSync will disconnect and stop looking for ${state.watchName ?: "the watch"}. Your saved data stays."
+                    if (forget) "SolarSync will disconnect and stop looking for ${state.watchName ?: "the watch"}. On Android 16 and later the watch is also unpaired from Bluetooth; on older versions remove it in Bluetooth settings if needed. Your saved data stays."
                     else "This removes all steps, heart rate, workouts and daily summaries stored on this phone. It can't be undone. Your settings stay."
                 )
             },

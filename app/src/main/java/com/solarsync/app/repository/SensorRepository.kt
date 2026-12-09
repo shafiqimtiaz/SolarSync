@@ -389,6 +389,11 @@ class SensorRepository @Inject constructor(
         WatchConnectionService.start(context)
         connectionManager.connectSaved()
         syncAlarm.schedule(settings.syncIntervalMin.value)
+        // Phase 1: (re)start presence observation on every connect — boot, app open and
+        // service restart all flow through here, so a killed process gets woken again when
+        // the watch reappears (companion observation, or the PendingIntent scan fallback).
+        val address = savedDevice.value?.address
+        if (address != null) scope.launch { companion.startObserving(address) }
     }
 
     fun connectToDevice(address: String, name: String?) {
@@ -401,7 +406,14 @@ class SensorRepository @Inject constructor(
         connectionManager.forgetDevice()
         WatchConnectionService.stop(context)
         syncAlarm.cancel()
-        if (address != null) scope.launch { companion.disassociate(address) }
+        if (address != null) scope.launch {
+            // Order matters: removeBond needs the association id, disassociate deletes it.
+            // On Android 16+ this also unpairs the watch from Bluetooth; older phones keep
+            // the bond (graceful fallback: the user can remove it in Bluetooth settings).
+            val bond = companion.removeBond(address)
+            Log.i(TAG, "Forget watch: removeBond=$bond")
+            companion.disassociate(address)
+        }
     }
 
     fun disconnect() {

@@ -115,6 +115,11 @@
             android:name=".service.SyncAlarmReceiver"
             android:exported="false" />
 
+        <!-- PendingIntent BLE scan fallback for watch presence; only our own PendingIntent reaches it -->
+        <receiver
+            android:name=".service.PresenceScanReceiver"
+            android:exported="false" />
+
         <!-- BOOT_COMPLETED is a system broadcast: it reaches a non-exported receiver, so nothing else can. -->
         <receiver
             android:name=".service.BootReceiver"
