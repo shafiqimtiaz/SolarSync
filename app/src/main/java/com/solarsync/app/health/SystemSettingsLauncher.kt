@@ -1,5 +1,6 @@
 package com.solarsync.app.health
 
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -35,6 +36,8 @@ object SystemSettingsLauncher {
     fun notificationAccess(context: Context) =
         start(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 
+    // Companion-device apps may ask for this exemption; the manifest explains why.
+    @SuppressLint("BatteryLife")
     fun batteryOptimization(context: Context): Boolean =
         start(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, context.packageUri())) ||
             start(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) ||

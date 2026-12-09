@@ -322,7 +322,7 @@ internal fun healthRowInfo(item: HealthItem, brand: AutostartBrand?): HealthRowI
             chip, "Turn off battery optimization"
         )
         HealthId.AUTOSTART -> HealthRowInfo(
-            Icons.Rounded.PlayCircle, brand?.let { "${it.displayName} background limits" } ?: "Autostart",
+            Icons.Rounded.PlayCircle, "Background limits",
             brand?.explanation ?: "Allow SolarSync to start in the background.",
             chip, "Open background settings"
         )
