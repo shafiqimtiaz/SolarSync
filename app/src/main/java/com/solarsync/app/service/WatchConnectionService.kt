@@ -26,7 +26,6 @@ import com.solarsync.app.ble.SensorData.WatchAction
 import com.solarsync.app.ble.hasBluetoothConnectPermission
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
-import com.solarsync.app.weather.WeatherClient
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -276,9 +275,8 @@ class WatchConnectionService : Service() {
         inputs.collectLatest { city ->
             if (city == null) return@collectLatest
             while (true) {
-                val forecast = WeatherClient.fetch(city)
-                if (forecast != null) repository.setWeather(forecast)
-                delay(if (forecast != null) WEATHER_INTERVAL_MS else WEATHER_RETRY_MS)
+                val sent = repository.updateWeather(city)
+                delay(if (sent) WEATHER_INTERVAL_MS else WEATHER_RETRY_MS)
             }
         }
     }

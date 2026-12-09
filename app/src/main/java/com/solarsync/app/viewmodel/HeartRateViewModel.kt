@@ -2,49 +2,57 @@ package com.solarsync.app.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
-import com.solarsync.app.data.entity.StepEntity
+import com.solarsync.app.domain.StatsRange
+import com.solarsync.app.domain.endMillis
+import com.solarsync.app.domain.startMillis
 import com.solarsync.app.repository.SensorRepository
+import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
-import java.util.Calendar
+import java.time.LocalDate
 import javax.inject.Inject
 
+/** Everything the Heart screen needs; the screen works the numbers out with HealthMath. */
+data class HeartUiState(
+    val range: StatsRange,
+    val day: LocalDate,
+    val today: LocalDate,
+    /** Readings of [day], oldest first. */
+    val dayReadings: List<HeartRateEntity>,
+    val summaries: List<DailySummaryEntity>,
+    val age: Int
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HeartRateViewModel @Inject constructor(
-    private val repository: SensorRepository
+    private val repository: SensorRepository,
+    settings: SettingsRepository
 ) : ViewModel() {
 
-    private val _heartRates = MutableStateFlow<List<HeartRateEntity>>(emptyList())
-    val heartRates: StateFlow<List<HeartRateEntity>> = _heartRates.asStateFlow()
+    private val today = LocalDate.now()
+    private val range = MutableStateFlow(StatsRange.DAY)
+    private val day = MutableStateFlow(today)
 
-    private val _stats = MutableStateFlow(HrStats(0f, 0, 0))
-    val stats: StateFlow<HrStats> = _stats.asStateFlow()
+    private val dayReadings = day.flatMapLatest { repository.getHeartRateRange(it.startMillis(), it.endMillis()) }
 
-    init {
-        viewModelScope.launch {
-            val startOfDay = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val now = System.currentTimeMillis()
+    val state: StateFlow<HeartUiState> = combine(
+        range, day, dayReadings, repository.getDailySummaries(SUMMARY_DAYS), settings.age
+    ) { r, d, readings, summaries, age ->
+        HeartUiState(r, d, today, readings.sortedBy { it.timestamp }, summaries, age)
+    }.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5_000),
+        HeartUiState(StatsRange.DAY, today, today, emptyList(), emptyList(), settings.age.value)
+    )
 
-            repository.getHeartRateRange(startOfDay, now).collect { rates ->
-                _heartRates.value = rates
-                if (rates.isNotEmpty()) {
-                    val avg = rates.map { it.bpm }.average().toFloat()
-                    val max = rates.maxOf { it.bpm }
-                    val min = rates.minOf { it.bpm }
-                    _stats.value = HrStats(avg, max, min)
-                }
-            }
-        }
-    }
-
+    fun setRange(value: StatsRange) { range.value = value }
+    fun setDay(value: LocalDate) { day.value = value }
     fun syncHeartRate() = repository.syncHeartRate()
 
-    data class HrStats(val avg: Float, val max: Int, val min: Int)
+    private companion object {
+        const val SUMMARY_DAYS = 400
+    }
 }

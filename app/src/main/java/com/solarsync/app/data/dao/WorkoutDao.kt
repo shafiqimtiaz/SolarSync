@@ -17,4 +17,14 @@ interface WorkoutDao {
 
     @Query("SELECT * FROM workouts ORDER BY startTime DESC LIMIT :limit")
     fun getRecent(limit: Int = 50): Flow<List<WorkoutEntity>>
+
+ 
+    @Query("SELECT * FROM workouts WHERE startTime BETWEEN :startTs AND :endTs ORDER BY startTime DESC")
+    fun observeInRange(startTs: Long, endTs: Long): Flow<List<WorkoutEntity>>
+
+    @Query("SELECT * FROM workouts ORDER BY startTime ASC")
+    suspend fun getAll(): List<WorkoutEntity>
+
+    @Query("DELETE FROM workouts")
+    suspend fun deleteAll()
 }

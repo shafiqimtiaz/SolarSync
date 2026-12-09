@@ -108,6 +108,7 @@ fun StatTile(
     color: Color,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    secondSubtitle: String? = null,
     sparkline: List<Float> = emptyList(),
     onClick: (() -> Unit)? = null,
     glyph: @Composable (() -> Unit)? = null
@@ -145,6 +146,15 @@ fun StatTile(
         if (subtitle != null) {
             Text(
                 text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (secondSubtitle != null) {
+            Text(
+                text = secondSubtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

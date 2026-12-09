@@ -17,4 +17,8 @@ interface RawPacketDao {
 
     @Query("DELETE FROM raw_packets WHERE timestamp < :beforeTs")
     suspend fun deleteOlderThan(beforeTs: Long)
+
+ 
+    @Query("DELETE FROM raw_packets")
+    suspend fun deleteAll()
 }

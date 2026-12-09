@@ -9,7 +9,11 @@ import com.solarsync.app.ble.WeatherForecast
 import com.solarsync.app.ble.hasBluetoothConnectPermission
 import com.solarsync.app.data.dao.*
 import com.solarsync.app.data.entity.*
+import com.solarsync.app.domain.WorkoutSummary
+import com.solarsync.app.domain.workoutStats
 import com.solarsync.app.service.WatchConnectionService
+import com.solarsync.app.weather.WeatherClient
+import com.solarsync.app.widget.SolarWidget
 import com.solarsync.app.settings.SettingsRepository
 import com.solarsync.app.settings.WatchSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -53,6 +57,13 @@ class SensorRepository @Inject constructor(
     val watchActions: Flow<SensorData.WatchAction> = connectionManager.sensorData.filterIsInstance()
 
     val unknownPacketCount: Flow<Int> = rawPacketDao.unknownCount()
+
+    /** When watch data last arrived (epoch ms, 0 = never). */
+    val lastSyncMs: StateFlow<Long> = settings.lastSyncMs
+
+    private val _weatherStatus = MutableStateFlow<String?>(null)
+    /** Result of the last weather update, in words. */
+    val weatherStatus: StateFlow<String?> = _weatherStatus.asStateFlow()
 
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
@@ -140,15 +151,20 @@ class SensorRepository @Inject constructor(
                 val ts = data.timestamp ?: System.currentTimeMillis()
                 heartRateDao.insert(HeartRateEntity(ts, data.bpm, if (data.live) 0 else 1))
                 markDirty(ts)
+                if (!data.live) markSynced()
             }
             is SensorData.HeartRateSummary -> {
                 // Max/min/avg of the current period; only the average is stored (as a history reading).
                 if (data.avgHr in 1..254) {
                     heartRateDao.insert(HeartRateEntity(data.timestamp, data.avgHr, 1))
                     markDirty(data.timestamp)
+                    markSynced()
                 }
             }
-            is SensorData.Battery -> batteryDao.insert(BatteryEntity(System.currentTimeMillis(), data.percent))
+            is SensorData.Battery -> {
+                batteryDao.insert(BatteryEntity(System.currentTimeMillis(), data.percent))
+                markSynced()
+            }
             is SensorData.StepCount -> {
                 minuteStepDao.insert(MinuteStepEntity(data.timestamp, data.steps))
                 markDirty(data.timestamp)
@@ -165,6 +181,7 @@ class SensorRepository @Inject constructor(
                     )
                 )
                 markDirty(data.hourTimestamp)
+                markSynced()
             }
             is SensorData.SportStart -> {
                 if (workoutDao.getOpen(data.kind) == null) {
@@ -184,6 +201,8 @@ class SensorRepository @Inject constructor(
         }
     }
 
+    private fun markSynced() = settings.setLastSyncMs(System.currentTimeMillis())
+
     private fun markDirty(timestamp: Long) {
         dirtyDays.add(Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate())
         summaryTrigger.trySend(Unit)
@@ -194,6 +213,7 @@ class SensorRepository @Inject constructor(
         dirtyDays.removeAll(days.toSet())
         days.forEach { recomputeDay(it) }
         _todaySteps.value = totalStepsFor(LocalDate.now(zone))
+        SolarWidget.refresh(context)
     }
 
     private fun startOf(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -308,6 +328,42 @@ class SensorRepository @Inject constructor(
         }
     }
 
+    // ---- Weather ----
+
+    /** Fetches the forecast for [city] and sends it to the watch. Returns true if it was sent. */
+    suspend fun updateWeather(city: String): Boolean {
+        val time = java.time.LocalTime.now().let { String.format("%02d:%02d", it.hour, it.minute) }
+        if (connectionState.value !is ConnectionState.Connected) {
+            _weatherStatus.value = "Not sent at $time: the watch isn't connected."
+            return false
+        }
+        val forecast = WeatherClient.fetch(city)
+        if (forecast == null) {
+            _weatherStatus.value = "Not sent at $time: couldn't find \"${city.trim()}\" or reach the weather service."
+            return false
+        }
+        setWeather(forecast)
+        _weatherStatus.value = "Sent at $time: ${forecast.currentTemp}°, high ${forecast.maxTemp}°, low ${forecast.minTemp}°."
+        return true
+    }
+
+    // ---- Data ----
+
+    /** Deletes everything stored from the watch. Settings and the saved watch are kept. */
+    suspend fun deleteAllData() {
+        heartRateDao.deleteAll()
+        stepDao.deleteAll()
+        minuteStepDao.deleteAll()
+        batteryDao.deleteAll()
+        dailySummaryDao.deleteAll()
+        workoutDao.deleteAll()
+        rawPacketDao.deleteAll()
+        dirtyDays.clear()
+        settings.setLastSyncMs(0L)
+        _todaySteps.value = 0
+        SolarWidget.refresh(context)
+    }
+
     // ---- Inactivity reminder support ----
 
     suspend fun hasMinuteStepsToday(): Boolean {
@@ -338,6 +394,25 @@ class SensorRepository @Inject constructor(
 
     fun getDailySummaries(limit: Int = 30): Flow<List<DailySummaryEntity>> =
         dailySummaryDao.getRecent(limit)
+
+    fun observeWorkouts(limit: Int = 100): Flow<List<WorkoutEntity>> = workoutDao.getRecent(limit)
+
+    fun observeWorkoutsBetween(startTs: Long, endTs: Long): Flow<List<WorkoutEntity>> =
+        workoutDao.observeInRange(startTs, endTs)
+
+    suspend fun heartRatesBetween(startTs: Long, endTs: Long): List<HeartRateEntity> =
+        heartRateDao.getListInRange(startTs, endTs)
+
+    suspend fun minuteStepsBetween(startTs: Long, endTs: Long): List<MinuteStepEntity> =
+        minuteStepDao.getListInRange(startTs, endTs)
+
+    suspend fun workoutSummary(workout: WorkoutEntity): WorkoutSummary {
+        val now = System.currentTimeMillis()
+        val end = workout.endTime ?: now
+        val hr = heartRateDao.getListInRange(workout.startTime, end)
+        val steps = minuteStepDao.getListInRange(workout.startTime, end)
+        return WorkoutSummary(workout, workoutStats(workout, hr, steps, now), hr)
+    }
 
     suspend fun getTodayStats(): TodayStats {
         val today = LocalDate.now(zone)

@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,6 +22,12 @@ import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.describe
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.StepEntity
+import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.caloriesKcal
+import com.solarsync.app.domain.distanceText
+import com.solarsync.app.domain.durationText
+import com.solarsync.app.domain.formatCount
+import com.solarsync.app.domain.relativeTimeText
 import com.solarsync.app.repository.SensorRepository.TodayStats
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.*
@@ -29,9 +36,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.util.Locale
 
-const val DEFAULT_STEP_GOAL = 8000
 const val ACTIVE_MINUTES_GOAL = 30
 const val HR_HOURS_GOAL = 12
 
@@ -40,7 +45,8 @@ fun DashboardScreen(
     onNavigateToHeartRate: () -> Unit,
     onNavigateToSteps: () -> Unit,
     onNavigateToBattery: () -> Unit,
-    onNavigateToHistory: () -> Unit,
+    onNavigateToWorkouts: () -> Unit,
+    onNavigateToSettings: () -> Unit,
     onNavigateToDebug: () -> Unit,
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
@@ -50,6 +56,21 @@ fun DashboardScreen(
     val isSyncing by viewModel.isSyncing.collectAsState()
     val recentHeartRates by viewModel.recentHeartRates.collectAsState()
     val recentSteps by viewModel.recentSteps.collectAsState()
+    val todaySummary by viewModel.todaySummary.collectAsState()
+    val streak by viewModel.streak.collectAsState()
+    val workouts by viewModel.todayWorkouts.collectAsState()
+    val stepGoal by viewModel.stepGoal.collectAsState()
+    val heightCm by viewModel.heightCm.collectAsState()
+    val weightKg by viewModel.weightKg.collectAsState()
+    val metric by viewModel.metric.collectAsState()
+    val lastSyncMs by viewModel.lastSyncMs.collectAsState()
+    // Re-read the clock every 30 s so "Last synced" stays current.
+    val nowMs by produceState(System.currentTimeMillis()) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            value = System.currentTimeMillis()
+        }
+    }
 
     val savedDevice by viewModel.savedDevice.collectAsState()
     val discoveredDevices by viewModel.discoveredDevices.collectAsState()
@@ -79,9 +100,18 @@ fun DashboardScreen(
         batteryLevel = batteryLevel,
         isSyncing = isSyncing,
         stats = todayStats,
-        activeMinutes = todayStats.totalSteps / 100,
+        activeMinutes = todaySummary?.activeMinutes ?: 0,
+        restingHeartRate = todaySummary?.restingHeartRate ?: 0,
         heartRates = recentHeartRates,
         steps = recentSteps,
+        workouts = workouts,
+        streakDays = streak,
+        stepGoal = stepGoal,
+        heightCm = heightCm,
+        weightKg = weightKg,
+        metric = metric,
+        lastSyncMs = lastSyncMs,
+        nowMs = nowMs,
         onConnectClick = {
             if (savedDevice != null) {
                 viewModel.connectSaved()
@@ -96,6 +126,8 @@ fun DashboardScreen(
         onNavigateToHeartRate = onNavigateToHeartRate,
         onNavigateToSteps = onNavigateToSteps,
         onNavigateToBattery = onNavigateToBattery,
+        onNavigateToWorkouts = onNavigateToWorkouts,
+        onNavigateToSettings = onNavigateToSettings,
         onNavigateToDebug = onNavigateToDebug
     )
 }
@@ -118,11 +150,21 @@ fun DashboardContent(
     onNavigateToHeartRate: () -> Unit,
     onNavigateToSteps: () -> Unit,
     onNavigateToBattery: () -> Unit,
+    onNavigateToWorkouts: () -> Unit,
+    onNavigateToSettings: () -> Unit,
     onNavigateToDebug: () -> Unit,
     modifier: Modifier = Modifier,
     hour: Int = LocalTime.now().hour,
     date: LocalDate = LocalDate.now(),
-    stepGoal: Int = DEFAULT_STEP_GOAL
+    stepGoal: Int = 8000,
+    restingHeartRate: Int = 0,
+    workouts: List<WorkoutEntity> = emptyList(),
+    streakDays: Int = 0,
+    heightCm: Int = 170,
+    weightKg: Int = 70,
+    metric: Boolean = true,
+    lastSyncMs: Long = 0L,
+    nowMs: Long = System.currentTimeMillis()
 ) {
     val isConnected = connectionState is ConnectionState.Connected
     val isUnknownProtocol = connectionState is ConnectionState.ConnectedUnknownProtocol
@@ -161,26 +203,32 @@ fun DashboardContent(
                 hour = hour,
                 date = date,
                 topActions = {
-                    IconButton(onClick = onNavigateToDebug) {
-                        Icon(Icons.Rounded.BugReport, contentDescription = "Debug", tint = Color.White.copy(alpha = 0.85f))
+                    IconButton(onClick = onNavigateToSettings) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Color.White.copy(alpha = 0.85f))
                     }
                 },
                 chip = {
-                    Box {
-                        ConnectionChip(
-                            statusColor = statusColor,
-                            label = chipLabel,
-                            batteryPercent = if (isLinked) batteryLevel else null,
-                            onClick = { if (isLinked || isBusy) menuOpen = true else onConnectClick() }
-                        )
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text(if (isLinked) "Disconnect" else "Cancel") },
-                                onClick = {
-                                    menuOpen = false
-                                    onDisconnectClick()
-                                }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.weight(1f, fill = false)) {
+                            ConnectionChip(
+                                statusColor = statusColor,
+                                label = chipLabel,
+                                batteryPercent = if (isLinked) batteryLevel else null,
+                                onClick = { if (isLinked || isBusy) menuOpen = true else onConnectClick() }
                             )
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(if (isLinked) "Disconnect" else "Cancel") },
+                                    onClick = {
+                                        menuOpen = false
+                                        onDisconnectClick()
+                                    }
+                                )
+                            }
+                        }
+                        if (streakDays > 0) {
+                            Spacer(Modifier.width(8.dp))
+                            StreakChip(streakDays)
                         }
                     }
                 }
@@ -229,6 +277,15 @@ fun DashboardContent(
                         onClick = onSyncClick,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (lastSyncMs > 0L) {
+                        Text(
+                            text = "Last synced ${relativeTimeText(nowMs, lastSyncMs)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
@@ -238,6 +295,10 @@ fun DashboardContent(
                 StatGrid(
                     stats = stats,
                     activeMinutes = activeMinutes,
+                    restingHeartRate = restingHeartRate,
+                    heightCm = heightCm,
+                    weightKg = weightKg,
+                    metric = metric,
                     batteryLevel = batteryLevel,
                     batteryCaption = if (isLinked) deviceLabel else "Last known",
                     hrSpark = hrSpark,
@@ -246,6 +307,14 @@ fun DashboardContent(
                     onHeartClick = onNavigateToHeartRate,
                     onStepsClick = onNavigateToSteps,
                     onBatteryClick = onNavigateToBattery,
+                    modifier = Modifier.padding(horizontal = ScreenGutter).padding(top = 16.dp)
+                )
+            }
+            item {
+                WorkoutsToday(
+                    workouts = workouts,
+                    nowMs = nowMs,
+                    onClick = onNavigateToWorkouts,
                     modifier = Modifier.padding(horizontal = ScreenGutter, vertical = 16.dp)
                 )
             }
@@ -332,6 +401,10 @@ private fun RingLegend(label: String, value: String, color: Color) {
 private fun StatGrid(
     stats: TodayStats,
     activeMinutes: Int,
+    restingHeartRate: Int,
+    heightCm: Int,
+    weightKg: Int,
+    metric: Boolean,
     batteryLevel: Int?,
     batteryCaption: String,
     hrSpark: List<Float>,
@@ -354,7 +427,8 @@ private fun StatGrid(
                 value = if (stats.avgHeartRate > 0f) "${stats.avgHeartRate.toInt()}" else "--",
                 unit = "bpm avg",
                 color = HeartColor,
-                subtitle = "Max ${stats.maxHeartRate} · Min ${stats.minHeartRate}",
+                subtitle = if (restingHeartRate > 0) "Resting $restingHeartRate bpm" else "Resting --",
+                secondSubtitle = "Max ${stats.maxHeartRate} · Min ${stats.minHeartRate}",
                 sparkline = hrSpark,
                 onClick = onHeartClick,
                 modifier = Modifier.weight(1f).fillMaxHeight()
@@ -396,6 +470,93 @@ private fun StatGrid(
                 glyph = { BatteryGlyph(percent = batteryLevel, color = batteryTint) },
                 modifier = Modifier.weight(1f).fillMaxHeight()
             )
+        }
+        val (distance, distanceUnit) = distanceText(stats.totalSteps, heightCm, metric)
+        Row(
+            modifier = Modifier.height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            StatTile(
+                icon = Icons.Rounded.Route,
+                label = "Distance",
+                value = distance,
+                unit = distanceUnit,
+                color = StepsColor,
+                subtitle = "Estimate from steps",
+                onClick = onStepsClick,
+                modifier = Modifier.weight(1f).fillMaxHeight()
+            )
+            StatTile(
+                icon = Icons.Rounded.LocalFireDepartment,
+                label = "Calories",
+                value = formatCount(caloriesKcal(stats.totalSteps, weightKg)),
+                unit = "kcal",
+                color = HeartColor,
+                subtitle = "Estimate from steps",
+                onClick = onStepsClick,
+                modifier = Modifier.weight(1f).fillMaxHeight()
+            )
+        }
+    }
+}
+
+@Composable
+private fun StreakChip(days: Int, modifier: Modifier = Modifier) {
+    Surface(
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.28f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = "$days-day streak",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkoutsToday(
+    workouts: List<WorkoutEntity>,
+    nowMs: Long,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SolarCard(modifier = modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(20.dp)) {
+        if (workouts.isEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconChip(Icons.Rounded.FitnessCenter, ActiveColor)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Workouts", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "None today. See all workouts from your watch.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            SectionTitle("Workouts today", trailing = "See all")
+            workouts.forEach { w ->
+                Spacer(Modifier.height(12.dp))
+                val minutes = (((w.endTime ?: nowMs) - w.startTime) / 60_000L).toInt().coerceAtLeast(0)
+                ValueRow(
+                    primary = w.sportName,
+                    secondary = "Started ${formatTime(w.startTime, WORKOUT_TIME)}",
+                    value = if (w.endTime == null) "In progress" else durationText(minutes)
+                )
+            }
         }
     }
 }
@@ -457,4 +618,4 @@ private fun EmptyDashboard(
     }
 }
 
-private fun formatCount(n: Int): String = String.format(Locale.US, "%,d", n)
+private val WORKOUT_TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm")

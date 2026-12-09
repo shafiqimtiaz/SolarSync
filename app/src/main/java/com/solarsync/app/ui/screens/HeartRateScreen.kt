@@ -1,33 +1,49 @@
 package com.solarsync.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.solarsync.app.data.entity.HeartRateEntity
+import com.solarsync.app.data.entity.DailySummaryEntity
+import com.solarsync.app.domain.*
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.HeartColor
+import com.solarsync.app.ui.theme.SolarAmber
 import com.solarsync.app.viewmodel.HeartRateViewModel
+import com.solarsync.app.viewmodel.HeartUiState
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 fun HeartRateScreen(
     onBack: (() -> Unit)? = null,
     viewModel: HeartRateViewModel = hiltViewModel()
 ) {
-    val heartRates by viewModel.heartRates.collectAsState()
-    val stats by viewModel.stats.collectAsState()
+    val state by viewModel.state.collectAsState()
 
     HeartRateContent(
-        heartRates = heartRates,
-        stats = stats,
+        state = state,
+        onRangeChange = viewModel::setRange,
+        onDayChange = viewModel::setDay,
         onBack = onBack,
         onSyncClick = { viewModel.syncHeartRate() }
     )
@@ -35,78 +51,268 @@ fun HeartRateScreen(
 
 private val TIME_SECONDS = DateTimeFormatter.ofPattern("HH:mm:ss")
 private val TIME_SHORT = DateTimeFormatter.ofPattern("HH:mm")
+private val DAY_TITLE = DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.ENGLISH)
+private val DAY_SUBTITLE = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)
 
 internal fun formatTime(millis: Long, formatter: DateTimeFormatter = TIME_SECONDS): String =
     formatter.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
+private fun parseDay(date: String): LocalDate? = runCatching { LocalDate.parse(date) }.getOrNull()
+
+/** Daily summaries for the [days] days ending at [end], as one entry per calendar day (null = no row). */
+internal fun windowOf(summaries: List<DailySummaryEntity>, end: LocalDate, days: Int): List<Pair<LocalDate, DailySummaryEntity?>> {
+    val byDate = summaries.mapNotNull { s -> parseDay(s.date)?.let { it to s } }.toMap()
+    return (days - 1 downTo 0).map { end.minusDays(it.toLong()).let { d -> d to byDate[d] } }
+}
+
 @Composable
 fun HeartRateContent(
-    heartRates: List<HeartRateEntity>,
-    stats: HeartRateViewModel.HrStats,
+    state: HeartUiState,
+    onRangeChange: (StatsRange) -> Unit,
+    onDayChange: (LocalDate) -> Unit,
     onBack: (() -> Unit)?,
     onSyncClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState()
 ) {
+    val isDay = state.range == StatsRange.DAY
+    val subtitle = when {
+        !isDay -> "LAST ${state.range.days} DAYS"
+        state.day == state.today -> "TODAY"
+        else -> state.day.format(DAY_SUBTITLE).uppercase(Locale.ENGLISH)
+    }
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Heart rate",
-            subtitle = "TODAY",
+            subtitle = subtitle,
             accent = HeartColor,
             onBack = onBack,
             actions = { SyncButton(isSyncing = false, onClick = onSyncClick, compact = true) }
         )
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            if (heartRates.isEmpty()) {
-                item {
-                    EmptyStateCard(
-                        icon = Icons.Rounded.MonitorHeart,
-                        color = HeartColor,
-                        title = "No heart-rate data yet",
-                        message = "Sync your watch to pull today's readings.",
-                        actionLabel = "Sync now",
-                        onAction = onSyncClick
+            item {
+                SegmentedToggle(
+                    options = StatsRange.entries.map { it to it.label },
+                    selected = state.range,
+                    onSelect = onRangeChange,
+                    accent = HeartColor
+                )
+            }
+            if (isDay) dayItems(state, onDayChange, onSyncClick) else periodItems(state)
+        }
+    }
+}
+
+private fun LazyListScope.dayItems(state: HeartUiState, onDayChange: (LocalDate) -> Unit, onSyncClick: () -> Unit) {
+    val readings = state.dayReadings
+    item {
+        StepperHeader(
+            title = if (state.day == state.today) "Today" else state.day.format(DAY_TITLE),
+            onPrevious = { onDayChange(state.day.minusDays(1)) },
+            onNext = if (state.day.isBefore(state.today)) ({ onDayChange(state.day.plusDays(1)) }) else null
+        )
+    }
+    if (readings.isEmpty()) {
+        item {
+            EmptyStateCard(
+                icon = Icons.Rounded.MonitorHeart,
+                color = HeartColor,
+                title = "No heart-rate data",
+                message = if (state.day == state.today) "Sync your watch to pull today's readings." else "The watch has no readings for this day.",
+                actionLabel = if (state.day == state.today) "Sync now" else null,
+                onAction = if (state.day == state.today) onSyncClick else null
+            )
+        }
+        return
+    }
+    val bpm = readings.map { it.bpm }
+    item {
+        HeadlineMetricCard(
+            icon = Icons.Rounded.Favorite,
+            label = if (state.day == state.today) "Average today" else "Average",
+            value = "${bpm.average().toInt()}",
+            unit = "bpm",
+            color = HeartColor,
+            secondary = listOf("Max" to "${bpm.max()} bpm", "Min" to "${bpm.min()} bpm")
+        )
+    }
+    if (readings.size >= 2) {
+        item {
+            ChartCard(title = "Trend", trailing = "${readings.size} readings") {
+                LineAreaChart(
+                    data = bpm.map { it.toFloat() },
+                    color = HeartColor,
+                    xLabels = listOf(
+                        formatTime(readings.first().timestamp, TIME_SHORT),
+                        formatTime(readings[readings.size / 2].timestamp, TIME_SHORT),
+                        formatTime(readings.last().timestamp, TIME_SHORT)
                     )
-                }
-            } else {
-                val ordered = heartRates.sortedBy { it.timestamp }
-                item {
-                    HeadlineMetricCard(
-                        icon = Icons.Rounded.Favorite,
-                        label = "Average today",
-                        value = "${stats.avg.toInt()}",
-                        unit = "bpm",
-                        color = HeartColor,
-                        secondary = listOf("Max" to "${stats.max} bpm", "Min" to "${stats.min} bpm")
-                    )
-                }
-                if (ordered.size >= 2) {
-                    item {
-                        ChartCard(title = "Trend", trailing = "${ordered.size} readings") {
-                            LineAreaChart(
-                                data = ordered.map { it.bpm.toFloat() },
-                                color = HeartColor,
-                                xLabels = listOf(
-                                    formatTime(ordered.first().timestamp, TIME_SHORT),
-                                    formatTime(ordered[ordered.size / 2].timestamp, TIME_SHORT),
-                                    formatTime(ordered.last().timestamp, TIME_SHORT)
-                                )
-                            )
-                        }
-                    }
-                }
-                item {
-                    ListCard(title = "Recent readings", items = heartRates.take(50)) { rate ->
-                        ValueRow(
-                            primary = formatTime(rate.timestamp),
-                            value = "${rate.bpm} bpm",
-                            valueColor = if (rate.bpm > 100) HeartColor else androidx.compose.material3.MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
+                )
+            }
+        }
+    }
+    item { ZonesCard(state) }
+    item { RestingCard(state) }
+    item {
+        ListCard(title = "Recent readings", items = readings.asReversed().take(50)) { rate ->
+            ValueRow(
+                primary = formatTime(rate.timestamp),
+                value = "${rate.bpm} bpm",
+                valueColor = if (rate.bpm > 100) HeartColor else MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+private fun LazyListScope.periodItems(state: HeartUiState) {
+    val window = windowOf(state.summaries, state.today, state.range.days)
+    val withHr = window.mapNotNull { it.second }.filter { it.avgHeartRate > 0f }
+    if (withHr.isEmpty()) {
+        item {
+            EmptyStateCard(
+                icon = Icons.Rounded.MonitorHeart,
+                color = HeartColor,
+                title = "No heart-rate data",
+                message = "Daily averages show up here once your watch has synced some days."
+            )
+        }
+        return
+    }
+    item {
+        HeadlineMetricCard(
+            icon = Icons.Rounded.Favorite,
+            label = "Average, last ${state.range.days} days",
+            value = "${withHr.map { it.avgHeartRate }.average().toInt()}",
+            unit = "bpm",
+            color = HeartColor,
+            secondary = listOf(
+                "Highest" to "${withHr.maxOf { it.maxHeartRate }} bpm",
+                "Lowest" to "${withHr.filter { it.minHeartRate > 0 }.minOfOrNull { it.minHeartRate } ?: 0} bpm"
+            )
+        )
+    }
+    item {
+        val week = state.range == StatsRange.WEEK
+        ChartCard(title = "Daily average", trailing = "Resting as a line") {
+            BarChart(
+                values = window.map { it.second?.avgHeartRate ?: 0f },
+                labels = window.map { (d, _) -> if (week) d.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() } else d.dayOfMonth.toString() },
+                color = HeartColor,
+                labelEvery = if (week) 1 else 5,
+                lineValues = window.map { (_, s) -> s?.restingHeartRate?.takeIf { it > 0 }?.toFloat() },
+                lineColor = Color.White
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                LegendDot(HeartColor, "Daily average")
+                LegendDot(Color.White, "Resting")
+            }
+        }
+    }
+    item { RestingCard(state) }
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ZonesCard(state: HeartUiState) {
+    val maxHr = maxHeartRate(state.age)
+    val minutes = zoneMinutes(state.dayReadings, maxHr)
+    val hasHistory = state.dayReadings.any { it.source != 0 }
+    ChartCard(title = "Heart-rate zones", trailing = "${minutes.values.sum()} min") {
+        if (hasHistory) {
+            ZoneBars(minutes, maxHr)
+        } else {
+            Text(
+                "Zones are counted from the watch's saved readings, and there are none for this day yet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Zones use 208 − 0.7 × age = $maxHr bpm as your max. Each saved reading counts as 10 minutes. Readings below 50% of max aren't shown.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun RestingCard(state: HeartUiState) {
+    val isDay = state.range == StatsRange.DAY
+    val days = if (isDay) 1 else state.range.days
+    val end = if (isDay) state.day else state.today
+
+    val current = windowOf(state.summaries, end, days).mapNotNull { it.second?.restingHeartRate }.filter { it > 0 }
+    val before = windowOf(state.summaries, end.minusDays(days.toLong()), if (isDay) 7 else days)
+        .mapNotNull { it.second?.restingHeartRate }.filter { it > 0 }
+    val resting = if (current.isEmpty()) 0 else current.average().toInt()
+    val previousAverage = if (before.isEmpty()) null else before.average().toInt()
+    val unusualDays = current.count { isUnusualResting(it) }
+    val whenText = if (isDay) (if (state.day == state.today) "today" else "on this day") else "on $unusualDays ${if (unusualDays == 1) "day" else "days"}"
+
+    SolarCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            if (isDay) "Resting heart rate" else "Resting heart rate, daily average",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(Modifier.height(10.dp))
+        if (resting > 0) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("$resting", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.width(6.dp))
+                Text("bpm", style = MaterialTheme.typography.labelMedium, color = HeartColor, modifier = Modifier.padding(bottom = 6.dp))
+            }
+            restingComparison(
+                resting, previousAverage,
+                against = if (isDay) PREVIOUS_7_DAYS else "the previous ${state.range.days} days"
+            )?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+        } else {
+            Text(
+                "Not enough readings yet to estimate a resting heart rate.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Estimated from the lowest 10% of the day's saved readings.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (unusualDays > 0) {
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .background(SolarAmber.copy(alpha = 0.12f))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                androidx.compose.material3.Icon(Icons.Rounded.Info, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Unusual resting heart rate $whenText. If this keeps happening, consider checking with a doctor.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }

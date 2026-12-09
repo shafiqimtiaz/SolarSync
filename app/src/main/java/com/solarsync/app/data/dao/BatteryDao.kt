@@ -14,4 +14,8 @@ interface BatteryDao {
 
     @Query("SELECT * FROM battery WHERE timestamp BETWEEN :startTs AND :endTs ORDER BY timestamp ASC")
     fun getInRange(startTs: Long, endTs: Long): Flow<List<BatteryEntity>>
+
+ 
+    @Query("DELETE FROM battery")
+    suspend fun deleteAll()
 }

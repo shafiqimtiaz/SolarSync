@@ -1,0 +1,602 @@
+package com.solarsync.app.ui.screens
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.FileProvider
+import androidx.core.graphics.drawable.toBitmap
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.solarsync.app.ble.Gender
+import com.solarsync.app.domain.formatCount
+import com.solarsync.app.settings.AppEntry
+import com.solarsync.app.ui.components.*
+import com.solarsync.app.ui.theme.SolarOrange
+import com.solarsync.app.ui.theme.TextSecondary
+import com.solarsync.app.viewmodel.SettingsViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** Everything the Settings screen shows. */
+data class SettingsState(
+    val heightCm: Int = 170,
+    val weightKg: Int = 70,
+    val age: Int = 30,
+    val gender: Gender = Gender.MALE,
+    val stepGoal: Int = 8000,
+    val metric: Boolean = true,
+    val is24h: Boolean = true,
+    val liftWrist: Boolean = true,
+    val screenTimeoutSec: Int = 5,
+    val hrMonitoring: Boolean = true,
+    val forwardNotifications: Boolean = false,
+    val notificationAccess: Boolean = false,
+    val forwardedApps: Set<String> = emptySet(),
+    val findPhone: Boolean = true,
+    val musicControl: Boolean = true,
+    val inactivityReminder: Boolean = false,
+    val weatherEnabled: Boolean = false,
+    val weatherCity: String = "",
+    val weatherStatus: String? = null,
+    val sendingWeather: Boolean = false,
+    val autoConnect: Boolean = true,
+    val syncIntervalMin: Int = 30,
+    val watchName: String? = null,
+    val firmware: String? = null,
+    val appVersion: String = ""
+)
+
+/** What the Settings screen can do. Every function defaults to doing nothing (previews, tests). */
+interface SettingsActions {
+    fun setHeight(v: Int) {}
+    fun setWeight(v: Int) {}
+    fun setAge(v: Int) {}
+    fun setGender(v: Gender) {}
+    fun setStepGoal(v: Int) {}
+    fun setMetric(v: Boolean) {}
+    fun setIs24h(v: Boolean) {}
+    fun setLiftWrist(v: Boolean) {}
+    fun setScreenTimeout(v: Int) {}
+    fun setHrMonitoring(v: Boolean) {}
+    fun setForwardNotifications(v: Boolean) {}
+    fun openNotificationAccess() {}
+    fun toggleApp(packageName: String) {}
+    fun setFindPhone(v: Boolean) {}
+    fun setMusicControl(v: Boolean) {}
+    fun setInactivityReminder(v: Boolean) {}
+    fun setWeatherEnabled(v: Boolean) {}
+    fun setWeatherCity(v: String) {}
+    fun sendWeatherNow() {}
+    fun setAutoConnect(v: Boolean) {}
+    fun setSyncInterval(v: Int) {}
+    fun openBluetoothLog() {}
+    fun forgetWatch() {}
+    fun exportCsv() {}
+    fun deleteAllData() {}
+}
+
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onOpenDebug: () -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel()
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val s = viewModel.settings
+
+    var notificationAccess by remember { mutableStateOf(hasNotificationAccess(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notificationAccess = hasNotificationAccess(context) }
+
+    val heightCm by s.heightCm.collectAsState()
+    val weightKg by s.weightKg.collectAsState()
+    val age by s.age.collectAsState()
+    val gender by s.gender.collectAsState()
+    val stepGoal by s.stepGoal.collectAsState()
+    val metric by s.metric.collectAsState()
+    val is24h by s.is24h.collectAsState()
+    val liftWrist by s.liftWrist.collectAsState()
+    val screenTimeout by s.screenTimeoutSec.collectAsState()
+    val hrMonitoring by s.hrMonitoring.collectAsState()
+    val forward by s.forwardNotifications.collectAsState()
+    val forwardedApps by s.forwardedApps.collectAsState()
+    val findPhone by s.findPhone.collectAsState()
+    val musicControl by s.musicControl.collectAsState()
+    val inactivity by s.inactivityReminder.collectAsState()
+    val weatherEnabled by s.weatherEnabled.collectAsState()
+    val weatherCity by s.weatherCity.collectAsState()
+    val autoConnect by s.autoConnect.collectAsState()
+    val syncInterval by s.syncIntervalMin.collectAsState()
+    val weatherStatus by viewModel.weatherStatus.collectAsState()
+    val sendingWeather by viewModel.sendingWeather.collectAsState()
+    val apps by viewModel.apps.collectAsState()
+    val savedDevice by viewModel.savedDevice.collectAsState()
+    val firmware by viewModel.firmwareVersion.collectAsState()
+
+    val state = SettingsState(
+        heightCm, weightKg, age, gender, stepGoal, metric, is24h, liftWrist, screenTimeout, hrMonitoring,
+        forward, notificationAccess, forwardedApps, findPhone, musicControl, inactivity,
+        weatherEnabled, weatherCity, weatherStatus, sendingWeather, autoConnect, syncInterval,
+        savedDevice?.name ?: savedDevice?.address, firmware, appVersionName(context)
+    )
+
+    val actions = remember(viewModel, onOpenDebug) {
+        object : SettingsActions {
+            override fun setHeight(v: Int) = s.setHeightCm(v)
+            override fun setWeight(v: Int) = s.setWeightKg(v)
+            override fun setAge(v: Int) = s.setAge(v)
+            override fun setGender(v: Gender) = s.setGender(v)
+            override fun setStepGoal(v: Int) = s.setStepGoal(v)
+            override fun setMetric(v: Boolean) = s.setMetric(v)
+            override fun setIs24h(v: Boolean) = s.setIs24h(v)
+            override fun setLiftWrist(v: Boolean) = s.setLiftWrist(v)
+            override fun setScreenTimeout(v: Int) = s.setScreenTimeoutSec(v)
+            override fun setHrMonitoring(v: Boolean) = s.setHrMonitoring(v)
+            override fun setForwardNotifications(v: Boolean) = s.setForwardNotifications(v)
+            override fun openNotificationAccess() {
+                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            override fun toggleApp(packageName: String) {
+                val current = s.forwardedApps.value
+                s.setForwardedApps(if (packageName in current) current - packageName else current + packageName)
+            }
+            override fun setFindPhone(v: Boolean) = s.setFindPhone(v)
+            override fun setMusicControl(v: Boolean) = s.setMusicControl(v)
+            override fun setInactivityReminder(v: Boolean) = s.setInactivityReminder(v)
+            override fun setWeatherEnabled(v: Boolean) = s.setWeatherEnabled(v)
+            override fun setWeatherCity(v: String) = s.setWeatherCity(v)
+            override fun sendWeatherNow() = viewModel.sendWeatherNow()
+            override fun setAutoConnect(v: Boolean) = s.setAutoConnect(v)
+            override fun setSyncInterval(v: Int) = s.setSyncIntervalMin(v)
+            override fun openBluetoothLog() = onOpenDebug()
+            override fun forgetWatch() = viewModel.forgetWatch()
+            override fun exportCsv() {
+                scope.launch {
+                    try {
+                        shareExport(context, viewModel.exportCsv())
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            override fun deleteAllData() = viewModel.deleteAllData()
+        }
+    }
+
+    SettingsContent(state = state, actions = actions, apps = apps, onBack = onBack)
+}
+
+private fun hasNotificationAccess(context: Context): Boolean =
+    context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+
+private fun shareExport(context: Context, file: java.io.File) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "application/zip"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, "SolarSync data export")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Export data"))
+}
+
+private enum class Confirm { FORGET, DELETE }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsContent(
+    state: SettingsState,
+    actions: SettingsActions,
+    apps: List<AppEntry>?,
+    onBack: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState()
+) {
+    var confirm by remember { mutableStateOf<Confirm?>(null) }
+    var showApps by remember { mutableStateOf(false) }
+
+    if (showApps) {
+        ModalBottomSheet(
+            onDismissRequest = { showApps = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            AppPickerContent(apps, state.forwardedApps, actions::toggleApp, modifier = Modifier.fillMaxHeight(0.92f))
+        }
+    }
+    confirm?.let { what ->
+        val forget = what == Confirm.FORGET
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(if (forget) "Forget this watch?" else "Delete all data?") },
+            text = {
+                Text(
+                    if (forget) "SolarSync will disconnect and stop looking for ${state.watchName ?: "the watch"}. Your saved data stays."
+                    else "This removes all steps, heart rate, workouts and daily summaries stored on this phone. It can't be undone. Your settings stay."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    if (forget) actions.forgetWatch() else actions.deleteAllData()
+                }) {
+                    Text(if (forget) "Forget" else "Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
+        )
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        ScreenHeader(title = "Settings", accent = TextSecondary, onBack = onBack)
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item { ProfileCard(state, actions) }
+            item { GoalsCard(state, actions) }
+            item { WatchCard(state, actions) }
+            item { NotificationsCard(state, actions, onPickApps = { showApps = true }) }
+            item { PhoneCard(state, actions) }
+            item { RemindersCard(state, actions) }
+            item { WeatherCard(state, actions) }
+            item { ConnectionCard(state, actions, onForget = { confirm = Confirm.FORGET }) }
+            item { DataCard(actions, onDelete = { confirm = Confirm.DELETE }) }
+            item { AboutCard(state) }
+        }
+    }
+}
+
+@Composable
+private fun ProfileCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Profile", note = "Used for distance, calories and heart-rate zones. Sent to your watch.") {
+        StepperRow(
+            "Height", "${state.heightCm} cm",
+            onMinus = { actions.setHeight(state.heightCm - 1) }, onPlus = { actions.setHeight(state.heightCm + 1) },
+            canMinus = state.heightCm > 100, canPlus = state.heightCm < 230
+        )
+        SettingsDivider()
+        StepperRow(
+            "Weight", "${state.weightKg} kg",
+            onMinus = { actions.setWeight(state.weightKg - 1) }, onPlus = { actions.setWeight(state.weightKg + 1) },
+            canMinus = state.weightKg > 30, canPlus = state.weightKg < 200
+        )
+        SettingsDivider()
+        StepperRow(
+            "Age", "${state.age} years",
+            onMinus = { actions.setAge(state.age - 1) }, onPlus = { actions.setAge(state.age + 1) },
+            canMinus = state.age > 10, canPlus = state.age < 100
+        )
+        SettingsDivider()
+        ChoiceRow(
+            title = "Gender",
+            options = listOf(Gender.MALE to "Male", Gender.FEMALE to "Female"),
+            selected = state.gender,
+            onSelect = actions::setGender
+        )
+    }
+}
+
+@Composable
+private fun GoalsCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Goals") {
+        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Daily step goal", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text("${formatCount(state.stepGoal)} steps", style = MaterialTheme.typography.titleMedium, color = SolarOrange)
+            }
+            Slider(
+                value = state.stepGoal.toFloat(),
+                onValueChange = { actions.setStepGoal((it / 500f).roundToInt() * 500) },
+                valueRange = 2000f..20000f,
+                steps = 35,
+                colors = SliderDefaults.colors(
+                    thumbColor = SolarOrange,
+                    activeTrackColor = SolarOrange,
+                    inactiveTrackColor = SolarOrange.copy(alpha = 0.2f),
+                    activeTickColor = Color.Transparent,
+                    inactiveTickColor = Color.Transparent
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun WatchCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Watch") {
+        ChoiceRow(
+            title = "Units",
+            subtitle = "For distance on the watch and in this app",
+            options = listOf(true to "Metric", false to "Imperial"),
+            selected = state.metric,
+            onSelect = actions::setMetric
+        )
+        SettingsDivider()
+        SwitchRow("24-hour time", state.is24h, actions::setIs24h)
+        SettingsDivider()
+        SwitchRow("Raise to wake", state.liftWrist, actions::setLiftWrist, subtitle = "Turns the screen on when you lift your wrist")
+        SettingsDivider()
+        ChoiceRow(
+            title = "Screen on time",
+            options = listOf(5 to "5 s", 10 to "10 s", 15 to "15 s"),
+            selected = state.screenTimeoutSec,
+            onSelect = actions::setScreenTimeout
+        )
+        SettingsDivider()
+        SwitchRow(
+            "Continuous heart-rate monitoring", state.hrMonitoring, actions::setHrMonitoring,
+            subtitle = "Lets the watch measure heart rate by itself through the day"
+        )
+    }
+}
+
+@Composable
+private fun NotificationsCard(state: SettingsState, actions: SettingsActions, onPickApps: () -> Unit) {
+    SettingsCard("Notifications to watch", note = "Shows notifications from the apps you pick on your watch.") {
+        SwitchRow("Send notifications to watch", state.forwardNotifications, actions::setForwardNotifications)
+        if (state.forwardNotifications && !state.notificationAccess) {
+            SettingsDivider()
+            ActionRow(
+                title = "Allow notification access",
+                subtitle = "Android needs your OK before SolarSync can read notifications. Opens Android settings.",
+                onClick = actions::openNotificationAccess,
+                titleColor = SolarOrange
+            )
+        }
+        if (state.forwardNotifications) {
+            SettingsDivider()
+            ActionRow(
+                title = "Apps",
+                subtitle = when (val n = state.forwardedApps.size) {
+                    0 -> "None chosen yet"
+                    1 -> "1 app chosen"
+                    else -> "$n apps chosen"
+                },
+                onClick = onPickApps
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhoneCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Phone") {
+        SwitchRow("Find my phone", state.findPhone, actions::setFindPhone, subtitle = "Rings this phone when you ask from the watch")
+        SettingsDivider()
+        SwitchRow("Music controls from the watch", state.musicControl, actions::setMusicControl, subtitle = "Play, pause and skip tracks")
+    }
+}
+
+@Composable
+private fun RemindersCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Reminders") {
+        SwitchRow(
+            "Move reminder", state.inactivityReminder, actions::setInactivityReminder,
+            subtitle = "09:00–21:00, after an hour with no steps"
+        )
+    }
+}
+
+@Composable
+private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Weather on watch", note = "Forecast from Open-Meteo, refreshed every 2 hours while the watch is connected. Your city name is sent to Open-Meteo to find it.") {
+        SwitchRow("Send weather to watch", state.weatherEnabled, actions::setWeatherEnabled)
+        if (state.weatherEnabled) {
+            var city by remember(state.weatherCity) { mutableStateOf(state.weatherCity) }
+            // Save after a short pause so each keystroke doesn't trigger a new lookup.
+            LaunchedEffect(city) {
+                if (city != state.weatherCity) {
+                    delay(800)
+                    actions.setWeatherCity(city)
+                }
+            }
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                OutlinedTextField(
+                    value = city,
+                    onValueChange = { city = it },
+                    label = { Text("City") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = {
+                            actions.setWeatherCity(city)
+                            actions.sendWeatherNow()
+                        },
+                        enabled = city.isNotBlank() && !state.sendingWeather,
+                        shape = CircleShape
+                    ) { Text(if (state.sendingWeather) "Sending..." else "Send now") }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    state.weatherStatus ?: "Not sent yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onForget: () -> Unit) {
+    SettingsCard("Connection") {
+        SwitchRow(
+            "Connect automatically", state.autoConnect, actions::setAutoConnect,
+            subtitle = "Reconnects to your watch when it's in range"
+        )
+        SettingsDivider()
+        ChoiceRow(
+            title = "Sync every",
+            options = listOf(15 to "15 min", 30 to "30 min", 60 to "60 min"),
+            selected = state.syncIntervalMin,
+            onSelect = actions::setSyncInterval
+        )
+        SettingsDivider()
+        ActionRow("Bluetooth log", onClick = actions::openBluetoothLog, subtitle = "What the app and the watch send each other")
+        if (state.watchName != null) {
+            SettingsDivider()
+            ActionRow(
+                "Forget watch", onClick = onForget, subtitle = state.watchName,
+                titleColor = MaterialTheme.colorScheme.error, showChevron = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun DataCard(actions: SettingsActions, onDelete: () -> Unit) {
+    SettingsCard("Data") {
+        ActionRow(
+            "Export CSV", onClick = actions::exportCsv,
+            subtitle = "Steps, heart rate, daily summaries and workouts, in one zip file"
+        )
+        SettingsDivider()
+        ActionRow(
+            "Delete all data", onClick = onDelete,
+            subtitle = "Removes everything stored from the watch on this phone",
+            titleColor = MaterialTheme.colorScheme.error, showChevron = false
+        )
+    }
+}
+
+@Composable
+private fun AboutCard(state: SettingsState) {
+    SettingsCard("About") {
+        InfoRow("App version", state.appVersion)
+        SettingsDivider()
+        InfoRow("Watch firmware", state.firmware ?: "Not read yet")
+        SettingsDivider()
+        Text(
+            "Unofficial app. Not affiliated with Haylou.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+        )
+    }
+}
+
+/** Search box and a checkbox list of the phone's launchable apps. */
+@Composable
+fun AppPickerContent(
+    apps: List<AppEntry>?,
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var query by remember { mutableStateOf("") }
+    val shown = remember(apps, query) {
+        apps.orEmpty().filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            "Apps to send to your watch",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 20.dp)
+        )
+        Text(
+            "${selected.size} chosen",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp)
+        )
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Search apps") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            singleLine = true,
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+        )
+        when {
+            apps == null -> Text(
+                "Loading apps...",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(20.dp)
+            )
+            shown.isEmpty() -> Text(
+                "No apps match \"$query\".",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(20.dp)
+            )
+            else -> LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                items(shown, key = { it.packageName }) { app ->
+                    AppRow(app, checked = app.packageName in selected, onToggle = { onToggle(app.packageName) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRow(app: AppEntry, checked: Boolean, onToggle: () -> Unit) {
+    val icon = remember(app.packageName) { app.icon?.toBitmap(96, 96)?.asImageBitmap() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
+        } else {
+            Box(
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(app.label.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(
+            app.label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
+        )
+        Checkbox(
+            checked = checked,
+            onCheckedChange = null,
+            colors = CheckboxDefaults.colors(checkedColor = SolarOrange, checkmarkColor = MaterialTheme.colorScheme.onPrimary)
+        )
+    }
+}

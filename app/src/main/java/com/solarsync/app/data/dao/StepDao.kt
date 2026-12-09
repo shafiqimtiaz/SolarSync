@@ -26,4 +26,11 @@ interface StepDao {
 
     @Query("SELECT AVG(steps) FROM steps WHERE timestamp BETWEEN :startTs AND :endTs")
     suspend fun getAverageSteps(startTs: Long, endTs: Long): Float?
+
+ 
+    @Query("SELECT * FROM steps ORDER BY timestamp ASC")
+    suspend fun getAll(): List<StepEntity>
+
+    @Query("DELETE FROM steps")
+    suspend fun deleteAll()
 }

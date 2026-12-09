@@ -165,7 +165,10 @@ fun BarChart(
     modifier: Modifier = Modifier,
     height: Dp = 180.dp,
     labelEvery: Int = 1,
-    goal: Float? = null
+    goal: Float? = null,
+    /** Optional second series drawn as a line over the bars (null = no value that day). */
+    lineValues: List<Float?> = emptyList(),
+    lineColor: Color = Color.White
 ) {
     val axisStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
@@ -178,7 +181,7 @@ fun BarChart(
             .height(height)
     ) {
         if (values.isEmpty()) return@Canvas
-        val dataMax = max(values.max(), goal ?: 0f)
+        val dataMax = max(max(values.max(), goal ?: 0f), lineValues.filterNotNull().maxOrNull() ?: 0f)
         val hi = niceCeil(dataMax)
         val levels = listOf(hi, hi / 2f, 0f)
         val labelTexts = levels.map { formatAxis(it) }
@@ -214,6 +217,11 @@ fun BarChart(
         val peak = values.max()
         values.forEachIndexed { i, v ->
             val cx = slot * i + slot / 2f
+            if (labels.getOrNull(i) != null && i % labelEvery == 0) {
+                val layout = measurer.measure(labels[i], axisStyle)
+                drawText(layout, topLeft = Offset(cx - layout.size.width / 2f, bottom + 8.dp.toPx()))
+            }
+            if (v <= 0f) return@forEachIndexed
             val barTop = yOf(v).coerceAtMost(bottom - 3.dp.toPx())
             val path = Path().apply {
                 addRoundRect(
@@ -238,10 +246,24 @@ fun BarChart(
                     endY = bottom
                 )
             )
-            if (labels.getOrNull(i) != null && i % labelEvery == 0) {
-                val layout = measurer.measure(labels[i], axisStyle)
-                drawText(layout, topLeft = Offset(cx - layout.size.width / 2f, bottom + 8.dp.toPx()))
+        }
+
+        if (lineValues.any { it != null }) {
+            val points = lineValues.mapIndexedNotNull { i, v -> v?.let { Offset(slot * i + slot / 2f, yOf(it)) } }
+            val path = Path()
+            var penDown = false
+            lineValues.forEachIndexed { i, v ->
+                if (v == null) {
+                    penDown = false
+                } else {
+                    val p = Offset(slot * i + slot / 2f, yOf(v))
+                    if (penDown) path.lineTo(p.x, p.y) else path.moveTo(p.x, p.y)
+                    penDown = true
+                }
             }
+            drawPath(path, lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val dot = if (points.size > 14) 2.dp.toPx() else 3.5.dp.toPx()
+            points.forEach { drawCircle(lineColor, radius = dot, center = it) }
         }
     }
 }

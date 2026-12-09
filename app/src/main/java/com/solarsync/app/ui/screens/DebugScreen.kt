@@ -225,7 +225,7 @@ fun DebugContent(
     }
 }
 
-private fun appVersionName(context: Context): String {
+internal fun appVersionName(context: Context): String {
     return try {
         @Suppress("DEPRECATION")
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown"

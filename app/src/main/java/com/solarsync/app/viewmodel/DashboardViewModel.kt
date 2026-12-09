@@ -2,19 +2,25 @@ package com.solarsync.app.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.solarsync.app.ble.HaylouConnectionManager
+import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.StepEntity
+import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.endMillis
+import com.solarsync.app.domain.goalStreak
+import com.solarsync.app.domain.startMillis
 import com.solarsync.app.repository.SensorRepository
+import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import java.util.Calendar
+import java.time.LocalDate
 import javax.inject.Inject
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
-    private val repository: SensorRepository
+    private val repository: SensorRepository,
+    settings: SettingsRepository
 ) : ViewModel() {
 
     val connectionState = repository.connectionState
@@ -22,9 +28,35 @@ class DashboardViewModel @Inject constructor(
     val isSyncing = repository.isSyncing
     val discoveredDevices = repository.discoveredDevices
     val savedDevice = repository.savedDevice
+    val lastSyncMs = repository.lastSyncMs
+
+    val stepGoal = settings.stepGoal
+    val heightCm = settings.heightCm
+    val weightKg = settings.weightKg
+    val metric = settings.metric
 
     private val _todayStats = MutableStateFlow(SensorRepository.TodayStats(0, 0f, 0, 0, 0, 0))
     val todayStats: StateFlow<SensorRepository.TodayStats> = _todayStats.asStateFlow()
+
+    private val today = LocalDate.now()
+
+    private val summaries = repository.getDailySummaries(SUMMARY_DAYS)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList<DailySummaryEntity>())
+
+    /** Today's row from daily_summary: active minutes and resting heart rate. */
+    val todaySummary: StateFlow<DailySummaryEntity?> = summaries
+        .map { list -> list.firstOrNull { it.date == today.toString() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val streak: StateFlow<Int> = combine(summaries, todayStats, settings.stepGoal) { list, stats, goal ->
+        val byDate = list.associate { LocalDate.parse(it.date) to it.totalSteps }.toMutableMap()
+        byDate[today] = maxOf(byDate[today] ?: 0, stats.totalSteps)
+        goalStreak(byDate, goal, today)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val todayWorkouts: StateFlow<List<WorkoutEntity>> = repository
+        .observeWorkoutsBetween(today.startMillis(), today.endMillis())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _recentHeartRates = MutableStateFlow<List<HeartRateEntity>>(emptyList())
     val recentHeartRates: StateFlow<List<HeartRateEntity>> = _recentHeartRates.asStateFlow()
@@ -38,29 +70,13 @@ class DashboardViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            val startOfDay = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val now = System.currentTimeMillis()
-
-            repository.getHeartRateRange(startOfDay, now).collect {
+            repository.getHeartRateRange(today.startMillis(), System.currentTimeMillis()).collect {
                 _recentHeartRates.value = it
             }
         }
 
         viewModelScope.launch {
-            val startOfDay = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val now = System.currentTimeMillis()
-
-            repository.getStepRange(startOfDay, now).collect {
+            repository.getStepRange(today.startMillis(), System.currentTimeMillis()).collect {
                 _recentSteps.value = it
             }
         }
@@ -82,4 +98,8 @@ class DashboardViewModel @Inject constructor(
     fun disconnect() = repository.disconnect()
     fun syncAllData() = repository.syncAllData()
     fun syncTime() = repository.syncTime()
+
+    private companion object {
+        const val SUMMARY_DAYS = 400
+    }
 }

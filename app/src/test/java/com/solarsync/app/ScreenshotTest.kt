@@ -18,6 +18,19 @@ import com.solarsync.app.data.entity.BatteryEntity
 import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.StepEntity
+import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.StatsRange
+import com.solarsync.app.domain.WorkoutSummary
+import com.solarsync.app.domain.workoutStats
+import com.solarsync.app.settings.AppEntry
+import com.solarsync.app.ble.Gender
+import com.solarsync.app.viewmodel.DayDetailUiState
+import com.solarsync.app.viewmodel.HeartUiState
+import com.solarsync.app.viewmodel.StepsUiState
+import java.time.YearMonth
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import com.solarsync.app.repository.SensorRepository.AllTimeStats
 import com.solarsync.app.repository.SensorRepository.TodayStats
 import com.solarsync.app.ui.Routes
@@ -25,8 +38,6 @@ import com.solarsync.app.ui.SolarBottomBar
 import com.solarsync.app.ui.screens.*
 import com.solarsync.app.ui.theme.DeepSpace
 import com.solarsync.app.ui.theme.SolarSyncTheme
-import com.solarsync.app.viewmodel.HeartRateViewModel
-import com.solarsync.app.viewmodel.StepsViewModel
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,10 +69,10 @@ class ScreenshotTest {
         val random = Random(7)
         return (0 until 72).map { i ->
             val minutes = 7 * 60 + i * 10
-            val base = 66 + 10 * sin(i / 9.0) + if (i in 30..36) 38 else 0
+            val base = 66 + 10 * sin(i / 9.0) + if (i in 30..40) 62 else 0
             HeartRateEntity(
                 timestamp = millis(minutes / 60, minutes % 60),
-                bpm = (base + random.nextInt(-3, 4)).toInt().coerceIn(54, 128),
+                bpm = (base + random.nextInt(-3, 4)).toInt().coerceIn(54, 150),
                 source = 1
             )
         }
@@ -85,23 +96,60 @@ class ScreenshotTest {
     private fun fakeBattery(): List<BatteryEntity> =
         (0..10).map { BatteryEntity(millis(7 + it, 15), 96 - it * 1 - if (it > 6) 1 else 0) }
 
-    private fun fakeSummaries(): List<DailySummaryEntity> {
-        val steps = listOf(6420, 8210, 9540, 5120, 7380, 10320, 4210, 6890, 8750, 7020, 11200, 5630, 8020, 9100, 6240, 7740)
-        return steps.mapIndexed { i, s ->
+    private val stepPattern = listOf(
+        6420, 8210, 9540, 5120, 7380, 10320, 4210, 6890, 8750, 7020, 11200, 5630, 8020, 9100, 6240, 7740,
+        8300, 9900, 4800, 7100, 8600, 10100, 6500, 5900, 8800, 9300, 7200, 6100, 8400, 9700
+    )
+
+    /** 45 days ending today, newest first, like the repository returns them. */
+    private fun fakeSummaries(): List<DailySummaryEntity> =
+        (0 until 45).map { i ->
+            val s = stepPattern[i % stepPattern.size] + if (i >= 30) 300 else 0
             DailySummaryEntity(
                 date = today.minusDays(i.toLong()).toString(),
                 totalSteps = s,
                 avgHeartRate = 68f + (i * 7 % 9),
                 maxHeartRate = 120 + i % 9,
                 minHeartRate = 52 + i % 5,
-                activeMinutes = s / 100,
-                lastUpdated = 0L
+                activeMinutes = s / 110,
+                lastUpdated = 0L,
+                restingHeartRate = if (i == 20) 0 else 55 + (i * 3 % 7) + if (i < 7) 0 else 2
             )
+        }
+
+    private fun fakeWorkouts(): List<WorkoutSummary> {
+        val now = millis(15, 0)
+        val rates = fakeHeartRates() + (0 until 12).map {
+            HeartRateEntity(millis(17, 30) + it * 3 * 60_000L, 124 + it * 3 + (it % 3) * 4, 0)
+        }
+        val items = listOf(
+            WorkoutEntity(3, millis(7, 40), millis(8, 22), 1, "Outdoor run"),
+            WorkoutEntity(2, today.minusDays(1).atTime(18, 5).atZone(zone).toInstant().toEpochMilli(), today.minusDays(1).atTime(18, 50).atZone(zone).toInstant().toEpochMilli(), 3, "Walking"),
+            WorkoutEntity(1, today.minusDays(3).atTime(17, 30).atZone(zone).toInstant().toEpochMilli(), today.minusDays(3).atTime(18, 6).atZone(zone).toInstant().toEpochMilli(), 4, "Cycling")
+        )
+        return items.map { w ->
+            val hr = (0..(((w.endTime!! - w.startTime) / 60_000L) / 3).toInt()).map {
+                HeartRateEntity(w.startTime + it * 3 * 60_000L, 118 + (it * 7) % 38 + it, 0)
+            }
+            val steps = (0 until ((w.endTime!! - w.startTime) / 60_000L).toInt()).map {
+                com.solarsync.app.data.entity.MinuteStepEntity(w.startTime + it * 60_000L, if (w.sportKind == 4) 0 else 96 + it % 9)
+            }
+            WorkoutSummary(w, workoutStats(w, hr, steps, now), hr)
         }
     }
 
+    private fun heartState(range: StatsRange, day: LocalDate = today, summaries: List<DailySummaryEntity> = fakeSummaries()) = HeartUiState(
+        range = range, day = day, today = today,
+        dayReadings = fakeHeartRates(), summaries = summaries, age = 30
+    )
+
+    private fun stepsState(range: StatsRange) = StepsUiState(
+        range = range, today = today, hourly = fakeSteps(), todayTotal = 6420,
+        summaries = fakeSummaries(), goal = 8000, heightCm = 172, weightKg = 68, metric = true
+    )
+
     private val stats = TodayStats(
-        totalSteps = 6420, avgHeartRate = 72f, maxHeartRate = 128, minHeartRate = 54,
+        totalSteps = 6420, avgHeartRate = 72f, maxHeartRate = 150, minHeartRate = 54,
         runSteps = 980, walkSteps = 5440
     )
 
@@ -126,7 +174,8 @@ class ScreenshotTest {
         state: ConnectionState = ConnectionState.Connected,
         withData: Boolean = true,
         battery: Int? = 84,
-        saved: Boolean = true
+        saved: Boolean = true,
+        workouts: List<WorkoutEntity> = emptyList()
     ) {
         DashboardContent(
             connectionState = state,
@@ -136,10 +185,16 @@ class ScreenshotTest {
             isSyncing = false,
             stats = if (withData) stats else TodayStats(0, 0f, 0, 0, 0, 0),
             activeMinutes = if (withData) 24 else 0,
+            restingHeartRate = if (withData) 58 else 0,
+            workouts = workouts,
+            streakDays = if (withData) 3 else 0,
+            lastSyncMs = millis(hour, 0) - 4 * 60_000L,
+            nowMs = millis(hour, 0),
+            heightCm = 172, weightKg = 68,
             heartRates = if (withData) fakeHeartRates() else emptyList(),
             steps = if (withData) fakeSteps() else emptyList(),
             onConnectClick = {}, onDisconnectClick = {}, onForgetClick = {}, onSyncClick = {},
-            onNavigateToHeartRate = {}, onNavigateToSteps = {}, onNavigateToBattery = {}, onNavigateToDebug = {},
+            onNavigateToHeartRate = {}, onNavigateToSteps = {}, onNavigateToBattery = {}, onNavigateToWorkouts = {}, onNavigateToSettings = {}, onNavigateToDebug = {},
             hour = hour,
             date = today
         )
@@ -152,9 +207,9 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1450dp-xxhdpi")
     fun dashboardAfternoon() = capture("dashboard_afternoon") {
-        Framed(Routes.DASHBOARD) { Dashboard(hour = 14) }
+        Framed(Routes.DASHBOARD) { Dashboard(hour = 14, workouts = fakeWorkouts().take(1).map { it.workout }) }
     }
 
     @Test
@@ -184,34 +239,97 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
     fun heartRate() = capture("heart_rate") {
-        val rates = fakeHeartRates()
         Framed(Routes.HEART_RATE) {
-            HeartRateContent(
-                heartRates = rates.reversed(),
-                stats = HeartRateViewModel.HrStats(72f, rates.maxOf { it.bpm }, rates.minOf { it.bpm }),
-                onBack = null,
-                onSyncClick = {}
-            )
+            HeartRateContent(heartState(StatsRange.DAY), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun heartWeek() = capture("heart_week") {
+        Framed(Routes.HEART_RATE) {
+            HeartRateContent(heartState(StatsRange.WEEK), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun heartMonth() = capture("heart_month") {
+        Framed(Routes.HEART_RATE) {
+            HeartRateContent(heartState(StatsRange.MONTH), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
+        }
+    }
+
+    @Test
+    fun heartZones() = capture("heart_zones") {
+        // Scroll past the chart so the zones and resting cards fill the frame.
+        Framed(Routes.HEART_RATE) {
+            HeartRateContent(heartState(StatsRange.DAY), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {},
+                listState = rememberLazyListState(4))
+        }
+    }
+
+    @Test
+    fun heartUnusualResting() = capture("heart_resting_note") {
+        val odd = fakeSummaries().map { if (it.date == today.toString()) it.copy(restingHeartRate = 38) else it }
+        Framed(Routes.HEART_RATE) {
+            HeartRateContent(heartState(StatsRange.DAY, summaries = odd), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {},
+                listState = rememberLazyListState(5))
         }
     }
 
     @Test
     fun heartRateEmpty() = capture("heart_rate_empty") {
         Framed(Routes.HEART_RATE) {
-            HeartRateContent(emptyList(), HeartRateViewModel.HrStats(0f, 0, 0), onBack = null, onSyncClick = {})
+            HeartRateContent(
+                heartState(StatsRange.DAY).copy(dayReadings = emptyList(), summaries = emptyList()),
+                onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {}
+            )
         }
     }
 
     @Test
     fun steps() = capture("steps") {
         Framed(Routes.STEPS) {
-            StepsContent(
-                steps = fakeSteps(),
-                stats = StepsViewModel.StepStats(6420, 980, 5440, 535f),
-                onBack = null,
-                onSyncClick = {}
-            )
+            StepsContent(stepsState(StatsRange.DAY), onRangeChange = {}, onBack = null, onSyncClick = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun stepsWeek() = capture("steps_week") {
+        Framed(Routes.STEPS) {
+            StepsContent(stepsState(StatsRange.WEEK), onRangeChange = {}, onBack = null, onSyncClick = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun stepsMonth() = capture("steps_month") {
+        Framed(Routes.STEPS) {
+            StepsContent(stepsState(StatsRange.MONTH), onRangeChange = {}, onBack = null, onSyncClick = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun workouts() = capture("workouts") {
+        Framed(Routes.WORKOUTS) {
+            WorkoutsContent(workouts = fakeWorkouts(), onBack = {}, today = today)
+        }
+    }
+
+    @Test
+    fun workoutsEmpty() = capture("workouts_empty") {
+        Framed(Routes.WORKOUTS) { WorkoutsContent(workouts = emptyList(), onBack = {}, today = today) }
+    }
+
+    @Test
+    fun workoutDetail() = capture("workout_detail") {
+        Box(modifier = Modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.surface).padding(20.dp)) {
+            WorkoutDetailContent(fakeWorkouts().first(), today)
         }
     }
 
@@ -229,13 +347,75 @@ class ScreenshotTest {
     }
 
     @Test
-    fun history() = capture("history") {
-        Framed(Routes.HISTORY) {
-            HistoryContent(
+    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
+    fun trends() = capture("trends") {
+        Framed(Routes.TRENDS) {
+            TrendsContent(
                 dailySummaries = fakeSummaries(),
-                allTimeStats = AllTimeStats(totalSteps = 118_430, daysTracked = 16),
-                onBack = null
+                allTimeStats = AllTimeStats(totalSteps = 336_430, daysTracked = 45),
+                month = YearMonth.of(2026, 12),
+                goal = 8000,
+                onMonthChange = {}, onDayClick = {}, onWorkoutsClick = {},
+                onBack = null,
+                today = today
             )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun dayDetail() = capture("day_detail") {
+        Framed(Routes.DAY_DETAIL) {
+            DayDetailContent(
+                DayDetailUiState(
+                    date = today, summary = fakeSummaries().first(), heartRates = fakeHeartRates(),
+                    workouts = fakeWorkouts().take(1), goal = 8000, heightCm = 172, weightKg = 68, metric = true
+                ),
+                onBack = {}
+            )
+        }
+    }
+
+    private val fakeApps = listOf("Calendar", "Chrome", "Gmail", "Maps", "Messages", "Phone", "Signal", "Telegram", "WhatsApp")
+        .map { AppEntry("com.example.${it.lowercase()}", it, null) }
+
+    private val settingsState = SettingsState(
+        heightCm = 172, weightKg = 68, age = 30, gender = Gender.FEMALE, stepGoal = 8000,
+        forwardNotifications = true, notificationAccess = false,
+        forwardedApps = setOf("com.example.signal", "com.example.whatsapp", "com.example.gmail"),
+        weatherEnabled = true, weatherCity = "Lisbon",
+        weatherStatus = "Sent at 14:05: 14°, high 16°, low 9°.",
+        watchName = "Haylou Solar LS05", firmware = "1.2.3", appVersion = "1.0.0"
+    )
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun settingsTop() = capture("settings_top") {
+        SettingsContent(settingsState, object : SettingsActions {}, fakeApps, onBack = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun settingsNotifications() = capture("settings_notifications") {
+        SettingsContent(
+            settingsState, object : SettingsActions {}, fakeApps, onBack = {},
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 3)
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun settingsBottom() = capture("settings_bottom") {
+        SettingsContent(
+            settingsState, object : SettingsActions {}, fakeApps, onBack = {},
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 6)
+        )
+    }
+
+    @Test
+    fun appPicker() = capture("app_picker") {
+        Box(modifier = Modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.surface).padding(top = 20.dp)) {
+            AppPickerContent(fakeApps, settingsState.forwardedApps, onToggle = {})
         }
     }
 

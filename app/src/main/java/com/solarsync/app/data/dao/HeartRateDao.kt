@@ -32,4 +32,11 @@ interface HeartRateDao {
 
     @Query("SELECT * FROM heart_rate ORDER BY timestamp DESC LIMIT 1")
     suspend fun getLatest(): HeartRateEntity?
+
+ 
+    @Query("SELECT * FROM heart_rate ORDER BY timestamp ASC")
+    suspend fun getAll(): List<HeartRateEntity>
+
+    @Query("DELETE FROM heart_rate")
+    suspend fun deleteAll()
 }

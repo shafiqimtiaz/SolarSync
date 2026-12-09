@@ -107,6 +107,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val weatherCity: StateFlow<String> = _weatherCity.asStateFlow()
     fun setWeatherCity(v: String) = put(_weatherCity, v) { putString(WEATHER_CITY, v) }
 
+    private val _lastSyncMs = MutableStateFlow(prefs.getLong(LAST_SYNC_MS, 0L))
+    /** When watch data last arrived (0 = never). */
+    val lastSyncMs: StateFlow<Long> = _lastSyncMs.asStateFlow()
+    fun setLastSyncMs(v: Long) = put(_lastSyncMs, v) { putLong(LAST_SYNC_MS, v) }
+
     private val _watchSettings = MutableStateFlow(snapshot())
 
     /** Everything that is pushed to the watch; emits on any change. */
@@ -144,5 +149,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val INACTIVITY_REMINDER = "inactivity_reminder"
         const val WEATHER_ENABLED = "weather_enabled"
         const val WEATHER_CITY = "weather_city"
+        const val LAST_SYNC_MS = "last_sync_ms"
     }
 }

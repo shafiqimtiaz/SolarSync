@@ -20,4 +20,14 @@ interface MinuteStepDao {
 
     @Query("SELECT COUNT(*) FROM minute_steps WHERE timestamp BETWEEN :startTs AND :endTs AND steps > 0")
     suspend fun getMovingMinutes(startTs: Long, endTs: Long): Int
+
+ 
+    @Query("SELECT * FROM minute_steps WHERE timestamp BETWEEN :startTs AND :endTs ORDER BY timestamp ASC")
+    suspend fun getListInRange(startTs: Long, endTs: Long): List<MinuteStepEntity>
+
+    @Query("SELECT * FROM minute_steps ORDER BY timestamp ASC")
+    suspend fun getAll(): List<MinuteStepEntity>
+
+    @Query("DELETE FROM minute_steps")
+    suspend fun deleteAll()
 }

@@ -31,4 +31,11 @@ interface DailySummaryDao {
 
     @Query("SELECT SUM(totalSteps) FROM daily_summary")
     suspend fun getAllTimeSteps(): Int?
+
+ 
+    @Query("SELECT * FROM daily_summary ORDER BY date ASC")
+    suspend fun getAll(): List<DailySummaryEntity>
+
+    @Query("DELETE FROM daily_summary")
+    suspend fun deleteAll()
 }
