@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.WorkoutEntity
 import com.solarsync.app.domain.HeartSeries
+import com.solarsync.app.health.ConnectionHealthMonitor
+import com.solarsync.app.health.needsHealthBanner
 import com.solarsync.app.domain.cumulativeSteps
 import com.solarsync.app.domain.endMillis
 import com.solarsync.app.domain.goalStreak
@@ -24,7 +26,8 @@ import javax.inject.Inject
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val repository: SensorRepository,
-    settings: SettingsRepository
+    settings: SettingsRepository,
+    private val health: ConnectionHealthMonitor
 ) : ViewModel() {
 
     val connectionState = repository.connectionState
@@ -33,6 +36,17 @@ class DashboardViewModel @Inject constructor(
     val discoveredDevices = repository.discoveredDevices
     val savedDevice = repository.savedDevice
     val lastSyncMs = repository.lastSyncMs
+
+    private val bannerDismissed = MutableStateFlow(false)
+
+    /** The "Android may close the connection" banner: a saved watch, a likely problem, and not dismissed this session. */
+    val showHealthBanner: StateFlow<Boolean> =
+        combine(health.items, savedDevice, bannerDismissed) { items, device, dismissed ->
+            !dismissed && items != null && needsHealthBanner(items, hasWatch = device != null)
+        }.stateIn(viewModelScope, WhileUiSubscribed, false)
+
+    fun refreshHealth() = health.refresh()
+    fun dismissHealthBanner() { bannerDismissed.value = true }
 
     val stepGoal = settings.stepGoal
     val heightCm = settings.heightCm

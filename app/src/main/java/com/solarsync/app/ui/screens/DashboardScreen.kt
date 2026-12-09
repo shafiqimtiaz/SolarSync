@@ -12,6 +12,8 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,8 +50,11 @@ fun DashboardScreen(
     onNavigateToWorkouts: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToDebug: () -> Unit,
+    onNavigateToHealth: () -> Unit,
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshHealth() }
+    val showHealthBanner by viewModel.showHealthBanner.collectAsStateWithLifecycle()
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
     val batteryLevel by viewModel.batteryLevel.collectAsStateWithLifecycle()
     val todayStats by viewModel.todayStats.collectAsStateWithLifecycle()
@@ -124,7 +129,10 @@ fun DashboardScreen(
         onNavigateToBattery = onNavigateToBattery,
         onNavigateToWorkouts = onNavigateToWorkouts,
         onNavigateToSettings = onNavigateToSettings,
-        onNavigateToDebug = onNavigateToDebug
+        onNavigateToDebug = onNavigateToDebug,
+        showHealthBanner = showHealthBanner,
+        onFixHealth = onNavigateToHealth,
+        onDismissHealthBanner = viewModel::dismissHealthBanner
     )
 }
 
@@ -164,7 +172,10 @@ fun DashboardContent(
     metric: Boolean = true,
     lastSyncMs: Long = 0L,
     /** The clock behind "Last synced"; tests pass a fixed one. */
-    nowProvider: () -> Long = System::currentTimeMillis
+    nowProvider: () -> Long = System::currentTimeMillis,
+    showHealthBanner: Boolean = false,
+    onFixHealth: () -> Unit = {},
+    onDismissHealthBanner: () -> Unit = {}
 ) {
     val isConnected = connectionState is ConnectionState.Connected
     val isUnknownProtocol = connectionState is ConnectionState.ConnectedUnknownProtocol
@@ -262,6 +273,15 @@ fun DashboardContent(
                         tone = MaterialTheme.colorScheme.error
                     )
                     else -> Unit
+                }
+                if (showHealthBanner) {
+                    StatusBanner(
+                        text = "Android may close the connection in the background.",
+                        tone = SolarAmber,
+                        actionLabel = "Fix",
+                        onAction = onFixHealth,
+                        onDismiss = onDismissHealthBanner
+                    )
                 }
                 if (isConnected) {
                     SyncButton(

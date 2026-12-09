@@ -1,7 +1,7 @@
 package com.solarsync.app.health
 
 /** The things that decide whether Android keeps the watch connection alive in the background. */
-enum class HealthId { COMPANION, BOND, BATTERY, AUTOSTART, EXACT_ALARMS, NEARBY, NOTIFICATIONS, NOTIFICATION_ACCESS }
+enum class HealthId { COMPANION, BOND, OTHER_APPS, BATTERY, AUTOSTART, EXACT_ALARMS, NEARBY, NOTIFICATIONS, NOTIFICATION_ACCESS }
 
 enum class HealthStatus {
     /** Set up. */
@@ -36,6 +36,9 @@ interface SystemStatusReader {
     fun hasNearbyPermission(): Boolean
     fun areNotificationsEnabled(): Boolean
     fun hasNotificationAccess(): Boolean
+
+    /** Package names of other watch apps installed on this phone that may hold a connection to the watch. */
+    fun installedOtherWatchApps(): List<String>
 }
 
 /** Turns the facts into a list of rows. No Android classes, so it is unit-tested directly. */
@@ -53,6 +56,7 @@ class ConnectionHealth(private val reader: SystemStatusReader) {
             reader.isBonded(address) -> HealthStatus.ON
             else -> HealthStatus.OFF
         }))
+        add(HealthItem(HealthId.OTHER_APPS, if (reader.installedOtherWatchApps().isEmpty()) HealthStatus.ON else HealthStatus.OFF))
         add(HealthItem(HealthId.BATTERY, on(reader.isIgnoringBatteryOptimizations())))
         if (AutostartHelp.forManufacturer(reader.manufacturer) != null) {
             add(HealthItem(HealthId.AUTOSTART, HealthStatus.CHECK_MANUALLY))
@@ -82,7 +86,7 @@ fun healthSummary(items: List<HealthItem>): String {
     }
 }
 
-private val BANNER_IDS = setOf(HealthId.COMPANION, HealthId.BATTERY, HealthId.NEARBY)
+private val BANNER_IDS = setOf(HealthId.COMPANION, HealthId.BATTERY, HealthId.NEARBY, HealthId.OTHER_APPS)
 
 /** The Today banner: a saved watch, and Android is likely to stop the connection. */
 fun needsHealthBanner(items: List<HealthItem>, hasWatch: Boolean): Boolean =
@@ -93,7 +97,9 @@ data class AutostartBrand(
     val displayName: String,
     val helpSlug: String,
     /** Candidate screens as "package/class", tried in order; the first one this phone has is opened. */
-    val components: List<String>
+    val components: List<String>,
+    /** One line for the Connection health row. */
+    val explanation: String = "Some $displayName phones block apps from restarting. Allow SolarSync in $displayName's app launch settings."
 )
 
 object AutostartHelp {
@@ -130,7 +136,11 @@ object AutostartHelp {
     private val honor = huawei.copy(displayName = "Honor", helpSlug = "honor")
     private val samsung = AutostartBrand(
         "Samsung", "samsung",
-        listOf("com.samsung.android.lool/com.samsung.android.sm.battery.ui.BatteryActivity")
+        listOf(
+            "com.samsung.android.lool/com.samsung.android.sm.battery.ui.BatteryActivity",
+            "com.samsung.android.lool/com.samsung.android.sm.ui.battery.BatteryActivity"
+        ),
+        "Samsung may put SolarSync to sleep. In Battery settings, add it to Never auto sleeping apps."
     )
     private val asus = AutostartBrand(
         "Asus", "asus",
@@ -162,6 +172,9 @@ object AutostartHelp {
         "letv", "leeco" -> letv
         else -> null
     }
+
+    /** Other apps for this watch. Two apps connected to it at once cause missed data and disconnects. */
+    val otherWatchApps = listOf("hu.tiborsosdevs.haylou.hello", "com.liesheng.haylou", "com.haylou.fun")
 
     const val HELP_HOME = "https://dontkillmyapp.com/"
 

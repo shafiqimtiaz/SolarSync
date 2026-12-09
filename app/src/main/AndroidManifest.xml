@@ -19,14 +19,46 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Companion device: lets Android keep the app running and wake it when the watch is in range -->
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_USE_DATA_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_PROFILE_WATCH" />
+    <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
+
+    <!-- Battery optimization exemption, requested from Connection health for the companion-device use case -->
+    <!-- The watch connection must keep running while the phone is idle, which is what this exemption is for. -->
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:ignore="BatteryLife" />
+
+    <!-- Backup sync alarm; on Android 13+ the user grants it in system settings -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
     <!-- Weather (Open-Meteo) -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Declare BLE feature -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
 
     <!-- Lets the notification app picker list launchable apps -->
     <queries>
+        <!-- Other watch apps (Connection health warns when one is installed) -->
+        <package android:name="hu.tiborsosdevs.haylou.hello" />
+        <package android:name="com.liesheng.haylou" />
+        <package android:name="com.haylou.fun" />
+        <!-- Phone makers' background-start screens, checked with resolveActivity before opening -->
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oplus.safecenter" />
+        <package android:name="com.oppo.safe" />
+        <package android:name="com.oneplus.security" />
+        <package android:name="com.iqoo.secure" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.samsung.android.lool" />
+        <package android:name="com.asus.mobilemanager" />
+        <package android:name="com.letv.android.letvsafe" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -66,6 +98,21 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- Android binds this when the associated watch comes in range -->
+        <service
+            android:name=".service.WatchPresenceService"
+            android:exported="true"
+            android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
+            <intent-filter>
+                <action android:name="android.companion.CompanionDeviceService" />
+            </intent-filter>
+        </service>
+
+        <!-- Backup sync alarm; only our own PendingIntent reaches it -->
+        <receiver
+            android:name=".service.SyncAlarmReceiver"
+            android:exported="false" />
 
         <!-- BOOT_COMPLETED is a system broadcast: it reaches a non-exported receiver, so nothing else can. -->
         <receiver

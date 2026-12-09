@@ -41,6 +41,7 @@ import com.solarsync.app.settings.AppIconCache
 import androidx.compose.ui.platform.LocalDensity
 import com.solarsync.app.ble.Gender
 import com.solarsync.app.domain.formatCount
+import com.solarsync.app.health.healthSummary
 import com.solarsync.app.settings.AppEntry
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.SolarOrange
@@ -77,7 +78,9 @@ data class SettingsState(
     val syncIntervalMin: Int = 30,
     val watchName: String? = null,
     val firmware: String? = null,
-    val appVersion: String = ""
+    val appVersion: String = "",
+    /** "All set" / "2 things to fix"; null while the first check runs. */
+    val healthSummary: String? = null
 )
 
 /** What the Settings screen can do. Every function defaults to doing nothing (previews, tests). */
@@ -104,6 +107,7 @@ interface SettingsActions {
     fun setAutoConnect(v: Boolean) {}
     fun setSyncInterval(v: Int) {}
     fun openBluetoothLog() {}
+    fun openConnectionHealth() {}
     fun forgetWatch() {}
     fun exportCsv() {}
     fun deleteAllData() {}
@@ -113,6 +117,7 @@ interface SettingsActions {
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenDebug: () -> Unit,
+    onOpenHealth: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -120,7 +125,10 @@ fun SettingsScreen(
     val s = viewModel.settings
 
     var notificationAccess by remember { mutableStateOf(hasNotificationAccess(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notificationAccess = hasNotificationAccess(context) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        notificationAccess = hasNotificationAccess(context)
+        viewModel.refreshHealth()
+    }
 
     val heightCm by s.heightCm.collectAsStateWithLifecycle()
     val weightKg by s.weightKg.collectAsStateWithLifecycle()
@@ -146,15 +154,17 @@ fun SettingsScreen(
     val apps by viewModel.apps.collectAsStateWithLifecycle()
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val firmware by viewModel.firmwareVersion.collectAsStateWithLifecycle()
+    val healthItems by viewModel.healthItems.collectAsStateWithLifecycle()
 
     val state = SettingsState(
         heightCm, weightKg, age, gender, stepGoal, metric, is24h, liftWrist, screenTimeout, hrMonitoring,
         forward, notificationAccess, forwardedApps, findPhone, musicControl, inactivity,
         weatherEnabled, weatherCity, weatherStatus, sendingWeather, autoConnect, syncInterval,
-        savedDevice?.name ?: savedDevice?.address, firmware, appVersionName(context)
+        savedDevice?.name ?: savedDevice?.address, firmware, appVersionName(context),
+        healthItems?.let { healthSummary(it) }
     )
 
-    val actions = remember(viewModel, onOpenDebug) {
+    val actions = remember(viewModel, onOpenDebug, onOpenHealth) {
         object : SettingsActions {
             override fun setHeight(v: Int) = s.setHeightCm(v)
             override fun setWeight(v: Int) = s.setWeightKg(v)
@@ -183,6 +193,7 @@ fun SettingsScreen(
             override fun setAutoConnect(v: Boolean) = s.setAutoConnect(v)
             override fun setSyncInterval(v: Int) = s.setSyncIntervalMin(v)
             override fun openBluetoothLog() = onOpenDebug()
+            override fun openConnectionHealth() = onOpenHealth()
             override fun forgetWatch() = viewModel.forgetWatch()
             override fun exportCsv() {
                 scope.launch {
@@ -466,6 +477,11 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
 @Composable
 private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onForget: () -> Unit) {
     SettingsCard("Connection") {
+        ActionRow(
+            "Connection health", onClick = actions::openConnectionHealth,
+            subtitle = state.healthSummary ?: "Keeps the watch connected in the background"
+        )
+        SettingsDivider()
         SwitchRow(
             "Connect automatically", state.autoConnect, actions::setAutoConnect,
             subtitle = "Reconnects to your watch when it's in range"

@@ -16,6 +16,8 @@ import com.solarsync.app.domain.sanitizeBpm
 import com.solarsync.app.domain.sanitizeHourlySteps
 import com.solarsync.app.domain.todayFlow
 import com.solarsync.app.domain.workoutStats
+import com.solarsync.app.health.CompanionAssociations
+import com.solarsync.app.service.SyncAlarm
 import com.solarsync.app.service.WatchConnectionService
 import com.solarsync.app.weather.WeatherClient
 import com.solarsync.app.widget.SolarWidget
@@ -52,7 +54,9 @@ class SensorRepository @Inject constructor(
     private val workoutDao: WorkoutDao,
     private val connectionManager: HaylouConnectionManager,
     private val settings: SettingsRepository,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val syncAlarm: SyncAlarm,
+    private val companion: CompanionAssociations
 ) {
     val connectionState = connectionManager.connectionState
     val batteryLevel = connectionManager.batteryLevel
@@ -159,6 +163,7 @@ class SensorRepository @Inject constructor(
         scope.launch {
             combine(connected, settings.syncIntervalMin) { c, i -> c to i }.collectLatest { (isConnected, intervalMin) ->
                 if (isConnected) {
+                    syncAlarm.schedule(intervalMin) // also re-times the backup alarm when the interval changes
                     delay(INITIAL_SYNC_DELAY_MS)
                     while (isActive) {
                         requestWatchData()
@@ -330,6 +335,7 @@ class SensorRepository @Inject constructor(
         if (savedDevice.value == null) return
         WatchConnectionService.start(context)
         connectionManager.connectSaved()
+        syncAlarm.schedule(settings.syncIntervalMin.value)
     }
 
     fun connectToDevice(address: String, name: String?) {
@@ -338,13 +344,17 @@ class SensorRepository @Inject constructor(
     }
 
     fun forgetDevice() {
+        val address = savedDevice.value?.address
         connectionManager.forgetDevice()
         WatchConnectionService.stop(context)
+        syncAlarm.cancel()
+        if (address != null) scope.launch { companion.disassociate(address) }
     }
 
     fun disconnect() {
         connectionManager.disconnect()
         WatchConnectionService.stop(context)
+        syncAlarm.cancel()
     }
 
     /** Connect to the saved watch if auto-connect is on, the user hasn't disconnected, and we're idle. */
@@ -353,6 +363,38 @@ class SensorRepository @Inject constructor(
         if (connectionManager.isUserDisconnected || !hasBluetoothConnectPermission(context)) return
         val state = connectionState.value
         if (state is ConnectionState.Disconnected || state is ConnectionState.Error) connectSaved()
+    }
+
+    /**
+     * Reconnects now when the saved watch should be connected but is not (also skips a reconnect back-off).
+     * Same conditions as [autoConnectIfNeeded].
+     */
+    private fun reconnectNow() {
+        if (savedDevice.value == null || !settings.autoConnect.value) return
+        if (connectionManager.isUserDisconnected || !hasBluetoothConnectPermission(context)) return
+        val state = connectionState.value
+        if (state is ConnectionState.Disconnected || state is ConnectionState.Error || state is ConnectionState.Reconnecting) connectSaved()
+    }
+
+    /** Android says the associated watch is in range (see WatchPresenceService). */
+    fun onWatchInRange(address: String?) {
+        val saved = savedDevice.value ?: return
+        if (address != null && !saved.address.equals(address, ignoreCase = true)) return
+        reconnectNow()
+    }
+
+    /** The backup alarm fired: schedule the next one, then sync if connected or try to reconnect. */
+    fun onSyncAlarm() {
+        if (savedDevice.value == null || connectionManager.isUserDisconnected) return
+        val intervalMin = settings.syncIntervalMin.value
+        syncAlarm.schedule(intervalMin)
+        if (connectionState.value is ConnectionState.Connected) {
+            // The in-service loop normally did this already.
+            val due = System.currentTimeMillis() - settings.lastSyncMs.value >= intervalMin * 60_000L * 9 / 10
+            if (due) requestWatchData()
+        } else {
+            reconnectNow()
+        }
     }
 
     fun syncTime() = connectionManager.syncTime()

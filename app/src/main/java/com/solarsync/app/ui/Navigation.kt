@@ -42,6 +42,7 @@ object Routes {
     const val WORKOUTS = "workouts"
     const val SETTINGS = "settings"
     const val DEBUG = "debug"
+    const val CONNECTION_HEALTH = "connection_health"
     const val DAY_DETAIL = "day/{date}"
 
     fun dayDetail(date: LocalDate) = "day/$date"
@@ -92,7 +93,8 @@ fun SolarBottomBar(
 fun SolarSyncNavGraph(navController: NavHostController) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
-    val showBottomBar = currentDestination?.route != Routes.DEBUG && currentDestination?.route != Routes.SETTINGS
+    val showBottomBar = currentDestination?.route != Routes.DEBUG && currentDestination?.route != Routes.SETTINGS &&
+        currentDestination?.route != Routes.CONNECTION_HEALTH
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -129,7 +131,8 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onNavigateToBattery = { navController.navigate(Routes.BATTERY) },
                     onNavigateToWorkouts = { navController.navigate(Routes.WORKOUTS) },
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
-                    onNavigateToDebug = { navController.navigate(Routes.DEBUG) }
+                    onNavigateToDebug = { navController.navigate(Routes.DEBUG) },
+                    onNavigateToHealth = { navController.navigate(Routes.CONNECTION_HEALTH) }
                 )
             }
             composable(Routes.HEART_RATE) { HeartRateScreen() }
@@ -149,9 +152,11 @@ fun SolarSyncNavGraph(navController: NavHostController) {
             composable(Routes.SETTINGS) {
                 SettingsScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenDebug = { navController.navigate(Routes.DEBUG) }
+                    onOpenDebug = { navController.navigate(Routes.DEBUG) },
+                    onOpenHealth = { navController.navigate(Routes.CONNECTION_HEALTH) }
                 )
             }
+            composable(Routes.CONNECTION_HEALTH) { ConnectionHealthScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.DEBUG) { DebugScreen(onBack = { navController.popBackStack() }) }
         }
     }

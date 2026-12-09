@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.solarsync.app.export.CsvExporter
+import com.solarsync.app.health.ConnectionHealthMonitor
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.AppEntry
 import com.solarsync.app.settings.SettingsRepository
@@ -24,12 +25,16 @@ class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     val settings: SettingsRepository,
     private val repository: SensorRepository,
-    private val exporter: CsvExporter
+    private val exporter: CsvExporter,
+    private val health: ConnectionHealthMonitor
 ) : ViewModel() {
 
     val savedDevice = repository.savedDevice
     val firmwareVersion = repository.firmwareVersion
     val weatherStatus = repository.weatherStatus
+    val healthItems = health.items
+
+    fun refreshHealth() = health.refresh()
 
     private val _apps = MutableStateFlow<List<AppEntry>?>(null)
     /** Null while the list is loading. */

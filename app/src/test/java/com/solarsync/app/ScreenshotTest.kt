@@ -26,6 +26,10 @@ import com.solarsync.app.domain.StatsRange
 import com.solarsync.app.domain.WorkoutSummary
 import com.solarsync.app.domain.workoutStats
 import com.solarsync.app.settings.AppEntry
+import com.solarsync.app.health.AutostartHelp
+import com.solarsync.app.health.HealthId
+import com.solarsync.app.health.HealthItem
+import com.solarsync.app.health.HealthStatus
 import com.solarsync.app.ble.Gender
 import com.solarsync.app.viewmodel.DayDetailUiState
 import com.solarsync.app.viewmodel.HeartUiState
@@ -181,7 +185,8 @@ class ScreenshotTest {
         withData: Boolean = true,
         battery: Int? = 84,
         saved: Boolean = true,
-        workouts: List<WorkoutEntity> = emptyList()
+        workouts: List<WorkoutEntity> = emptyList(),
+        healthBanner: Boolean = false
     ) {
         DashboardContent(
             connectionState = state,
@@ -204,7 +209,8 @@ class ScreenshotTest {
             onConnectClick = {}, onDisconnectClick = {}, onForgetClick = {}, onSyncClick = {},
             onNavigateToHeartRate = {}, onNavigateToSteps = {}, onNavigateToBattery = {}, onNavigateToWorkouts = {}, onNavigateToSettings = {}, onNavigateToDebug = {},
             hour = hour,
-            date = today
+            date = today,
+            showHealthBanner = healthBanner
         )
     }
 
@@ -212,6 +218,32 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun dashboardMorning() = capture("dashboard_morning") {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 8) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun dashboardHealthBanner() = capture("dashboard_health_banner") {
+        Framed(Routes.DASHBOARD) { Dashboard(hour = 8, healthBanner = true) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1450dp-xxhdpi")
+    fun connectionHealth() = capture("connection_health") {
+        val items = listOf(
+            HealthItem(HealthId.COMPANION, HealthStatus.OFF),
+            HealthItem(HealthId.BOND, HealthStatus.ON),
+            HealthItem(HealthId.OTHER_APPS, HealthStatus.OFF),
+            HealthItem(HealthId.BATTERY, HealthStatus.OFF),
+            HealthItem(HealthId.AUTOSTART, HealthStatus.CHECK_MANUALLY),
+            HealthItem(HealthId.EXACT_ALARMS, HealthStatus.ON),
+            HealthItem(HealthId.NEARBY, HealthStatus.ON),
+            HealthItem(HealthId.NOTIFICATIONS, HealthStatus.ON),
+            HealthItem(HealthId.NOTIFICATION_ACCESS, HealthStatus.NOT_NEEDED)
+        )
+        ConnectionHealthContent(
+            items = items, brand = AutostartHelp.forManufacturer("samsung"),
+            onFix = {}, onMoreHelp = {}, onBack = {}, watchName = "Haylou Solar"
+        )
     }
 
     @Test
