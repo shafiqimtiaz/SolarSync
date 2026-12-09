@@ -22,6 +22,8 @@ class SensorRepository @Inject constructor(
 ) {
     val connectionState = connectionManager.connectionState
     val batteryLevel = connectionManager.batteryLevel
+    val discoveredDevices = connectionManager.discoveredDevices
+    val savedDevice = connectionManager.savedDevice
 
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
@@ -139,6 +141,10 @@ class SensorRepository @Inject constructor(
     }
 
     fun startScan() = connectionManager.startScan()
+    fun stopScan() = connectionManager.stopScan()
+    fun connectSaved() = connectionManager.connectSaved()
+    fun connectToDevice(address: String, name: String?) = connectionManager.connectToDevice(address, name)
+    fun forgetDevice() = connectionManager.forgetDevice()
     fun disconnect() = connectionManager.disconnect()
     fun syncTime() = connectionManager.syncTime()
 

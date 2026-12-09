@@ -45,7 +45,10 @@ fun ConnectionBanner(
     batteryPercent: Int?,
     onConnectClick: () -> Unit,
     onDisconnectClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    statusText: String? = null,
+    canCancel: Boolean = false,
+    onForgetClick: (() -> Unit)? = null
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -60,7 +63,8 @@ fun ConnectionBanner(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isConnected) "Connected to Haylou Solar LS05" else "Not Connected",
+                    text = statusText
+                        ?: if (isConnected) "Connected to Haylou Solar LS05" else "Not Connected",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -71,10 +75,19 @@ fun ConnectionBanner(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                if (!isConnected && onForgetClick != null) {
+                    TextButton(onClick = onForgetClick) {
+                        Text("Forget watch")
+                    }
+                }
             }
             if (isConnected) {
                 TextButton(onClick = onDisconnectClick) {
                     Text("Disconnect")
+                }
+            } else if (canCancel) {
+                TextButton(onClick = onDisconnectClick) {
+                    Text("Cancel")
                 }
             } else {
                 Button(onClick = onConnectClick) {

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 @SuppressLint("MissingPermission")
 class HaylouConnectionManager(private val context: Context) {
@@ -28,7 +29,16 @@ class HaylouConnectionManager(private val context: Context) {
         val CHAR_DATA_WRITE: UUID = UUID.fromString("00006001-0000-1000-8000-00805f9b34fb")
         val CHAR_DATA_NOTIFY: UUID = UUID.fromString("00006002-0000-1000-8000-00805f9b34fb")
 
-        const val DEVICE_NAME = "Haylou Smart Watch 2"
+        val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
+        private const val PREFS_NAME = "solarsync_prefs"
+        private const val PREF_ADDRESS = "saved_device_address"
+        private const val PREF_NAME = "saved_device_name"
+
+        private const val MAX_RECONNECT_ATTEMPTS = 10
+        private const val BASE_BACKOFF_MS = 2_000L
+        private const val MAX_BACKOFF_MS = 60_000L
+        private const val OP_TIMEOUT_MS = 5_000L
 
         // Command IDs
         const val CMD_PAIRING: Int = 0x20
@@ -51,7 +61,7 @@ class HaylouConnectionManager(private val context: Context) {
     private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager.adapter
     private val scanner = bluetoothAdapter?.bluetoothLeScanner
 
-    private var gatt: BluetoothGatt? = null
+    @Volatile private var gatt: BluetoothGatt? = null
     private var generalWriteChar: BluetoothGattCharacteristic? = null
     private var generalNotifyChar: BluetoothGattCharacteristic? = null
     private var dataWriteChar: BluetoothGattCharacteristic? = null
@@ -66,10 +76,81 @@ class HaylouConnectionManager(private val context: Context) {
     private val _batteryLevel = MutableStateFlow<Int?>(null)
     val batteryLevel: StateFlow<Int?> = _batteryLevel.asStateFlow()
 
+    // ---- Device picker / saved device ----
+
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _savedDevice = MutableStateFlow(loadSavedDevice())
+    val savedDevice: StateFlow<SavedDevice?> = _savedDevice.asStateFlow()
+
+    private val _discoveredDevices = MutableStateFlow<List<ScannedDevice>>(emptyList())
+    val discoveredDevices: StateFlow<List<ScannedDevice>> = _discoveredDevices.asStateFlow()
+
+    // ---- Protocol inspector ----
+
+    val debugLog = BleDebugLog()
+
+    private val _servicesDump = MutableStateFlow("")
+    val servicesDump: StateFlow<String> = _servicesDump.asStateFlow()
+
+    private val _writableCharacteristics = MutableStateFlow<List<GattCharInfo>>(emptyList())
+    val writableCharacteristics: StateFlow<List<GattCharInfo>> = _writableCharacteristics.asStateFlow()
+
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private var isScanning = false
     private var activeScanCallback: ScanCallback? = null
+
+    // Reconnect state
+    private val connectGeneration = AtomicInteger(0)
+    @Volatile private var userDisconnected = false
+    @Volatile private var reconnectAttempt = 0
+    private var reconnectJob: Job? = null
+
+    // GATT operation queue (Android allows only one outstanding GATT operation)
+    private sealed class GattOp {
+        class Write(val characteristic: BluetoothGattCharacteristic, val data: ByteArray) : GattOp()
+        class EnableNotify(val characteristic: BluetoothGattCharacteristic) : GattOp()
+    }
+
+    private val opLock = Any()
+    private val opQueue = ArrayDeque<GattOp>()
+    private var opInFlight = false
+    private var opToken = 0
+
+    private fun loadSavedDevice(): SavedDevice? {
+        val address = prefs.getString(PREF_ADDRESS, null) ?: return null
+        return SavedDevice(address, prefs.getString(PREF_NAME, null))
+    }
+
+    private fun saveDevice(address: String, name: String?) {
+        prefs.edit().putString(PREF_ADDRESS, address).putString(PREF_NAME, name).apply()
+        _savedDevice.value = SavedDevice(address, name)
+    }
+
+    /** Forget the saved watch (also cancels any connection or reconnect attempts). */
+    fun forgetDevice() {
+        disconnect()
+        prefs.edit().remove(PREF_ADDRESS).remove(PREF_NAME).apply()
+        _savedDevice.value = null
+    }
+
+    /** Connect straight to the saved watch without scanning. */
+    fun connectSaved() {
+        val saved = _savedDevice.value ?: return
+        stopScan()
+        userDisconnected = false
+        reconnectAttempt = 0
+        reconnectJob?.cancel()
+        connectToAddress(saved.address)
+    }
+
+    /** Called when the user taps a device in the picker. */
+    fun connectToDevice(address: String, name: String?) {
+        stopScan()
+        saveDevice(address, name)
+        connectSaved()
+    }
 
     fun startScan() {
         if (isScanning) return
@@ -79,6 +160,7 @@ class HaylouConnectionManager(private val context: Context) {
             return
         }
         isScanning = true
+        _discoveredDevices.value = emptyList()
         _connectionState.value = ConnectionState.Scanning
 
         val settings = ScanSettings.Builder()
@@ -87,12 +169,16 @@ class HaylouConnectionManager(private val context: Context) {
 
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val name = result.device.name ?: result.scanRecord?.deviceName ?: return
-                if (name == DEVICE_NAME && isScanning) {
-                    bleScanner.stopScan(this)
-                    activeScanCallback = null
-                    isScanning = false
-                    connect(result.device)
+                val address = result.device.address ?: return
+                val name = result.scanRecord?.deviceName ?: result.device.name
+                _discoveredDevices.update { list ->
+                    val index = list.indexOfFirst { it.address == address }
+                    if (index >= 0) {
+                        val merged = ScannedDevice(name ?: list[index].name, address, result.rssi)
+                        list.toMutableList().also { it[index] = merged }
+                    } else {
+                        list + ScannedDevice(name, address, result.rssi)
+                    }
                 }
             }
 
@@ -119,33 +205,89 @@ class HaylouConnectionManager(private val context: Context) {
                 bleScanner.stopScan(callback)
                 activeScanCallback = null
                 isScanning = false
-                _connectionState.value = ConnectionState.Error("Scan timeout — no watch found")
+                // Keep the found list so the user can still pick a device.
+                _connectionState.value = if (_discoveredDevices.value.isEmpty()) {
+                    ConnectionState.Error("Scan timeout — no watch found")
+                } else {
+                    ConnectionState.Disconnected
+                }
             }
         }
     }
 
+    /** Stop an active scan (e.g. when the picker is dismissed). Keeps the found list. */
+    fun stopScan() {
+        val callback = activeScanCallback
+        if (callback != null) {
+            try {
+                scanner?.stopScan(callback)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "stopScan without permission", e)
+            }
+        }
+        activeScanCallback = null
+        if (isScanning) {
+            isScanning = false
+            if (_connectionState.value is ConnectionState.Scanning) {
+                _connectionState.value = ConnectionState.Disconnected
+            }
+        }
+    }
+
+    private fun connectToAddress(address: String) {
+        val adapter = bluetoothAdapter
+        if (adapter == null) {
+            _connectionState.value = ConnectionState.Error("Bluetooth is unavailable")
+            return
+        }
+        val device = try {
+            adapter.getRemoteDevice(address)
+        } catch (e: IllegalArgumentException) {
+            _connectionState.value = ConnectionState.Error("Invalid device address: $address")
+            return
+        }
+        connect(device)
+    }
+
     private fun connect(device: BluetoothDevice) {
-        _connectionState.value = ConnectionState.Connecting
+        cleanUp()
+        val generation = connectGeneration.incrementAndGet()
+        val attempt = reconnectAttempt
+        if (attempt == 0) {
+            _connectionState.value = ConnectionState.Connecting
+        }
+        debugLog.info("Connecting to ${device.address} (attempt ${attempt + 1})")
 
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+                if (generation != connectGeneration.get()) return
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> {
                         Log.d(TAG, "Connected, discovering services...")
+                        debugLog.info("Connected (status=$status), discovering services")
                         gatt.discoverServices()
                     }
                     BluetoothProfile.STATE_DISCONNECTED -> {
-                        _connectionState.value = ConnectionState.Disconnected
+                        debugLog.info("Disconnected (status=$status)")
                         cleanUp()
+                        if (userDisconnected) {
+                            _connectionState.value = ConnectionState.Disconnected
+                        } else {
+                            scheduleReconnect()
+                        }
                     }
                 }
             }
 
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                if (generation != connectGeneration.get()) return
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     _connectionState.value = ConnectionState.Error("Service discovery failed: $status")
                     return
                 }
+                reconnectAttempt = 0
+
+                dumpServices(gatt)
 
                 // General service
                 val generalService = gatt.getService(SERVICE_GENERAL)
@@ -157,66 +299,236 @@ class HaylouConnectionManager(private val context: Context) {
                 dataWriteChar = dataService?.getCharacteristic(CHAR_DATA_WRITE)
                 dataNotifyChar = dataService?.getCharacteristic(CHAR_DATA_NOTIFY)
 
+                // Enable notifications on every notifiable/indicatable characteristic
+                gatt.services.forEach { service ->
+                    service.characteristics.forEach { characteristic ->
+                        val props = characteristic.properties
+                        if ((props and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or
+                                    BluetoothGattCharacteristic.PROPERTY_INDICATE)) != 0
+                        ) {
+                            enqueue(GattOp.EnableNotify(characteristic))
+                        }
+                    }
+                }
+
                 if (generalWriteChar == null || generalNotifyChar == null) {
-                    _connectionState.value = ConnectionState.Error("Required characteristics not found")
+                    debugLog.info("Known service 55ff not found - connected, unknown protocol")
+                    _connectionState.value = ConnectionState.ConnectedUnknownProtocol
                     return
                 }
 
-                enableNotifications(gatt)
-            }
-
-            private fun enableNotifications(gatt: BluetoothGatt) {
-                generalNotifyChar?.let { enableNotifyOnChar(gatt, it) }
-                dataNotifyChar?.let { enableNotifyOnChar(gatt, it) }
-
-                scope.launch {
-                    delay(500)
-                    _connectionState.value = ConnectionState.Connected
-                    // Auto-sync after connection
-                    syncTime()
-                    requestBattery()
-                    requestFirmware()
-                }
-            }
-
-            private fun enableNotifyOnChar(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-                gatt.setCharacteristicNotification(characteristic, true)
-                val descriptor = characteristic.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
-                descriptor?.let {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        gatt.writeDescriptor(it, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        it.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                        @Suppress("DEPRECATION")
-                        gatt.writeDescriptor(it)
-                    }
-                }
+                _connectionState.value = ConnectionState.Connected
+                // Auto-sync after connection (the GATT queue runs these after the CCCD writes)
+                syncTime()
+                requestBattery()
+                requestFirmware()
             }
 
             @Suppress("DEPRECATION")
             override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     Log.w(TAG, "Write failed for ${characteristic.uuid}: $status")
+                    debugLog.info("Write failed for ${shortUuid(characteristic.uuid)}: status=$status")
                 }
+                onOperationComplete()
+            }
+
+            override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    debugLog.info("Descriptor write failed for ${shortUuid(descriptor.characteristic.uuid)}: status=$status")
+                }
+                onOperationComplete()
             }
 
             @Deprecated("Deprecated in API 33")
             override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+                @Suppress("DEPRECATION")
                 val data = characteristic.value ?: return
+                debugLog.rx(characteristic.uuid, data)
                 handleIncomingData(characteristic.uuid, data)
             }
 
             override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+                debugLog.rx(characteristic.uuid, value)
                 handleIncomingData(characteristic.uuid, value)
             }
         }
 
-        gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-        } else {
-            device.connectGatt(context, false, callback)
+        try {
+            gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+            } else {
+                device.connectGatt(context, false, callback)
+            }
+        } catch (e: SecurityException) {
+            _connectionState.value = ConnectionState.Error("Bluetooth connect permission is required")
         }
+    }
+
+    private fun scheduleReconnect() {
+        val saved = _savedDevice.value
+        if (saved == null) {
+            _connectionState.value = ConnectionState.Disconnected
+            return
+        }
+        val attempt = reconnectAttempt + 1
+        if (attempt > MAX_RECONNECT_ATTEMPTS) {
+            reconnectAttempt = 0
+            _connectionState.value = ConnectionState.Error("Could not reconnect to the watch")
+            return
+        }
+        reconnectAttempt = attempt
+        _connectionState.value = ConnectionState.Reconnecting(attempt)
+
+        val delayMs = minOf(MAX_BACKOFF_MS, BASE_BACKOFF_MS shl minOf(attempt - 1, 10))
+        debugLog.info("Reconnecting in ${delayMs / 1000}s (attempt $attempt)")
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            delay(delayMs)
+            if (!userDisconnected) {
+                connectToAddress(saved.address)
+            }
+        }
+    }
+
+    private fun dumpServices(gatt: BluetoothGatt) {
+        val sb = StringBuilder()
+        val writable = mutableListOf<GattCharInfo>()
+        gatt.services.forEach { service ->
+            sb.append("Service ").append(service.uuid).append('\n')
+            service.characteristics.forEach { c ->
+                sb.append("  Char ").append(c.uuid)
+                    .append("  [").append(describeProperties(c.properties)).append("]\n")
+                if ((c.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or
+                            BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)) != 0
+                ) {
+                    writable.add(GattCharInfo(service.uuid, c.uuid, c.properties))
+                }
+            }
+        }
+        val dump = sb.toString().trimEnd()
+        _servicesDump.value = dump
+        _writableCharacteristics.value = writable
+        debugLog.info("Services discovered:")
+        dump.lines().forEach { debugLog.info(it) }
+    }
+
+    // ---- GATT operation queue ----
+
+    private fun enqueue(op: GattOp) {
+        synchronized(opLock) { opQueue.addLast(op) }
+        drainQueue()
+    }
+
+    private fun drainQueue() {
+        while (true) {
+            var token = 0
+            val op: GattOp? = synchronized(opLock) {
+                if (opInFlight) {
+                    null
+                } else {
+                    val next = opQueue.removeFirstOrNull()
+                    if (next != null) {
+                        opInFlight = true
+                        opToken++
+                        token = opToken
+                    }
+                    next
+                }
+            }
+            if (op == null) return
+
+            val started = try {
+                execute(op)
+            } catch (e: Exception) {
+                Log.w(TAG, "GATT operation threw", e)
+                false
+            }
+            if (started) {
+                // Watchdog: if the completion callback never arrives, don't stall the queue forever.
+                scope.launch {
+                    delay(OP_TIMEOUT_MS)
+                    val stalled = synchronized(opLock) {
+                        if (opInFlight && opToken == token) {
+                            opInFlight = false
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (stalled) {
+                        debugLog.info("GATT operation timed out")
+                        drainQueue()
+                    }
+                }
+                return
+            }
+            synchronized(opLock) { opInFlight = false }
+        }
+    }
+
+    private fun onOperationComplete() {
+        synchronized(opLock) { opInFlight = false }
+        drainQueue()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun execute(op: GattOp): Boolean {
+        val g = gatt ?: return false
+        return when (op) {
+            is GattOp.Write -> {
+                val c = op.characteristic
+                val writeType = if ((c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE) == 0 &&
+                    (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+                ) {
+                    BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                } else {
+                    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                }
+                val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    g.writeCharacteristic(c, op.data, writeType) == BluetoothStatusCodes.SUCCESS
+                } else {
+                    c.value = op.data
+                    c.writeType = writeType
+                    g.writeCharacteristic(c)
+                }
+                if (ok) {
+                    debugLog.tx(c.uuid, op.data)
+                } else {
+                    debugLog.info("TX failed to start on ${shortUuid(c.uuid)}: ${op.data.toSpacedHex()}")
+                }
+                ok
+            }
+            is GattOp.EnableNotify -> {
+                val c = op.characteristic
+                g.setCharacteristicNotification(c, true)
+                val descriptor = c.getDescriptor(CCCD_UUID)
+                if (descriptor == null) {
+                    debugLog.info("No CCCD on ${shortUuid(c.uuid)}, cannot enable notifications")
+                    return false
+                }
+                val value = if ((c.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0) {
+                    BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                } else {
+                    BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+                }
+                val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    g.writeDescriptor(descriptor, value) == BluetoothStatusCodes.SUCCESS
+                } else {
+                    descriptor.value = value
+                    g.writeDescriptor(descriptor)
+                }
+                debugLog.info("Enable notifications on ${shortUuid(c.uuid)}: ${if (ok) "requested" else "failed to start"}")
+                ok
+            }
+        }
+    }
+
+    /** Send raw bytes to any discovered writable characteristic (Debug screen). */
+    fun sendRaw(info: GattCharInfo, data: ByteArray): Boolean {
+        val c = gatt?.getService(info.serviceUuid)?.getCharacteristic(info.uuid) ?: return false
+        writeChunked(c, data)
+        return true
     }
 
     private fun handleIncomingData(charUuid: UUID, data: ByteArray) {
@@ -420,11 +732,15 @@ class HaylouConnectionManager(private val context: Context) {
     }
 
     fun disconnect() {
-        activeScanCallback?.let { callback -> scanner?.stopScan(callback) }
-        activeScanCallback = null
-        isScanning = false
+        userDisconnected = true
+        reconnectAttempt = 0
+        reconnectJob?.cancel()
+        reconnectJob = null
+        connectGeneration.incrementAndGet()
+        stopScan()
         gatt?.disconnect()
         cleanUp()
+        _connectionState.value = ConnectionState.Disconnected
     }
 
     private fun cleanUp() {
@@ -434,6 +750,12 @@ class HaylouConnectionManager(private val context: Context) {
         generalNotifyChar = null
         dataWriteChar = null
         dataNotifyChar = null
+        synchronized(opLock) {
+            opQueue.clear()
+            opInFlight = false
+            opToken++
+        }
+        _writableCharacteristics.value = emptyList()
     }
 
     private fun writeToGeneral(payload: ByteArray) {
@@ -451,27 +773,14 @@ class HaylouConnectionManager(private val context: Context) {
         }
 
         if (payload.size <= MAX_WRITE_SIZE) {
-            writeToChar(char, payload)
+            enqueue(GattOp.Write(char, payload))
         } else {
             var offset = 0
             while (offset < payload.size) {
                 val end = minOf(offset + MAX_WRITE_SIZE, payload.size)
-                writeToChar(char, payload.copyOfRange(offset, end))
+                enqueue(GattOp.Write(char, payload.copyOfRange(offset, end)))
                 offset = end
             }
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun writeToChar(char: BluetoothGattCharacteristic, data: ByteArray) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt?.writeCharacteristic(char, data, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
-        } else {
-            @Suppress("DEPRECATION")
-            char.value = data
-            @Suppress("DEPRECATION")
-            char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            gatt?.writeCharacteristic(char)
         }
     }
 
@@ -480,6 +789,9 @@ class HaylouConnectionManager(private val context: Context) {
         object Scanning : ConnectionState()
         object Connecting : ConnectionState()
         object Connected : ConnectionState()
+        /** Connected, but the known 000055ff service was not found. */
+        object ConnectedUnknownProtocol : ConnectionState()
+        data class Reconnecting(val attempt: Int) : ConnectionState()
         data class Error(val message: String) : ConnectionState()
     }
 

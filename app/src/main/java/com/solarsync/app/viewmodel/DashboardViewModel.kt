@@ -20,6 +20,8 @@ class DashboardViewModel @Inject constructor(
     val connectionState = repository.connectionState
     val batteryLevel = repository.batteryLevel
     val isSyncing = repository.isSyncing
+    val discoveredDevices = repository.discoveredDevices
+    val savedDevice = repository.savedDevice
 
     private val _todayStats = MutableStateFlow(SensorRepository.TodayStats(0, 0f, 0, 0, 0, 0))
     val todayStats: StateFlow<SensorRepository.TodayStats> = _todayStats.asStateFlow()
@@ -73,6 +75,10 @@ class DashboardViewModel @Inject constructor(
     }
 
     fun startScan() = repository.startScan()
+    fun stopScan() = repository.stopScan()
+    fun connectSaved() = repository.connectSaved()
+    fun connectToDevice(address: String, name: String?) = repository.connectToDevice(address, name)
+    fun forgetDevice() = repository.forgetDevice()
     fun disconnect() = repository.disconnect()
     fun syncAllData() = repository.syncAllData()
     fun syncTime() = repository.syncTime()

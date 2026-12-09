@@ -17,7 +17,8 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                 onNavigateToHeartRate = { navController.navigate("heart_rate") },
                 onNavigateToSteps = { navController.navigate("steps") },
                 onNavigateToBattery = { navController.navigate("battery") },
-                onNavigateToHistory = { navController.navigate("history") }
+                onNavigateToHistory = { navController.navigate("history") },
+                onNavigateToDebug = { navController.navigate("debug") }
             )
         }
         composable("heart_rate") {
@@ -31,6 +32,9 @@ fun SolarSyncNavGraph(navController: NavHostController) {
         }
         composable("history") {
             HistoryScreen(onBack = { navController.popBackStack() })
+        }
+        composable("debug") {
+            DebugScreen(onBack = { navController.popBackStack() })
         }
     }
 }

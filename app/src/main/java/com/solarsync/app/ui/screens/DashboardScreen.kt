@@ -7,10 +7,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.solarsync.app.ble.HaylouConnectionManager
+import com.solarsync.app.ble.describe
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.viewmodel.DashboardViewModel
 
@@ -21,6 +24,7 @@ fun DashboardScreen(
     onNavigateToSteps: () -> Unit,
     onNavigateToBattery: () -> Unit,
     onNavigateToHistory: () -> Unit,
+    onNavigateToDebug: () -> Unit,
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val connectionState by viewModel.connectionState.collectAsState()
@@ -28,12 +32,51 @@ fun DashboardScreen(
     val todayStats by viewModel.todayStats.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
 
-    val isConnected = connectionState is com.solarsync.app.ble.HaylouConnectionManager.ConnectionState.Connected
+    val savedDevice by viewModel.savedDevice.collectAsState()
+    val discoveredDevices by viewModel.discoveredDevices.collectAsState()
+    var showPicker by remember { mutableStateOf(false) }
+
+    val isConnected = connectionState is HaylouConnectionManager.ConnectionState.Connected
+    val isUnknownProtocol = connectionState is HaylouConnectionManager.ConnectionState.ConnectedUnknownProtocol
+    val isLinked = isConnected || isUnknownProtocol
+    val canCancel = connectionState is HaylouConnectionManager.ConnectionState.Connecting ||
+        connectionState is HaylouConnectionManager.ConnectionState.Reconnecting
+
+    val deviceLabel = savedDevice?.name ?: savedDevice?.address ?: "Haylou Solar LS05"
+    val statusText: String? = when (val state = connectionState) {
+        is HaylouConnectionManager.ConnectionState.Connected -> "Connected to $deviceLabel"
+        is HaylouConnectionManager.ConnectionState.ConnectedUnknownProtocol -> "Connected to $deviceLabel (unknown protocol)"
+        is HaylouConnectionManager.ConnectionState.Reconnecting -> state.describe()
+        is HaylouConnectionManager.ConnectionState.Connecting -> "Connecting to $deviceLabel..."
+        else -> null
+    }
+
+    if (showPicker) {
+        DevicePickerSheet(
+            devices = discoveredDevices,
+            isScanning = connectionState is HaylouConnectionManager.ConnectionState.Scanning,
+            errorMessage = (connectionState as? HaylouConnectionManager.ConnectionState.Error)?.message,
+            onSelect = { device ->
+                showPicker = false
+                viewModel.connectToDevice(device.address, device.name)
+            },
+            onRescan = { viewModel.startScan() },
+            onDismiss = {
+                showPicker = false
+                viewModel.stopScan()
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("SolarSync") },
+                actions = {
+                    IconButton(onClick = onNavigateToDebug) {
+                        Icon(Icons.Default.BugReport, contentDescription = "Debug")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
@@ -49,11 +92,47 @@ fun DashboardScreen(
             // Connection banner
             item {
                 ConnectionBanner(
-                    isConnected = isConnected,
+                    isConnected = isLinked,
                     batteryPercent = batteryLevel,
-                    onConnectClick = { viewModel.startScan() },
-                    onDisconnectClick = { viewModel.disconnect() }
+                    onConnectClick = {
+                        if (savedDevice != null) {
+                            viewModel.connectSaved()
+                        } else {
+                            showPicker = true
+                            viewModel.startScan()
+                        }
+                    },
+                    onDisconnectClick = { viewModel.disconnect() },
+                    statusText = statusText,
+                    canCancel = canCancel,
+                    onForgetClick = if (savedDevice != null) ({ viewModel.forgetDevice() }) else null
                 )
+            }
+
+            // Unknown protocol banner
+            item {
+                if (isUnknownProtocol) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Connected, but this watch doesn't speak the known protocol. " +
+                                    "Open Debug and export a log so the protocol can be added.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onNavigateToDebug) {
+                                Text("Open Debug")
+                            }
+                        }
+                    }
+                }
             }
 
             // Sync button

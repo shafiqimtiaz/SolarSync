@@ -57,10 +57,21 @@ Based on the reverse-engineering work at [XorTroll/ls02-re](https://github.com/X
 ## Usage
 
 1. Launch the app — it will request Bluetooth and location permissions
-2. Tap "Connect" — the app scans for "Haylou Smart Watch 2"
-3. Accept the pairing prompt on the watch
-4. The app auto-syncs time, battery, step history, and heart rate history
-5. Use the Dashboard for an overview, or navigate to detail screens for trends
+2. Tap "Connect" — the app scans and shows nearby BLE devices (likely watches such as names containing "Haylou", "LS05", "Solar" are highlighted at the top; use "Show unnamed" to see devices without a name)
+3. Tap your watch in the list. It is remembered, so next time "Connect" goes straight to it without scanning (use "Forget watch" to pick a different one)
+4. Accept the pairing prompt on the watch
+5. The app auto-syncs time, battery, step history, and heart rate history, and automatically reconnects (with backoff) if the connection drops
+6. Use the Dashboard for an overview, or navigate to detail screens for trends
+
+## Capturing the protocol
+
+The protocol was reverse engineered from the LS02 and may differ on the LS05. If the Dashboard shows a "connected, unknown protocol" banner (or sync does nothing):
+
+1. Connect to the watch, then open **Debug** from the Dashboard top bar. It lists every GATT service/characteristic and logs all TX/RX bytes.
+2. Use the watch features in the official Haylou app, then do the same here (or use "Send raw" to write hex bytes to any writable characteristic) and watch the log.
+3. Tap **Share** to export the log (with device info and the GATT services dump) as a text file.
+
+Alternative: enable Developer options > "Enable Bluetooth HCI snoop log" on Android, use the official app with the watch, then pull the generated `btsnoop_hci.log` (e.g. via a bug report) and open it in Wireshark.
 
 ## Disclaimer
 
