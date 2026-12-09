@@ -136,7 +136,8 @@ class HaylouConnectionManager(private val context: Context) {
 
     // GATT operation queue (Android allows only one outstanding GATT operation)
     private sealed class GattOp {
-        class Write(val characteristic: BluetoothGattCharacteristic, val data: ByteArray) : GattOp()
+        /** [action] is the user-level trigger ("sync", "manual send", ...) for the packet capture log. */
+        class Write(val characteristic: BluetoothGattCharacteristic, val data: ByteArray, val action: String? = null) : GattOp()
         class EnableNotify(val characteristic: BluetoothGattCharacteristic) : GattOp()
     }
 
@@ -486,12 +487,12 @@ class HaylouConnectionManager(private val context: Context) {
             override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
                 @Suppress("DEPRECATION")
                 val data = characteristic.value ?: return
-                debugLog.rx(characteristic.uuid, data)
+                debugLog.rx(characteristic.service?.uuid, characteristic.uuid, data, characteristic.instanceId)
                 handleIncomingData(characteristic.uuid, data)
             }
 
             override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
-                debugLog.rx(characteristic.uuid, value)
+                debugLog.rx(characteristic.service?.uuid, characteristic.uuid, value, characteristic.instanceId)
                 handleIncomingData(characteristic.uuid, value)
             }
         }
@@ -635,7 +636,7 @@ class HaylouConnectionManager(private val context: Context) {
                     g.writeCharacteristic(c)
                 }
                 if (ok) {
-                    debugLog.tx(c.uuid, op.data)
+                    debugLog.tx(c.service?.uuid, c.uuid, op.data, c.instanceId, op.action)
                 } else {
                     debugLog.info("TX failed to start on ${shortUuid(c.uuid)}: ${op.data.toSpacedHex()}")
                 }
@@ -669,7 +670,7 @@ class HaylouConnectionManager(private val context: Context) {
     /** Send raw bytes to any discovered writable characteristic (Debug screen). */
     fun sendRaw(info: GattCharInfo, data: ByteArray): Boolean {
         val c = gatt?.getService(info.serviceUuid)?.getCharacteristic(info.uuid) ?: return false
-        writeChunked(c, data)
+        writeChunked(c, data, "manual send")
         return true
     }
 
@@ -715,15 +716,15 @@ class HaylouConnectionManager(private val context: Context) {
         bb.put(min.toByte())
         bb.put(sec.toByte())
 
-        writeToGeneral(fixed)
+        writeToGeneral(fixed, "time sync")
     }
 
     fun requestBattery() {
-        writeToGeneral(byteArrayOf(CMD_BATTERY.toByte()))
+        writeToGeneral(byteArrayOf(CMD_BATTERY.toByte()), "battery")
     }
 
     fun requestFirmware() {
-        writeToGeneral(byteArrayOf(CMD_FIRMWARE.toByte()))
+        writeToGeneral(byteArrayOf(CMD_FIRMWARE.toByte()), "firmware")
     }
 
     fun requestStepHistory() {
@@ -732,7 +733,7 @@ class HaylouConnectionManager(private val context: Context) {
             0x03,
             0x01
         )
-        writeToGeneral(payload)
+        writeToGeneral(payload, "step history")
     }
 
     fun requestHrHistory() {
@@ -740,32 +741,32 @@ class HaylouConnectionManager(private val context: Context) {
             CMD_HR_HISTORY.toByte(),
             0xFA.toByte()
         )
-        writeToData(payload)
+        writeToData(payload, "heart-rate history")
     }
 
     fun setHeartRateMonitoring(enabled: Boolean) {
-        writeToData(LsProtocol.buildHeartRateMonitoring(enabled))
+        writeToData(LsProtocol.buildHeartRateMonitoring(enabled), "heart-rate monitoring")
     }
 
     fun setDisplayFormat(metric: Boolean, is24h: Boolean) {
-        writeToGeneral(LsProtocol.buildDisplayFormat(metric, is24h))
+        writeToGeneral(LsProtocol.buildDisplayFormat(metric, is24h), "display format")
     }
 
     fun setUserInfo(
         heightCm: Int, weightKg: Int, screenTimeoutSec: Int, stepGoal: Int,
         liftWrist: Boolean, age: Int, gender: Gender
     ) {
-        writeToGeneral(LsProtocol.buildUserInfo(heightCm, weightKg, screenTimeoutSec, stepGoal, liftWrist, age, gender))
+        writeToGeneral(LsProtocol.buildUserInfo(heightCm, weightKg, screenTimeoutSec, stepGoal, liftWrist, age, gender), "user info")
     }
 
     fun setWeather(forecast: WeatherForecast) {
-        LsProtocol.buildWeather(forecast).forEach { writeToGeneral(it) }
+        LsProtocol.buildWeather(forecast).forEach { writeToGeneral(it, "weather") }
     }
 
     /** Send a notification-style alert to the watch. Returns false if not connected. */
     fun sendAlert(type: Int, text: String): Boolean {
         if (generalWriteChar == null || gatt == null) return false
-        LsProtocol.buildAlert(type, text).forEach { writeToGeneral(it) }
+        LsProtocol.buildAlert(type, text).forEach { writeToGeneral(it, "notification") }
         return true
     }
 
@@ -774,7 +775,7 @@ class HaylouConnectionManager(private val context: Context) {
         payload[0] = CMD_PAIRING.toByte()
         payload[1] = 0x02 // request pair
         System.arraycopy(key, 0, payload, 2, 4)
-        writeToGeneral(payload)
+        writeToGeneral(payload, "pairing")
     }
 
     fun disconnect() {
@@ -812,27 +813,27 @@ class HaylouConnectionManager(private val context: Context) {
         _writableCharacteristics.value = emptyList()
     }
 
-    private fun writeToGeneral(payload: ByteArray): Boolean {
-        return writeChunked(generalWriteChar, payload)
+    private fun writeToGeneral(payload: ByteArray, action: String? = null): Boolean {
+        return writeChunked(generalWriteChar, payload, action)
     }
 
-    private fun writeToData(payload: ByteArray): Boolean {
-        return writeChunked(dataWriteChar, payload)
+    private fun writeToData(payload: ByteArray, action: String? = null): Boolean {
+        return writeChunked(dataWriteChar, payload, action)
     }
 
-    private fun writeChunked(char: BluetoothGattCharacteristic?, payload: ByteArray): Boolean {
+    private fun writeChunked(char: BluetoothGattCharacteristic?, payload: ByteArray, action: String? = null): Boolean {
         if (char == null || gatt == null) {
             Log.w(TAG, "Cannot write — characteristic or GATT is null")
             return false
         }
 
         if (payload.size <= LsProtocol.MAX_WRITE_SIZE) {
-            enqueue(GattOp.Write(char, payload))
+            enqueue(GattOp.Write(char, payload, action))
         } else {
             var offset = 0
             while (offset < payload.size) {
                 val end = minOf(offset + LsProtocol.MAX_WRITE_SIZE, payload.size)
-                enqueue(GattOp.Write(char, payload.copyOfRange(offset, end)))
+                enqueue(GattOp.Write(char, payload.copyOfRange(offset, end), action))
                 offset = end
             }
         }

@@ -99,6 +99,7 @@ class SensorRepository @Inject constructor(
     init {
         scope.launch {
             rawPacketDao.deleteOlderThan(System.currentTimeMillis() - RAW_PACKET_RETENTION_MS)
+            rawPacketDao.trimToNewest(RAW_PACKET_MAX_ROWS)
             dailySummaryDao.getDataHourBuckets()
                 .flatMapTo(HashSet()) { bucket ->
                     // An hour bucket is UTC-aligned; in zones with :30 offsets it can straddle local midnight.
@@ -566,6 +567,8 @@ class SensorRepository @Inject constructor(
     private companion object {
         const val TAG = "SensorRepository"
         const val RAW_PACKET_RETENTION_MS = 14L * 24 * 60 * 60 * 1000
+        /** Row cap for the raw_packets table (Bluetooth dump storage); see RawPacketDao.trimToNewest. */
+        const val RAW_PACKET_MAX_ROWS = 20_000
         const val SUMMARY_DEBOUNCE_MS = 1_000L
         const val INITIAL_SYNC_DELAY_MS = 2_000L
         const val SETTINGS_DEBOUNCE_MS = 500L

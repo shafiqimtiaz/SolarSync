@@ -53,16 +53,28 @@ data class LogEntry(
     val timeMs: Long,
     val direction: Direction,
     val characteristic: String,
-    val text: String
+    val text: String,
+    /** Short service UUID ("60ff") when known; "" for INFO entries. Channel-agnostic: no protocol meaning attached. */
+    val serviceUuid: String = "",
+    /** BluetoothGattCharacteristic.instanceId when known. NOT the ATT handle: Android does not expose it. */
+    val instanceId: Int? = null,
+    /** User-level trigger that caused this packet ("sync", "manual send", ...), if known. */
+    val action: String? = null,
+    /** Payload byte count (0 for INFO). Used for the storage cap. */
+    val byteCount: Int = 0
 ) {
     enum class Direction { TX, RX, INFO }
 
     val timeText: String
         get() = TIME_FORMAT.format(Instant.ofEpochMilli(timeMs).atZone(ZoneId.systemDefault()))
 
-    fun toLine(): String = when (direction) {
-        Direction.INFO -> "$timeText --  $text"
-        else -> "$timeText ${direction.name}  $characteristic  $text"
+    fun toLine(): String {
+        val charPart = if (serviceUuid.isNotEmpty()) "$serviceUuid/$characteristic" else characteristic
+        val actionPart = if (action != null) " [$action]" else ""
+        return when (direction) {
+            Direction.INFO -> "$timeText --  $text$actionPart"
+            else -> "$timeText ${direction.name}  $charPart$actionPart  $text"
+        }
     }
 
     companion object {
@@ -70,32 +82,168 @@ data class LogEntry(
     }
 }
 
-/** In-memory ring buffer of BLE traffic, exposed as a StateFlow. */
-class BleDebugLog(private val capacity: Int = 2000) {
+/**
+ * In-memory ring buffer of BLE traffic, exposed as a StateFlow.
+ * This is an in-app packet capture: it logs what SolarSync itself writes and
+ * receives over GATT (service/characteristic UUID, bytes, timestamp, trigger).
+ * It deliberately does NOT read the system HCI snoop log (/data/misc/bluetooth/logs):
+ * a normal app cannot enable or read that file (Developer Options toggle +
+ * Bluetooth restart + root/adb bugreport to pull, no public API). The Debug
+ * screen offers guidance for that instead of pretending to read it.
+ *
+ * Storage is capped two ways so capture cannot fill storage: at most [capacity]
+ * entries, and at most [maxPayloadBytes] of TX/RX payload (oldest packets drop
+ * first; INFO lines never count toward the byte cap and are never evicted by it).
+ * Capture starts ON so a sync is recorded by default; the user can stop it
+ * from the Debug screen (TX/RX are then dropped, INFO lines still logged).
+ */
+class BleDebugLog(
+    private val capacity: Int = 2000,
+    private val maxPayloadBytes: Int = 1_000_000
+) {
 
     private val nextId = AtomicLong(0)
     private val _entries = MutableStateFlow<List<LogEntry>>(emptyList())
     val entries: StateFlow<List<LogEntry>> = _entries.asStateFlow()
 
+    private val _isCapturing = MutableStateFlow(true)
+    /** False after [stopCapture] until [startCapture]; TX/RX are dropped while off. */
+    val isCapturing: StateFlow<Boolean> = _isCapturing.asStateFlow()
+
+    private val _packetCount = MutableStateFlow(0)
+    /** TX + RX entries currently held (INFO lines excluded). */
+    val packetCount: StateFlow<Int> = _packetCount.asStateFlow()
+
+    /** Action of the most recent TX, for tagging the reply that follows it. */
+    @Volatile private var lastTxAction: String? = null
+    @Volatile private var lastTxActionMs: Long = 0
+
+    fun startCapture() {
+        if (!_isCapturing.value) {
+            _isCapturing.value = true
+            info("Capture started")
+        }
+    }
+
+    fun stopCapture() {
+        if (_isCapturing.value) {
+            _isCapturing.value = false
+            info("Capture stopped")
+        }
+    }
+
+    /** TX without a known service (kept for existing callers). */
     fun tx(characteristic: UUID, data: ByteArray) =
-        add(LogEntry.Direction.TX, shortUuid(characteristic), data.toSpacedHex())
+        tx(null, characteristic, data, null, null)
 
+    fun tx(
+        serviceUuid: UUID?,
+        characteristic: UUID,
+        data: ByteArray,
+        instanceId: Int? = null,
+        /** User-level trigger ("sync", "manual send", ...); null when unknown. */
+        action: String? = null
+    ) {
+        if (!_isCapturing.value) return
+        if (action != null) {
+            lastTxAction = action
+            lastTxActionMs = System.currentTimeMillis()
+        }
+        add(
+            LogEntry.Direction.TX,
+            serviceUuid?.let(::shortUuid) ?: "",
+            shortUuid(characteristic),
+            data.toSpacedHex(),
+            data.size,
+            instanceId,
+            action
+        )
+    }
+
+    /** RX without a known service (kept for existing callers). */
     fun rx(characteristic: UUID, data: ByteArray) =
-        add(LogEntry.Direction.RX, shortUuid(characteristic), data.toSpacedHex())
+        rx(null, characteristic, data, null)
 
-    fun info(message: String) = add(LogEntry.Direction.INFO, "", message)
+    fun rx(
+        serviceUuid: UUID?,
+        characteristic: UUID,
+        data: ByteArray,
+        instanceId: Int? = null
+    ) {
+        if (!_isCapturing.value) return
+        add(
+            LogEntry.Direction.RX,
+            serviceUuid?.let(::shortUuid) ?: "",
+            shortUuid(characteristic),
+            data.toSpacedHex(),
+            data.size,
+            instanceId,
+            // Tag the reply with the trigger of the request it answers, if recent.
+            if (System.currentTimeMillis() - lastTxActionMs <= LAST_ACTION_WINDOW_MS) lastTxAction else null
+        )
+    }
+
+    fun info(message: String) =
+        add(LogEntry.Direction.INFO, "", "", message, 0, null, null)
 
     fun clear() {
         _entries.value = emptyList()
+        _packetCount.value = 0
+        lastTxAction = null
+        lastTxActionMs = 0
     }
 
-    private fun add(direction: LogEntry.Direction, characteristic: String, text: String) {
-        val entry = LogEntry(nextId.incrementAndGet(), System.currentTimeMillis(), direction, characteristic, text)
+    /** All entries as export text, oldest first, one line each. */
+    fun exportText(): String {
+        val lines = _entries.value.map { it.toLine() }
+        return if (lines.isEmpty()) "" else lines.joinToString("\n", postfix = "\n")
+    }
+
+    private fun add(
+        direction: LogEntry.Direction,
+        serviceUuid: String,
+        characteristic: String,
+        text: String,
+        byteCount: Int,
+        instanceId: Int?,
+        action: String?
+    ) {
+        val entry = LogEntry(
+            nextId.incrementAndGet(), System.currentTimeMillis(), direction,
+            characteristic, text, serviceUuid, instanceId, action, byteCount
+        )
         _entries.update { current ->
-            if (current.size >= capacity) current.drop(current.size - capacity + 1) + entry else current + entry
+            var list = if (current.size >= capacity) current.drop(current.size - capacity + 1) else current
+            list = list + entry
+            if (byteCount > 0) {
+                var payload = list.sumOf { it.byteCount }
+                while (payload > maxPayloadBytes) {
+                    val oldestPacket = list.indexOfFirst { it.direction != LogEntry.Direction.INFO }
+                    if (oldestPacket < 0) break
+                    payload -= list[oldestPacket].byteCount
+                    list = list.toMutableList().also { it.removeAt(oldestPacket) }
+                }
+            }
+            list
         }
+        _packetCount.value = _entries.value.count { it.direction != LogEntry.Direction.INFO }
+    }
+
+    companion object {
+        /** How long a TX action stays attached to following RX entries. */
+        const val LAST_ACTION_WINDOW_MS = 30_000L
     }
 }
+
+/** Timestamped export name, e.g. "solarsync-bt-dump-20261209-155812.log". */
+fun bluetoothDumpFileName(nowMs: Long = System.currentTimeMillis()): String {
+    val fmt = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+    return "solarsync-bt-dump-" + fmt.format(Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())) + ".log"
+}
+
+// NOTE: no btsnoop export on purpose. A btsnoop file is HCI framing ("btsnoop\0"
+// header + HCI packets); what is captured here is GATT-level traffic. Writing a
+// btsnoop header around GATT packets would fake HCI data, so export stays plain text.
 
 private const val BASE_UUID_SUFFIX = "-0000-1000-8000-00805f9b34fb"
 

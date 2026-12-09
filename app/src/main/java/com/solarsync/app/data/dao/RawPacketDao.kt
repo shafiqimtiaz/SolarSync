@@ -26,6 +26,16 @@ interface RawPacketDao {
     @Query("DELETE FROM raw_packets WHERE timestamp < :beforeTs")
     suspend fun deleteOlderThan(beforeTs: Long)
 
+    @Query("SELECT COUNT(*) FROM raw_packets")
+    suspend fun countAll(): Int
+
+    /**
+     * Storage cap for the Bluetooth dump: keeps only the newest [keep] packets
+     * and deletes the rest. Called alongside the age-based trim at startup.
+     */
+    @Query("DELETE FROM raw_packets WHERE id NOT IN (SELECT id FROM raw_packets ORDER BY timestamp DESC, id DESC LIMIT :keep)")
+    suspend fun trimToNewest(keep: Int)
+
  
     @Query("DELETE FROM raw_packets")
     suspend fun deleteAll()
