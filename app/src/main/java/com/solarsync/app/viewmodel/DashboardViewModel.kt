@@ -3,20 +3,24 @@ package com.solarsync.app.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.solarsync.app.data.entity.DailySummaryEntity
-import com.solarsync.app.data.entity.HeartRateEntity
-import com.solarsync.app.data.entity.StepEntity
 import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.HeartSeries
+import com.solarsync.app.domain.cumulativeSteps
 import com.solarsync.app.domain.endMillis
 import com.solarsync.app.domain.goalStreak
+import com.solarsync.app.domain.heartSeries
 import com.solarsync.app.domain.startMillis
+import com.solarsync.app.domain.todayFlow
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val repository: SensorRepository,
@@ -35,60 +39,60 @@ class DashboardViewModel @Inject constructor(
     val weightKg = settings.weightKg
     val metric = settings.metric
 
-    private val _todayStats = MutableStateFlow(SensorRepository.TodayStats(0, 0f, 0, 0, 0, 0))
-    val todayStats: StateFlow<SensorRepository.TodayStats> = _todayStats.asStateFlow()
+    /** Today's date; changes at midnight while the app is open. */
+    val today: StateFlow<LocalDate> = todayFlow()
+        .stateIn(viewModelScope, WhileUiSubscribed, LocalDate.now())
 
-    private val today = LocalDate.now()
+    private val heartToday = today.flatMapLatest { repository.getHeartRateRange(it.startMillis(), it.endMillis()) }
+
+    /** Today's heart readings boiled down to a sparkline, the number of hours covered and a count. */
+    val heartSeries: StateFlow<HeartSeries> = heartToday
+        .throttleLatest(READINGS_THROTTLE_MS)
+        .map { heartSeries(it) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, WhileUiSubscribed, HeartSeries.Empty)
+
+    /** Running step total through the day, one point per hourly row. */
+    val stepSpark: StateFlow<List<Float>> = today
+        .flatMapLatest { repository.getStepRange(it.startMillis(), it.endMillis()) }
+        .map { cumulativeSteps(it) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
+
+    /** Null until the first load, so the screen doesn't flash its empty state. */
+    val todayStats: StateFlow<SensorRepository.TodayStats?> =
+        combine(
+            today,
+            repository.todaySteps,
+            heartSeries.map { it.count }.distinctUntilChanged(),
+            ticker(STATS_REFRESH_MS)
+        ) { date, _, _, _ -> date }
+            .mapLatest { repository.getTodayStats(it) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, WhileUiSubscribed, null)
 
     private val summaries = repository.getDailySummaries(SUMMARY_DAYS)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList<DailySummaryEntity>())
+        .stateIn(viewModelScope, WhileUiSubscribed, emptyList<DailySummaryEntity>())
 
     /** Today's row from daily_summary: active minutes and resting heart rate. */
-    val todaySummary: StateFlow<DailySummaryEntity?> = summaries
-        .map { list -> list.firstOrNull { it.date == today.toString() } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val todaySummary: StateFlow<DailySummaryEntity?> = today
+        .flatMapLatest { repository.observeDailySummary(it) }
+        .stateIn(viewModelScope, WhileUiSubscribed, null)
 
-    val streak: StateFlow<Int> = combine(summaries, todayStats, settings.stepGoal) { list, stats, goal ->
-        val byDate = list.associate { LocalDate.parse(it.date) to it.totalSteps }.toMutableMap()
-        byDate[today] = maxOf(byDate[today] ?: 0, stats.totalSteps)
-        goalStreak(byDate, goal, today)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
-
-    val todayWorkouts: StateFlow<List<WorkoutEntity>> = repository
-        .observeWorkoutsBetween(today.startMillis(), today.endMillis())
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    private val _recentHeartRates = MutableStateFlow<List<HeartRateEntity>>(emptyList())
-    val recentHeartRates: StateFlow<List<HeartRateEntity>> = _recentHeartRates.asStateFlow()
-
-    private val _recentSteps = MutableStateFlow<List<StepEntity>>(emptyList())
-    val recentSteps: StateFlow<List<StepEntity>> = _recentSteps.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            _todayStats.value = repository.getTodayStats()
-        }
-
-        viewModelScope.launch {
-            repository.getHeartRateRange(today.startMillis(), System.currentTimeMillis()).collect {
-                _recentHeartRates.value = it
-            }
-        }
-
-        viewModelScope.launch {
-            repository.getStepRange(today.startMillis(), System.currentTimeMillis()).collect {
-                _recentSteps.value = it
-            }
-        }
-
-        // Refresh stats periodically
-        viewModelScope.launch {
-            while (true) {
-                kotlinx.coroutines.delay(30_000)
-                _todayStats.value = repository.getTodayStats()
-            }
-        }
+    val streak: StateFlow<Int> = combine(summaries, todayStats, settings.stepGoal, today) { list, stats, goal, date ->
+        val byDate = HashMap<LocalDate, Int>(list.size * 2)
+        list.forEach { s -> runCatching { LocalDate.parse(s.date) }.getOrNull()?.let { byDate[it] = s.totalSteps } }
+        byDate[date] = maxOf(byDate[date] ?: 0, stats?.totalSteps ?: 0)
+        goalStreak(byDate, goal, date)
     }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, WhileUiSubscribed, 0)
+
+    val todayWorkouts: StateFlow<List<WorkoutEntity>> = today
+        .flatMapLatest { repository.observeWorkoutsBetween(it.startMillis(), it.endMillis()) }
+        .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
 
     fun startScan() = repository.startScan()
     fun stopScan() = repository.stopScan()
@@ -101,5 +105,7 @@ class DashboardViewModel @Inject constructor(
 
     private companion object {
         const val SUMMARY_DAYS = 400
+        const val READINGS_THROTTLE_MS = 1_000L
+        const val STATS_REFRESH_MS = 60_000L
     }
 }

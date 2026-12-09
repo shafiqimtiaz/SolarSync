@@ -9,10 +9,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.solarsync.app.ble.ScannedDevice
 
@@ -39,15 +41,17 @@ fun DevicePickerContent(
     onSelect: (ScannedDevice) -> Unit,
     onRescan: () -> Unit
 ) {
-    var showUnnamed by remember { mutableStateOf(false) }
+    var showUnnamed by rememberSaveable { mutableStateOf(false) }
 
     val visible = remember(devices, showUnnamed) {
         devices
             .filter { showUnnamed || !it.name.isNullOrBlank() }
+            // Not sorted by signal strength: RSSI changes every second while scanning and rows would jump around.
             .sortedWith(
                 compareByDescending<ScannedDevice> { it.isLikelyWatch }
                     .thenByDescending { it.source != ScannedDevice.Source.SCAN }
-                    .thenByDescending { it.rssi ?: Int.MIN_VALUE }
+                    .thenBy { it.name?.lowercase().orEmpty() }
+                    .thenBy { it.address }
             )
     }
 
@@ -104,9 +108,9 @@ fun DevicePickerContent(
                     .fillMaxWidth()
                     .heightIn(max = 420.dp)
             ) {
-                items(visible, key = { it.address }) { device ->
+                items(visible, key = { it.address }, contentType = { "device" }) { device ->
                     ListItem(
-                        headlineContent = { Text(device.name ?: "Unnamed device") },
+                        headlineContent = { Text(device.name ?: "Unnamed device", maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(device.address) },
                         trailingContent = { Text(
                                 when (device.source) {

@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -153,10 +156,13 @@ class ScreenshotTest {
         runSteps = 980, walkSteps = 5440
     )
 
-    private fun capture(name: String, content: @Composable ColumnScope.() -> Unit) {
+    private fun capture(name: String, fontScale: Float = 1f, content: @Composable ColumnScope.() -> Unit) {
         composeRule.setContent {
-            SolarSyncTheme {
-                Column(modifier = Modifier.fillMaxSize().background(DeepSpace)) { content() }
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
+                SolarSyncTheme {
+                    Column(modifier = Modifier.fillMaxSize().background(DeepSpace)) { content() }
+                }
             }
         }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
@@ -189,10 +195,12 @@ class ScreenshotTest {
             workouts = workouts,
             streakDays = if (withData) 3 else 0,
             lastSyncMs = millis(hour, 0) - 4 * 60_000L,
-            nowMs = millis(hour, 0),
+            nowProvider = { millis(hour, 0) },
             heightCm = 172, weightKg = 68,
-            heartRates = if (withData) fakeHeartRates() else emptyList(),
-            steps = if (withData) fakeSteps() else emptyList(),
+            hrSpark = if (withData) fakeHeartRates().map { it.bpm.toFloat() } else emptyList(),
+            hrHours = if (withData) 12 else 0,
+            hrCount = if (withData) 72 else 0,
+            stepSpark = if (withData) fakeSteps().runningFold(0f) { acc, st -> acc + st.steps }.drop(1) else emptyList(),
             onConnectClick = {}, onDisconnectClick = {}, onForgetClick = {}, onSyncClick = {},
             onNavigateToHeartRate = {}, onNavigateToSteps = {}, onNavigateToBattery = {}, onNavigateToWorkouts = {}, onNavigateToSettings = {}, onNavigateToDebug = {},
             hour = hour,
@@ -210,6 +218,13 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h1450dp-xxhdpi")
     fun dashboardAfternoon() = capture("dashboard_afternoon") {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 14, workouts = fakeWorkouts().take(1).map { it.workout }) }
+    }
+
+    /** Largest common system font size: nothing may clip or overlap, and values must still be readable. */
+    @Test
+    @Config(qualifiers = "w411dp-h2300dp-xxhdpi")
+    fun dashboardFontScale15() = capture("dashboard_font_1_5", fontScale = 1.5f) {
+        Framed(Routes.DASHBOARD) { Dashboard(hour = 8, workouts = fakeWorkouts().take(1).map { it.workout }) }
     }
 
     @Test
@@ -377,7 +392,7 @@ class ScreenshotTest {
     }
 
     private val fakeApps = listOf("Calendar", "Chrome", "Gmail", "Maps", "Messages", "Phone", "Signal", "Telegram", "WhatsApp")
-        .map { AppEntry("com.example.${it.lowercase()}", it, null) }
+        .map { AppEntry("com.example.${it.lowercase()}", it) }
 
     private val settingsState = SettingsState(
         heightCm = 172, weightKg = 68, age = 30, gender = Gender.FEMALE, stepGoal = 8000,

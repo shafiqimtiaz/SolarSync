@@ -1,15 +1,25 @@
 package com.solarsync.app.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.solarsync.app.ui.theme.CardBorder
 
 @Composable
 fun HeadlineMetricCard(
@@ -34,10 +44,11 @@ fun HeadlineMetricCard(
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(
+            FitText(
                 text = value,
                 style = MaterialTheme.typography.displayLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f, fill = false)
             )
             Spacer(Modifier.width(8.dp))
             Text(
@@ -84,25 +95,90 @@ fun ChartCard(
     }
 }
 
+/** Where a row sits in a card that is spread over several lazy-list items. */
+private enum class CardSegment { Header, Middle, Last }
+
+/**
+ * Shapes and outlines one slice of a card, so that a long list inside a card can still be a real LazyColumn
+ * (only visible rows are composed). Slices butt against each other; the border is drawn per slice.
+ */
 @Composable
-fun <T> ListCard(
+private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val radius = 24.dp
+    val shape = when (segment) {
+        CardSegment.Header -> RoundedCornerShape(topStart = radius, topEnd = radius)
+        CardSegment.Middle -> RectangleShape
+        CardSegment.Last -> RoundedCornerShape(bottomStart = radius, bottomEnd = radius)
+    }
+    val surface = MaterialTheme.colorScheme.surface
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(surface, shape)
+            .drawWithCache {
+                val stroke = 1.dp.toPx()
+                val half = stroke / 2f
+                val r = radius.toPx()
+                val w = size.width
+                val h = size.height
+                val path = Path().apply {
+                    when (segment) {
+                        CardSegment.Header -> {
+                            moveTo(half, h)
+                            lineTo(half, r)
+                            arcTo(Rect(half, half, half + 2 * (r - half), half + 2 * (r - half)), 180f, 90f, false)
+                            lineTo(w - r, half)
+                            arcTo(Rect(w - half - 2 * (r - half), half, w - half, half + 2 * (r - half)), 270f, 90f, false)
+                            lineTo(w - half, h)
+                        }
+                        CardSegment.Middle -> {
+                            moveTo(half, 0f); lineTo(half, h)
+                            moveTo(w - half, 0f); lineTo(w - half, h)
+                        }
+                        CardSegment.Last -> {
+                            moveTo(half, 0f)
+                            lineTo(half, h - r)
+                            arcTo(Rect(half, h - half - 2 * (r - half), half + 2 * (r - half), h - half), 180f, -90f, false)
+                            lineTo(w - r, h - half)
+                            arcTo(Rect(w - half - 2 * (r - half), h - half - 2 * (r - half), w - half, h - half), 90f, -90f, false)
+                            lineTo(w - half, 0f)
+                        }
+                    }
+                }
+                val style = Stroke(stroke)
+                onDrawBehind { drawPath(path, CardBorder, style = style) }
+            },
+        content = content
+    )
+}
+
+/**
+ * A titled card whose rows are lazy-list items (stable [key]s, one content type for rows), so even a year of
+ * days costs only what is on screen. Use inside a LazyColumn instead of a card holding a plain Column.
+ */
+fun <T> LazyListScope.listCardItems(
     title: String,
     items: List<T>,
-    modifier: Modifier = Modifier,
+    key: (T) -> Any,
     trailing: String? = null,
+    rowContentType: String = "row",
     row: @Composable (T) -> Unit
 ) {
-    SolarCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 20.dp)) {
-        SectionTitle(title, trailing = trailing, modifier = Modifier.padding(horizontal = 20.dp))
-        Spacer(Modifier.height(8.dp))
-        items.forEachIndexed { index, item ->
-            if (index > 0) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
+    if (items.isEmpty()) return
+    item(key = "$title-header", contentType = "card-header") {
+        CardSlice(CardSegment.Header) {
+            Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp)) {
+                SectionTitle(title, trailing = trailing)
             }
-            Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) { row(item) }
+        }
+    }
+    itemsIndexed(items, key = { _, item -> key(item) }, contentType = { _, _ -> rowContentType }) { index, item ->
+        val last = index == items.lastIndex
+        CardSlice(if (last) CardSegment.Last else CardSegment.Middle) {
+            if (index > 0) {
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            Box(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = if (last) 32.dp else 12.dp)) { row(item) }
         }
     }
 }

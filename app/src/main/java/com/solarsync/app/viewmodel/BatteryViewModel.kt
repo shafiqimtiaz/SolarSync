@@ -2,54 +2,38 @@ package com.solarsync.app.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.data.entity.BatteryEntity
+import com.solarsync.app.domain.batteryDrainPerHour
+import com.solarsync.app.domain.endMillis
+import com.solarsync.app.domain.startMillis
+import com.solarsync.app.domain.todayFlow
 import com.solarsync.app.repository.SensorRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
-import java.util.Calendar
+import java.time.LocalDate
 import javax.inject.Inject
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class BatteryViewModel @Inject constructor(
     private val repository: SensorRepository
 ) : ViewModel() {
 
-    private val _batteryHistory = MutableStateFlow<List<BatteryEntity>>(emptyList())
-    val batteryHistory: StateFlow<List<BatteryEntity>> = _batteryHistory.asStateFlow()
+    /** Today's readings, oldest first; follows the date when midnight passes. */
+    val batteryHistory: StateFlow<List<BatteryEntity>> = todayFlow()
+        .flatMapLatest { date: LocalDate -> repository.getBatteryHistory(date.startMillis(), date.endMillis()) }
+        .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
 
     val currentBattery = repository.batteryLevel
 
-    private val _drainRate = MutableStateFlow<Float?>(null) // % per hour
-    val drainRate: StateFlow<Float?> = _drainRate.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            val startOfDay = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val now = System.currentTimeMillis()
-
-            repository.getBatteryHistory(startOfDay, now).collect { history ->
-                _batteryHistory.value = history
-                if (history.size >= 2) {
-                    val oldest = history.first()
-                    val newest = history.last()
-                    val hoursDiff = (newest.timestamp - oldest.timestamp) / (1000f * 60 * 60)
-                    if (hoursDiff > 0) {
-                        val percentDrop = oldest.percent - newest.percent
-                        if (percentDrop > 0) {
-                            _drainRate.value = percentDrop / hoursDiff
-                        }
-                    }
-                }
-            }
-        }
-    }
+    /** Percent per hour, or null when there is no downward trend yet. */
+    val drainRate: StateFlow<Float?> = batteryHistory
+        .map { batteryDrainPerHour(it) }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, WhileUiSubscribed, null)
 
     fun syncBattery() = repository.syncAllData()
 }

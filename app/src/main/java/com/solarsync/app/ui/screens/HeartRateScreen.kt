@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.domain.*
 import com.solarsync.app.ui.components.*
@@ -38,7 +39,7 @@ fun HeartRateScreen(
     onBack: (() -> Unit)? = null,
     viewModel: HeartRateViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
 
     HeartRateContent(
         state = state,
@@ -95,7 +96,7 @@ fun HeartRateContent(
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
+            item(key = "range", contentType = "toggle") {
                 SegmentedToggle(
                     options = StatsRange.entries.map { it to it.label },
                     selected = state.range,
@@ -109,8 +110,9 @@ fun HeartRateContent(
 }
 
 private fun LazyListScope.dayItems(state: HeartUiState, onDayChange: (LocalDate) -> Unit, onSyncClick: () -> Unit) {
-    val readings = state.dayReadings
-    item {
+    // Stored rows are already sanitised on insert; this also guards rows written by older versions.
+    val readings = state.dayReadings.filter { it.bpm in MIN_VALID_BPM..MAX_VALID_BPM }
+    item(key = "stepper", contentType = "stepper") {
         StepperHeader(
             title = if (state.day == state.today) "Today" else state.day.format(DAY_TITLE),
             onPrevious = { onDayChange(state.day.minusDays(1)) },
@@ -118,7 +120,7 @@ private fun LazyListScope.dayItems(state: HeartUiState, onDayChange: (LocalDate)
         )
     }
     if (readings.isEmpty()) {
-        item {
+        item(key = "empty", contentType = "card") {
             EmptyStateCard(
                 icon = Icons.Rounded.MonitorHeart,
                 color = HeartColor,
@@ -131,22 +133,28 @@ private fun LazyListScope.dayItems(state: HeartUiState, onDayChange: (LocalDate)
         return
     }
     val bpm = readings.map { it.bpm }
-    item {
+    val average = bpm.average().toInt()
+    item(key = "headline", contentType = "card") {
         HeadlineMetricCard(
             icon = Icons.Rounded.Favorite,
             label = if (state.day == state.today) "Average today" else "Average",
-            value = "${bpm.average().toInt()}",
+            value = "$average",
             unit = "bpm",
             color = HeartColor,
             secondary = listOf("Max" to "${bpm.max()} bpm", "Min" to "${bpm.min()} bpm")
         )
     }
     if (readings.size >= 2) {
-        item {
+        item(key = "trend", contentType = "card") {
             ChartCard(title = "Trend", trailing = "${readings.size} readings") {
+                val values = remember(readings) { bpm.map { it.toFloat() } }
                 LineAreaChart(
-                    data = bpm.map { it.toFloat() },
+                    data = values,
                     color = HeartColor,
+                    description = lineChartDescription(
+                        if (state.day == state.today) "Heart rate today" else "Heart rate",
+                        values, "bpm"
+                    ),
                     xLabels = listOf(
                         formatTime(readings.first().timestamp, TIME_SHORT),
                         formatTime(readings[readings.size / 2].timestamp, TIME_SHORT),
@@ -156,24 +164,29 @@ private fun LazyListScope.dayItems(state: HeartUiState, onDayChange: (LocalDate)
             }
         }
     }
-    item { ZonesCard(state) }
-    item { RestingCard(state) }
-    item {
-        ListCard(title = "Recent readings", items = readings.asReversed().take(50)) { rate ->
-            ValueRow(
-                primary = formatTime(rate.timestamp),
-                value = "${rate.bpm} bpm",
-                valueColor = if (rate.bpm > 100) HeartColor else MaterialTheme.colorScheme.onSurface
-            )
-        }
+    item(key = "zones", contentType = "card") { ZonesCard(state) }
+    item(key = "resting", contentType = "card") { RestingCard(state) }
+    listCardItems(
+        title = "Recent readings",
+        items = readings.asReversed().take(RECENT_READINGS),
+        key = { it.timestamp },
+        rowContentType = "reading"
+    ) { rate ->
+        ValueRow(
+            primary = formatTime(rate.timestamp),
+            value = "${rate.bpm} bpm",
+            valueColor = if (rate.bpm > 100) HeartColor else MaterialTheme.colorScheme.onSurface
+        )
     }
 }
+
+private const val RECENT_READINGS = 50
 
 private fun LazyListScope.periodItems(state: HeartUiState) {
     val window = windowOf(state.summaries, state.today, state.range.days)
     val withHr = window.mapNotNull { it.second }.filter { it.avgHeartRate > 0f }
     if (withHr.isEmpty()) {
-        item {
+        item(key = "empty", contentType = "card") {
             EmptyStateCard(
                 icon = Icons.Rounded.MonitorHeart,
                 color = HeartColor,
@@ -183,7 +196,7 @@ private fun LazyListScope.periodItems(state: HeartUiState) {
         }
         return
     }
-    item {
+    item(key = "headline", contentType = "card") {
         HeadlineMetricCard(
             icon = Icons.Rounded.Favorite,
             label = "Average, last ${state.range.days} days",
@@ -196,7 +209,7 @@ private fun LazyListScope.periodItems(state: HeartUiState) {
             )
         )
     }
-    item {
+    item(key = "chart", contentType = "card") {
         val week = state.range == StatsRange.WEEK
         ChartCard(title = "Daily average", trailing = "Resting as a line") {
             BarChart(
@@ -205,7 +218,11 @@ private fun LazyListScope.periodItems(state: HeartUiState) {
                 color = HeartColor,
                 labelEvery = if (week) 1 else 5,
                 lineValues = window.map { (_, s) -> s?.restingHeartRate?.takeIf { it > 0 }?.toFloat() },
-                lineColor = Color.White
+                lineColor = Color.White,
+                description = barChartDescription(
+                    "Daily average heart rate, last ${state.range.days} days",
+                    window.map { it.second?.avgHeartRate ?: 0f }, "bpm"
+                )
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -214,7 +231,7 @@ private fun LazyListScope.periodItems(state: HeartUiState) {
             }
         }
     }
-    item { RestingCard(state) }
+    item(key = "resting", contentType = "card") { RestingCard(state) }
 }
 
 @Composable
@@ -229,8 +246,8 @@ private fun LegendDot(color: Color, label: String) {
 @Composable
 private fun ZonesCard(state: HeartUiState) {
     val maxHr = maxHeartRate(state.age)
-    val minutes = zoneMinutes(state.dayReadings, maxHr)
-    val hasHistory = state.dayReadings.any { it.source != 0 }
+    val minutes = remember(state.dayReadings, maxHr) { zoneMinutes(state.dayReadings, maxHr) }
+    val hasHistory = remember(state.dayReadings) { state.dayReadings.any { it.source != 0 } }
     ChartCard(title = "Heart-rate zones", trailing = "${minutes.values.sum()} min") {
         if (hasHistory) {
             ZoneBars(minutes, maxHr)
@@ -256,9 +273,13 @@ private fun RestingCard(state: HeartUiState) {
     val days = if (isDay) 1 else state.range.days
     val end = if (isDay) state.day else state.today
 
-    val current = windowOf(state.summaries, end, days).mapNotNull { it.second?.restingHeartRate }.filter { it > 0 }
-    val before = windowOf(state.summaries, end.minusDays(days.toLong()), if (isDay) 7 else days)
-        .mapNotNull { it.second?.restingHeartRate }.filter { it > 0 }
+    val current = remember(state.summaries, end, days) {
+        windowOf(state.summaries, end, days).mapNotNull { it.second?.restingHeartRate }.filter { it > 0 }
+    }
+    val before = remember(state.summaries, end, days, isDay) {
+        windowOf(state.summaries, end.minusDays(days.toLong()), if (isDay) 7 else days)
+            .mapNotNull { it.second?.restingHeartRate }.filter { it > 0 }
+    }
     val resting = if (current.isEmpty()) 0 else current.average().toInt()
     val previousAverage = if (before.isEmpty()) null else before.average().toInt()
     val unusualDays = current.count { isUnusualResting(it) }

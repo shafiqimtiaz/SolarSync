@@ -2,7 +2,8 @@ package com.solarsync.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -32,8 +33,9 @@ fun <T> SegmentedToggle(
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, CardBorder, CircleShape)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(2.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         options.forEach { (value, label) ->
             val isSelected = value == selected
@@ -43,7 +45,8 @@ fun <T> SegmentedToggle(
                     .clip(CircleShape)
                     .background(if (isSelected) accent.copy(alpha = 0.22f) else Color.Transparent)
                     .then(if (isSelected) Modifier.border(1.dp, accent.copy(alpha = 0.6f), CircleShape) else Modifier)
-                    .clickable(role = Role.Tab) { onSelect(value) }
+                    .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(value) })
+                    .heightIn(min = 48.dp) // minimum touch target
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {

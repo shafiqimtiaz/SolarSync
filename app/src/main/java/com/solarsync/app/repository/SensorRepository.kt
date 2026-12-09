@@ -9,7 +9,12 @@ import com.solarsync.app.ble.WeatherForecast
 import com.solarsync.app.ble.hasBluetoothConnectPermission
 import com.solarsync.app.data.dao.*
 import com.solarsync.app.data.entity.*
+import com.solarsync.app.domain.MAX_VALID_BPM
+import com.solarsync.app.domain.MIN_VALID_BPM
 import com.solarsync.app.domain.WorkoutSummary
+import com.solarsync.app.domain.sanitizeBpm
+import com.solarsync.app.domain.sanitizeHourlySteps
+import com.solarsync.app.domain.todayFlow
 import com.solarsync.app.domain.workoutStats
 import com.solarsync.app.service.WatchConnectionService
 import com.solarsync.app.weather.WeatherClient
@@ -17,6 +22,7 @@ import com.solarsync.app.widget.SolarWidget
 import com.solarsync.app.settings.SettingsRepository
 import com.solarsync.app.settings.WatchSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
@@ -24,9 +30,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -56,7 +64,7 @@ class SensorRepository @Inject constructor(
     /** Pulses from the watch (find phone, music, hang up). */
     val watchActions: Flow<SensorData.WatchAction> = connectionManager.sensorData.filterIsInstance()
 
-    val unknownPacketCount: Flow<Int> = rawPacketDao.unknownCount()
+    val unknownPacketCount: Flow<Int> = rawPacketDao.unknownCount().catch { emit(0) }
 
     /** When watch data last arrived (epoch ms, 0 = never). */
     val lastSyncMs: StateFlow<Long> = settings.lastSyncMs
@@ -78,19 +86,47 @@ class SensorRepository @Inject constructor(
 
     private val zone get() = ZoneId.systemDefault()
 
+    /** Raw packets waiting to be written; see [flushRawPackets]. */
+    private val rawBuffer = Channel<RawPacketEntity>(Channel.UNLIMITED)
+
+    /** Widget redraw requests; at most one redraw per [WIDGET_MIN_INTERVAL_MS]. */
+    private val widgetTrigger = Channel<Unit>(Channel.CONFLATED)
+
     init {
         scope.launch {
             rawPacketDao.deleteOlderThan(System.currentTimeMillis() - RAW_PACKET_RETENTION_MS)
             dailySummaryDao.getDataHourBuckets()
-                .mapTo(HashSet()) { Instant.ofEpochMilli(it * 3_600_000L).atZone(zone).toLocalDate() }
+                .flatMapTo(HashSet()) { bucket ->
+                    // An hour bucket is UTC-aligned; in zones with :30 offsets it can straddle local midnight.
+                    val start = bucket * MS_PER_HOUR
+                    listOf(start, start + MS_PER_HOUR - 1).map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+                }
                 .let { dirtyDays.addAll(it) }
             dirtyDays.add(LocalDate.now(zone))
             summaryTrigger.trySend(Unit)
         }
 
+        // "Today" rolls over at midnight even if no packet arrives: recompute the new day and the totals.
+        scope.launch {
+            todayFlow().collect { date ->
+                dirtyDays.add(date)
+                summaryTrigger.trySend(Unit)
+            }
+        }
+
+        // Bluetooth switched back on: reconnect if there is a saved watch and auto-connect is enabled.
+        scope.launch { connectionManager.bluetoothTurnedOn.collect { autoConnectIfNeeded() } }
+
         scope.launch {
             connectionManager.rawPackets.collect {
-                rawPacketDao.insert(RawPacketEntity(timestamp = it.timestamp, characteristic = it.characteristic, hex = it.hex, decoded = it.decoded))
+                rawBuffer.trySend(RawPacketEntity(timestamp = it.timestamp, characteristic = it.characteristic, hex = it.hex, decoded = it.decoded))
+            }
+        }
+        scope.launch { flushRawPackets() }
+        scope.launch {
+            for (ignored in widgetTrigger) {
+                SolarWidget.refresh(context)
+                delay(WIDGET_MIN_INTERVAL_MS)
             }
         }
 
@@ -107,7 +143,13 @@ class SensorRepository @Inject constructor(
         scope.launch {
             for (ignored in summaryTrigger) {
                 delay(SUMMARY_DEBOUNCE_MS)
-                recomputeDirtyDays()
+                try {
+                    recomputeDirtyDays()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Daily summary recompute failed", e)
+                }
             }
         }
 
@@ -133,6 +175,22 @@ class SensorRepository @Inject constructor(
         }
     }
 
+    /** Writes buffered raw packets in one transaction per 50 packets or per 2 s, whichever comes first. */
+    private suspend fun flushRawPackets() {
+        while (true) {
+            val batch = ArrayList<RawPacketEntity>(RAW_BATCH_MAX)
+            batch.add(rawBuffer.receive())
+            withTimeoutOrNull(RAW_FLUSH_MS) {
+                while (batch.size < RAW_BATCH_MAX) batch.add(rawBuffer.receive())
+            }
+            try {
+                rawPacketDao.insertAll(batch)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to store ${batch.size} raw packets", e)
+            }
+        }
+    }
+
     private fun pushSettings(w: WatchSettings) {
         connectionManager.setUserInfo(w.heightCm, w.weightKg, w.screenTimeoutSec, w.stepGoal, w.liftWrist, w.age, w.gender)
         connectionManager.setDisplayFormat(w.metric, w.is24h)
@@ -148,15 +206,17 @@ class SensorRepository @Inject constructor(
     private suspend fun persist(data: SensorData) {
         when (data) {
             is SensorData.HeartRate -> {
+                val bpm = sanitizeBpm(data.bpm) ?: return
                 val ts = data.timestamp ?: System.currentTimeMillis()
-                heartRateDao.insert(HeartRateEntity(ts, data.bpm, if (data.live) 0 else 1))
+                heartRateDao.insert(HeartRateEntity(ts, bpm, if (data.live) 0 else 1))
                 markDirty(ts)
                 if (!data.live) markSynced()
             }
             is SensorData.HeartRateSummary -> {
                 // Max/min/avg of the current period; only the average is stored (as a history reading).
-                if (data.avgHr in 1..254) {
-                    heartRateDao.insert(HeartRateEntity(data.timestamp, data.avgHr, 1))
+                val avg = sanitizeBpm(data.avgHr)
+                if (avg != null) {
+                    heartRateDao.insert(HeartRateEntity(data.timestamp, avg, 1))
                     markDirty(data.timestamp)
                     markSynced()
                 }
@@ -174,9 +234,9 @@ class SensorRepository @Inject constructor(
                 stepDao.insert(
                     StepEntity(
                         timestamp = data.hourTimestamp,
-                        steps = data.totalSteps,
-                        runSteps = data.runSteps,
-                        walkSteps = data.walkSteps,
+                        steps = sanitizeHourlySteps(data.totalSteps),
+                        runSteps = sanitizeHourlySteps(data.runSteps),
+                        walkSteps = sanitizeHourlySteps(data.walkSteps),
                         year = t.year, month = t.monthValue, day = t.dayOfMonth, hour = t.hour, minute = 0
                     )
                 )
@@ -213,7 +273,7 @@ class SensorRepository @Inject constructor(
         dirtyDays.removeAll(days.toSet())
         days.forEach { recomputeDay(it) }
         _todaySteps.value = totalStepsFor(LocalDate.now(zone))
-        SolarWidget.refresh(context)
+        widgetTrigger.trySend(Unit)
     }
 
     private fun startOf(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -235,7 +295,7 @@ class SensorRepository @Inject constructor(
         val start = startOf(date)
         val end = endOf(date)
         val steps = totalStepsFor(date)
-        val readings = heartRateDao.getListInRange(start, end).filter { it.bpm in 1..254 }
+        val readings = heartRateDao.getListInRange(start, end).filter { it.bpm in MIN_VALID_BPM..MAX_VALID_BPM }
         if (steps == 0 && readings.isEmpty() && minuteStepDao.getCount(start, end) == 0) return
 
         val resting = readings.filter { it.source != 0 }.map { it.bpm }.sorted().let {
@@ -332,7 +392,7 @@ class SensorRepository @Inject constructor(
 
     /** Fetches the forecast for [city] and sends it to the watch. Returns true if it was sent. */
     suspend fun updateWeather(city: String): Boolean {
-        val time = java.time.LocalTime.now().let { String.format("%02d:%02d", it.hour, it.minute) }
+        val time = java.time.LocalTime.now().let { String.format(Locale.US, "%02d:%02d", it.hour, it.minute) }
         if (connectionState.value !is ConnectionState.Connected) {
             _weatherStatus.value = "Not sent at $time: the watch isn't connected."
             return false
@@ -361,7 +421,7 @@ class SensorRepository @Inject constructor(
         dirtyDays.clear()
         settings.setLastSyncMs(0L)
         _todaySteps.value = 0
-        SolarWidget.refresh(context)
+        SolarWidget.refresh(context) // not throttled: the widget must not keep showing deleted data
     }
 
     // ---- Inactivity reminder support ----
@@ -375,30 +435,42 @@ class SensorRepository @Inject constructor(
 
     // ---- Raw packets ----
 
-    suspend fun getRawPacketsSince(sinceTs: Long): List<RawPacketEntity> = rawPacketDao.getSince(sinceTs)
+    /** The newest [limit] packets since [sinceTs], oldest first. */
+    suspend fun getRawPacketsSince(sinceTs: Long, limit: Int = RAW_EXPORT_LIMIT): List<RawPacketEntity> =
+        rawPacketDao.getRecentSince(sinceTs, limit).asReversed()
 
-    // Queries for UI
+    // Queries for UI. Room runs them on its own executor; a failing query logs and emits an empty result
+    // instead of crashing the collecting screen.
+    private fun <T> Flow<T>.safe(fallback: T): Flow<T> =
+        catch { e ->
+            Log.w(TAG, "Query failed", e)
+            emit(fallback)
+        }
+
     fun getRecentHeartRates(limit: Int = 100): Flow<List<HeartRateEntity>> =
-        heartRateDao.getRecent(limit)
+        heartRateDao.getRecent(limit).safe(emptyList())
 
     fun getHeartRateRange(startTs: Long, endTs: Long): Flow<List<HeartRateEntity>> =
-        heartRateDao.getInRange(startTs, endTs)
+        heartRateDao.getInRange(startTs, endTs).safe(emptyList())
 
     fun getStepRange(startTs: Long, endTs: Long): Flow<List<StepEntity>> =
-        stepDao.getInRange(startTs, endTs)
+        stepDao.getInRange(startTs, endTs).safe(emptyList())
 
     fun getBatteryHistory(startTs: Long, endTs: Long): Flow<List<BatteryEntity>> =
-        batteryDao.getInRange(startTs, endTs)
+        batteryDao.getInRange(startTs, endTs).safe(emptyList())
 
-    fun getLatestBattery(): Flow<BatteryEntity?> = batteryDao.getLatest()
+    fun getLatestBattery(): Flow<BatteryEntity?> = batteryDao.getLatest().safe(null)
 
     fun getDailySummaries(limit: Int = 30): Flow<List<DailySummaryEntity>> =
-        dailySummaryDao.getRecent(limit)
+        dailySummaryDao.getRecent(limit).safe(emptyList())
 
-    fun observeWorkouts(limit: Int = 100): Flow<List<WorkoutEntity>> = workoutDao.getRecent(limit)
+    fun observeDailySummary(date: LocalDate): Flow<DailySummaryEntity?> =
+        dailySummaryDao.observeByDate(date.toString()).safe(null)
+
+    fun observeWorkouts(limit: Int = 100): Flow<List<WorkoutEntity>> = workoutDao.getRecent(limit).safe(emptyList())
 
     fun observeWorkoutsBetween(startTs: Long, endTs: Long): Flow<List<WorkoutEntity>> =
-        workoutDao.observeInRange(startTs, endTs)
+        workoutDao.observeInRange(startTs, endTs).safe(emptyList())
 
     suspend fun heartRatesBetween(startTs: Long, endTs: Long): List<HeartRateEntity> =
         heartRateDao.getListInRange(startTs, endTs)
@@ -414,18 +486,17 @@ class SensorRepository @Inject constructor(
         return WorkoutSummary(workout, workoutStats(workout, hr, steps, now), hr)
     }
 
-    suspend fun getTodayStats(): TodayStats {
-        val today = LocalDate.now(zone)
-        val startOfDay = startOf(today)
-        val now = System.currentTimeMillis()
-
+    /** Totals for [date] (today by default), up to now. Aggregates run inside SQLite, off the main thread. */
+    suspend fun getTodayStats(date: LocalDate = LocalDate.now(zone)): TodayStats {
+        val startOfDay = startOf(date)
+        val until = minOf(System.currentTimeMillis(), endOf(date))
         return TodayStats(
-            totalSteps = totalStepsFor(today),
-            avgHeartRate = heartRateDao.getAverage(startOfDay, now) ?: 0f,
-            maxHeartRate = heartRateDao.getMax(startOfDay, now) ?: 0,
-            minHeartRate = heartRateDao.getMin(startOfDay, now) ?: 0,
-            runSteps = stepDao.getTotalRunSteps(startOfDay, now) ?: 0,
-            walkSteps = stepDao.getTotalWalkSteps(startOfDay, now) ?: 0
+            totalSteps = totalStepsFor(date),
+            avgHeartRate = heartRateDao.getAverage(startOfDay, until) ?: 0f,
+            maxHeartRate = heartRateDao.getMax(startOfDay, until) ?: 0,
+            minHeartRate = heartRateDao.getMin(startOfDay, until) ?: 0,
+            runSteps = stepDao.getTotalRunSteps(startOfDay, until) ?: 0,
+            walkSteps = stepDao.getTotalWalkSteps(startOfDay, until) ?: 0
         )
     }
 
@@ -457,5 +528,10 @@ class SensorRepository @Inject constructor(
         const val INITIAL_SYNC_DELAY_MS = 2_000L
         const val SETTINGS_DEBOUNCE_MS = 500L
         const val ACTIVE_MINUTE_STEPS = 60
+        const val MS_PER_HOUR = 3_600_000L
+        const val RAW_EXPORT_LIMIT = 20_000
+        const val RAW_BATCH_MAX = 50
+        const val RAW_FLUSH_MS = 2_000L
+        const val WIDGET_MIN_INTERVAL_MS = 60_000L
     }
 }

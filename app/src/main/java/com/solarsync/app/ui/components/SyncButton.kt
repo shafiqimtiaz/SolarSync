@@ -21,7 +21,7 @@ fun SyncButton(
         onClick = onClick,
         enabled = !isSyncing,
         shape = CircleShape,
-        modifier = modifier.height(if (compact) 38.dp else 52.dp),
+        modifier = modifier.minimumInteractiveComponentSize().heightIn(min = if (compact) 40.dp else 52.dp),
         contentPadding = PaddingValues(horizontal = if (compact) 16.dp else 24.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,

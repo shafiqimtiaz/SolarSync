@@ -23,6 +23,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.solarsync.app.ble.GattCharInfo
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.LogEntry
@@ -43,11 +48,11 @@ fun DebugScreen(
     viewModel: DebugViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
-    val entries by viewModel.log.collectAsState()
-    val connectionState by viewModel.connectionState.collectAsState()
-    val savedDevice by viewModel.savedDevice.collectAsState()
-    val writable by viewModel.writableCharacteristics.collectAsState()
-    val unknownPackets by viewModel.unknownPacketCount.collectAsState(initial = 0)
+    val entries by viewModel.log.collectAsStateWithLifecycle()
+    val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
+    val writable by viewModel.writableCharacteristics.collectAsStateWithLifecycle()
+    val unknownPackets by viewModel.unknownPacketCount.collectAsStateWithLifecycle(initialValue = 0)
     val scope = rememberCoroutineScope()
 
     DebugContent(
@@ -58,7 +63,18 @@ fun DebugScreen(
         unknownPackets = unknownPackets,
         onBack = onBack,
         onClear = { viewModel.clearLog() },
-        onShare = { scope.launch { shareLog(context, viewModel.buildExport(appVersionName(context))) } },
+        onShare = {
+            scope.launch {
+                try {
+                    val file = withContext(Dispatchers.IO) { writeLog(context, viewModel.buildExport(appVersionName(context))) }
+                    shareLog(context, file)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        },
         onSend = { characteristic, hex -> viewModel.sendRaw(characteristic, hex) }
     )
 }
@@ -76,14 +92,18 @@ fun DebugContent(
     modifier: Modifier = Modifier,
     unknownPackets: Int = 0
 ) {
-    var selectedIndex by remember { mutableIntStateOf(0) }
+    var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
-    var hexInput by remember { mutableStateOf("") }
+    var hexInput by rememberSaveable { mutableStateOf("") }
     var sendStatus by remember { mutableStateOf<String?>(null) }
 
     val listState = rememberLazyListState()
     LaunchedEffect(entries.lastOrNull()?.id) {
-        if (entries.isNotEmpty()) {
+        // Follow the log only while the reader is at the bottom; scrolling up to read must not be undone.
+        val info = listState.layoutInfo
+        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+        val atBottom = info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 1
+        if (entries.isNotEmpty() && atBottom) {
             listState.scrollToItem(entries.lastIndex)
         }
     }
@@ -98,7 +118,7 @@ fun DebugContent(
             onBack = onBack,
             actions = {
                 IconButton(onClick = onClear) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear")
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear log")
                 }
                 IconButton(onClick = onShare) {
                     Icon(Icons.Rounded.IosShare, contentDescription = "Share log")
@@ -116,7 +136,9 @@ fun DebugContent(
             SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
                 Text(
                     text = savedDevice?.name ?: "(no device)",
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = savedDevice?.address ?: "(none)",
@@ -148,7 +170,8 @@ fun DebugContent(
                         text = selected?.label ?: "No writable characteristics discovered",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
@@ -206,7 +229,7 @@ fun DebugContent(
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    items(entries, key = { it.id }) { entry ->
+                    items(entries, key = { it.id }, contentType = { "line" }) { entry ->
                         Text(
                             text = entry.toLine(),
                             fontFamily = FontFamily.Monospace,
@@ -234,21 +257,22 @@ internal fun appVersionName(context: Context): String {
     }
 }
 
-private fun shareLog(context: Context, text: String) {
-    try {
-        val dir = File(context.cacheDir, "logs").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "solarsync-ble-log-${System.currentTimeMillis()}.txt")
-        file.writeText(text)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "SolarSync BLE log")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, "Export BLE log"))
-    } catch (e: Exception) {
-        Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+/** Writes the log into the cache folder. Disk work: call on the IO dispatcher. */
+private fun writeLog(context: Context, text: String): File {
+    val dir = File(context.cacheDir, "logs").apply { mkdirs() }
+    dir.listFiles()?.forEach { it.delete() }
+    val file = File(dir, "solarsync-ble-log-${System.currentTimeMillis()}.txt")
+    file.writeText(text)
+    return file
+}
+
+private fun shareLog(context: Context, file: File) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, "SolarSync BLE log")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+    context.startActivity(Intent.createChooser(intent, "Export BLE log"))
 }

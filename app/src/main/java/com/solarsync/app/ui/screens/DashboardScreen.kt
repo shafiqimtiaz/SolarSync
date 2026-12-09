@@ -11,6 +11,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,22 +22,20 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.describe
-import com.solarsync.app.data.entity.HeartRateEntity
-import com.solarsync.app.data.entity.StepEntity
 import com.solarsync.app.data.entity.WorkoutEntity
 import com.solarsync.app.domain.caloriesKcal
 import com.solarsync.app.domain.distanceText
 import com.solarsync.app.domain.durationText
 import com.solarsync.app.domain.formatCount
+import com.solarsync.app.domain.goalPercent
+import com.solarsync.app.domain.goalProgress
 import com.solarsync.app.domain.relativeTimeText
 import com.solarsync.app.repository.SensorRepository.TodayStats
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.*
 import com.solarsync.app.viewmodel.DashboardViewModel
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 
 const val ACTIVE_MINUTES_GOAL = 30
 const val HR_HOURS_GOAL = 12
@@ -50,31 +50,25 @@ fun DashboardScreen(
     onNavigateToDebug: () -> Unit,
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
-    val connectionState by viewModel.connectionState.collectAsState()
-    val batteryLevel by viewModel.batteryLevel.collectAsState()
-    val todayStats by viewModel.todayStats.collectAsState()
-    val isSyncing by viewModel.isSyncing.collectAsState()
-    val recentHeartRates by viewModel.recentHeartRates.collectAsState()
-    val recentSteps by viewModel.recentSteps.collectAsState()
-    val todaySummary by viewModel.todaySummary.collectAsState()
-    val streak by viewModel.streak.collectAsState()
-    val workouts by viewModel.todayWorkouts.collectAsState()
-    val stepGoal by viewModel.stepGoal.collectAsState()
-    val heightCm by viewModel.heightCm.collectAsState()
-    val weightKg by viewModel.weightKg.collectAsState()
-    val metric by viewModel.metric.collectAsState()
-    val lastSyncMs by viewModel.lastSyncMs.collectAsState()
-    // Re-read the clock every 30 s so "Last synced" stays current.
-    val nowMs by produceState(System.currentTimeMillis()) {
-        while (true) {
-            kotlinx.coroutines.delay(30_000)
-            value = System.currentTimeMillis()
-        }
-    }
+    val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val batteryLevel by viewModel.batteryLevel.collectAsStateWithLifecycle()
+    val todayStats by viewModel.todayStats.collectAsStateWithLifecycle()
+    val today by viewModel.today.collectAsStateWithLifecycle()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+    val heartSeries by viewModel.heartSeries.collectAsStateWithLifecycle()
+    val stepSpark by viewModel.stepSpark.collectAsStateWithLifecycle()
+    val todaySummary by viewModel.todaySummary.collectAsStateWithLifecycle()
+    val streak by viewModel.streak.collectAsStateWithLifecycle()
+    val workouts by viewModel.todayWorkouts.collectAsStateWithLifecycle()
+    val stepGoal by viewModel.stepGoal.collectAsStateWithLifecycle()
+    val heightCm by viewModel.heightCm.collectAsStateWithLifecycle()
+    val weightKg by viewModel.weightKg.collectAsStateWithLifecycle()
+    val metric by viewModel.metric.collectAsStateWithLifecycle()
+    val lastSyncMs by viewModel.lastSyncMs.collectAsStateWithLifecycle()
 
-    val savedDevice by viewModel.savedDevice.collectAsState()
-    val discoveredDevices by viewModel.discoveredDevices.collectAsState()
-    var showPicker by remember { mutableStateOf(false) }
+    val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
+    val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
+    var showPicker by rememberSaveable { mutableStateOf(false) }
 
     if (showPicker) {
         DevicePickerSheet(
@@ -102,8 +96,11 @@ fun DashboardScreen(
         stats = todayStats,
         activeMinutes = todaySummary?.activeMinutes ?: 0,
         restingHeartRate = todaySummary?.restingHeartRate ?: 0,
-        heartRates = recentHeartRates,
-        steps = recentSteps,
+        hrSpark = heartSeries.spark,
+        hrHours = heartSeries.hours,
+        hrCount = heartSeries.count,
+        stepSpark = stepSpark,
+        date = today,
         workouts = workouts,
         streakDays = streak,
         stepGoal = stepGoal,
@@ -111,7 +108,6 @@ fun DashboardScreen(
         weightKg = weightKg,
         metric = metric,
         lastSyncMs = lastSyncMs,
-        nowMs = nowMs,
         onConnectClick = {
             if (savedDevice != null) {
                 viewModel.connectSaved()
@@ -139,10 +135,13 @@ fun DashboardContent(
     hasSavedDevice: Boolean,
     batteryLevel: Int?,
     isSyncing: Boolean,
-    stats: TodayStats,
+    /** Null while today's numbers are still loading. */
+    stats: TodayStats?,
     activeMinutes: Int,
-    heartRates: List<HeartRateEntity>,
-    steps: List<StepEntity>,
+    hrSpark: List<Float>,
+    hrHours: Int,
+    hrCount: Int,
+    stepSpark: List<Float>,
     onConnectClick: () -> Unit,
     onDisconnectClick: () -> Unit,
     onForgetClick: () -> Unit,
@@ -164,25 +163,18 @@ fun DashboardContent(
     weightKg: Int = 70,
     metric: Boolean = true,
     lastSyncMs: Long = 0L,
-    nowMs: Long = System.currentTimeMillis()
+    /** The clock behind "Last synced"; tests pass a fixed one. */
+    nowProvider: () -> Long = System::currentTimeMillis
 ) {
     val isConnected = connectionState is ConnectionState.Connected
     val isUnknownProtocol = connectionState is ConnectionState.ConnectedUnknownProtocol
     val isLinked = isConnected || isUnknownProtocol
     val isBusy = connectionState is ConnectionState.Connecting || connectionState is ConnectionState.Reconnecting
-    val hasData = stats.totalSteps > 0 || stats.avgHeartRate > 0f || heartRates.isNotEmpty() || steps.isNotEmpty()
+    val isLoading = stats == null
+    val shown = stats ?: EMPTY_STATS
+    val hasData = !isLoading && (shown.totalSteps > 0 || shown.avgHeartRate > 0f || hrCount > 0 || stepSpark.isNotEmpty())
 
-    val hrHours = remember(heartRates) {
-        val zone = ZoneId.systemDefault()
-        heartRates.map { Instant.ofEpochMilli(it.timestamp).atZone(zone).hour }.distinct().size
-    }
-    val hrSpark = remember(heartRates) { heartRates.sortedBy { it.timestamp }.map { it.bpm.toFloat() } }
-    val stepSpark = remember(steps) {
-        var running = 0f
-        steps.sortedBy { it.timestamp }.map { running += it.steps; running }
-    }
-
-    var menuOpen by remember { mutableStateOf(false) }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
     val statusColor = when {
         isLinked -> BatteryColor
         isBusy -> SolarAmber
@@ -236,7 +228,7 @@ fun DashboardContent(
                 if (hasData) {
                     Spacer(Modifier.height(20.dp))
                     RingsSection(
-                        steps = stats.totalSteps,
+                        steps = shown.totalSteps,
                         stepGoal = stepGoal,
                         activeMinutes = activeMinutes,
                         hrHours = hrHours
@@ -278,13 +270,7 @@ fun DashboardContent(
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (lastSyncMs > 0L) {
-                        Text(
-                            text = "Last synced ${relativeTimeText(nowMs, lastSyncMs)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        LastSyncedText(lastSyncMs, Modifier.fillMaxWidth(), nowProvider)
                     }
                 }
             }
@@ -293,7 +279,7 @@ fun DashboardContent(
         if (hasData) {
             item {
                 StatGrid(
-                    stats = stats,
+                    stats = shown,
                     activeMinutes = activeMinutes,
                     restingHeartRate = restingHeartRate,
                     heightCm = heightCm,
@@ -313,12 +299,11 @@ fun DashboardContent(
             item {
                 WorkoutsToday(
                     workouts = workouts,
-                    nowMs = nowMs,
                     onClick = onNavigateToWorkouts,
                     modifier = Modifier.padding(horizontal = ScreenGutter, vertical = 16.dp)
                 )
             }
-        } else {
+        } else if (!isLoading) {
             item {
                 EmptyDashboard(
                     isLinked = isLinked,
@@ -334,6 +319,29 @@ fun DashboardContent(
     }
 }
 
+/**
+ * "Last synced 5 min ago". Owns its clock, so the 30 s tick recomposes only this Text and not the whole dashboard.
+ * [nowProvider] is injectable so screenshot tests can use a fixed clock.
+ */
+@Composable
+internal fun LastSyncedText(lastSyncMs: Long, modifier: Modifier = Modifier, nowProvider: () -> Long = System::currentTimeMillis) {
+    val nowMs by produceState(nowProvider()) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            value = nowProvider()
+        }
+    }
+    Text(
+        text = "Last synced ${relativeTimeText(nowMs, lastSyncMs)}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+    )
+}
+
+private val EMPTY_STATS = TodayStats(0, 0f, 0, 0, 0, 0)
+
 @Composable
 private fun RingsSection(steps: Int, stepGoal: Int, activeMinutes: Int, hrHours: Int) {
     Column(
@@ -342,14 +350,16 @@ private fun RingsSection(steps: Int, stepGoal: Int, activeMinutes: Int, hrHours:
     ) {
         ActivityRings(
             rings = listOf(
-                RingSpec(steps / stepGoal.toFloat(), StepsColor),
-                RingSpec(activeMinutes / ACTIVE_MINUTES_GOAL.toFloat(), ActiveColor),
-                RingSpec(hrHours / HR_HOURS_GOAL.toFloat(), HeartColor)
+                RingSpec(goalProgress(steps, stepGoal), StepsColor),
+                RingSpec(goalProgress(activeMinutes, ACTIVE_MINUTES_GOAL), ActiveColor),
+                RingSpec(goalProgress(hrHours, HR_HOURS_GOAL), HeartColor)
             ),
-            modifier = Modifier.width(272.dp)
+            description = "Activity rings: ${formatCount(steps)} of ${formatCount(stepGoal)} steps, " +
+                "$activeMinutes of $ACTIVE_MINUTES_GOAL active minutes, $hrHours of $HR_HOURS_GOAL heart rate hours",
+            modifier = Modifier.widthIn(max = 272.dp).fillMaxWidth(0.8f)
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(0.62f)) {
+                FitText(
                     text = formatCount(steps),
                     style = MaterialTheme.typography.displayMedium.copy(fontSize = 42.sp),
                     color = Color.White
@@ -357,7 +367,8 @@ private fun RingsSection(steps: Int, stepGoal: Int, activeMinutes: Int, hrHours:
                 Text(
                     text = "of ${formatCount(stepGoal)} steps",
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color.White.copy(alpha = 0.75f)
+                    color = Color.White.copy(alpha = 0.9f),
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -386,7 +397,7 @@ private fun RingLegend(label: String, value: String, color: Color) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.78f)
+                color = Color.White.copy(alpha = 0.9f)
             )
         }
         Text(
@@ -439,7 +450,7 @@ private fun StatGrid(
                 value = formatCount(stats.totalSteps),
                 unit = "steps",
                 color = StepsColor,
-                subtitle = "${(stats.totalSteps * 100 / stepGoal).coerceAtLeast(0)}% of goal",
+                subtitle = "${goalPercent(stats.totalSteps, stepGoal)}% of goal",
                 sparkline = stepSpark,
                 onClick = onStepsClick,
                 modifier = Modifier.weight(1f).fillMaxHeight()
@@ -527,7 +538,6 @@ private fun StreakChip(days: Int, modifier: Modifier = Modifier) {
 @Composable
 private fun WorkoutsToday(
     workouts: List<WorkoutEntity>,
-    nowMs: Long,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -550,11 +560,11 @@ private fun WorkoutsToday(
             SectionTitle("Workouts today", trailing = "See all")
             workouts.forEach { w ->
                 Spacer(Modifier.height(12.dp))
-                val minutes = (((w.endTime ?: nowMs) - w.startTime) / 60_000L).toInt().coerceAtLeast(0)
+                val end = w.endTime
                 ValueRow(
                     primary = w.sportName,
                     secondary = "Started ${formatTime(w.startTime, WORKOUT_TIME)}",
-                    value = if (w.endTime == null) "In progress" else durationText(minutes)
+                    value = if (end == null) "In progress" else durationText(((end - w.startTime) / 60_000L).toInt().coerceAtLeast(0))
                 )
             }
         }

@@ -16,6 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -54,7 +57,7 @@ fun ZoneBars(minutes: Map<HrZone, Int>, maxHr: Int, modifier: Modifier = Modifie
             val (from, to) = zoneBpmRange(zone, maxHr)
             val color = zoneColor(zone)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.width(104.dp)) {
+                Column(modifier = Modifier.widthIn(min = 104.dp).padding(end = 8.dp)) {
                     Text(zone.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         text = if (to == null) "$from+ bpm" else "$from–$to bpm",
@@ -84,7 +87,7 @@ fun ZoneBars(minutes: Map<HrZone, Int>, maxHr: Int, modifier: Modifier = Modifie
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.width(64.dp)
+                    modifier = Modifier.widthIn(min = 64.dp).padding(start = 8.dp)
                 )
             }
         }
@@ -123,15 +126,12 @@ private fun DayRing(
     progress: Float?,
     isToday: Boolean,
     isFuture: Boolean,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val track = SolarOrange.copy(alpha = if (isFuture) 0.06f else 0.16f)
+    val description = if (progress == null) "Day ${date.dayOfMonth}" else "Day ${date.dayOfMonth}, ${(progress.coerceAtLeast(0f) * 100).toInt()}% of step goal"
     Box(
-        modifier = modifier
-            .size(42.dp)
-            .clip(CircleShape)
-            .clickable(enabled = !isFuture, onClick = onClick),
+        modifier = modifier.size(42.dp).semantics(mergeDescendants = true) { contentDescription = description },
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -183,14 +183,27 @@ fun MonthGrid(
         monthGrid(month).forEach { week ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 week.forEach { date ->
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    // The whole 48 dp cell is the touch target; future days are not tappable.
+                    val isFuture = date?.isAfter(today) == true
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .then(
+                                if (date != null && !isFuture) {
+                                    Modifier.clickable(role = Role.Button, onClickLabel = "Open day", onClick = { onDayClick(date) })
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
                         if (date != null) {
                             DayRing(
                                 date = date,
                                 progress = progressByDate[date],
                                 isToday = date == today,
-                                isFuture = date.isAfter(today),
-                                onClick = { onDayClick(date) }
+                                isFuture = isFuture
                             )
                         } else {
                             Spacer(Modifier.size(42.dp))

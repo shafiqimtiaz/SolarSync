@@ -130,6 +130,7 @@ fun describeProperties(p: Int): String {
 
 fun HaylouConnectionManager.ConnectionState.describe(): String = when (this) {
     is HaylouConnectionManager.ConnectionState.Disconnected -> "Disconnected"
+    is HaylouConnectionManager.ConnectionState.BluetoothOff -> "Bluetooth is off"
     is HaylouConnectionManager.ConnectionState.Scanning -> "Scanning"
     is HaylouConnectionManager.ConnectionState.Connecting -> "Connecting"
     is HaylouConnectionManager.ConnectionState.Connected -> "Connected"

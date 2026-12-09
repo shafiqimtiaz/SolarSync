@@ -22,16 +22,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
-import androidx.core.graphics.drawable.toBitmap
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import com.solarsync.app.settings.AppIconCache
+import androidx.compose.ui.platform.LocalDensity
 import com.solarsync.app.ble.Gender
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.settings.AppEntry
@@ -44,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Everything the Settings screen shows. */
+@Immutable
 data class SettingsState(
     val heightCm: Int = 170,
     val weightKg: Int = 70,
@@ -114,30 +122,30 @@ fun SettingsScreen(
     var notificationAccess by remember { mutableStateOf(hasNotificationAccess(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notificationAccess = hasNotificationAccess(context) }
 
-    val heightCm by s.heightCm.collectAsState()
-    val weightKg by s.weightKg.collectAsState()
-    val age by s.age.collectAsState()
-    val gender by s.gender.collectAsState()
-    val stepGoal by s.stepGoal.collectAsState()
-    val metric by s.metric.collectAsState()
-    val is24h by s.is24h.collectAsState()
-    val liftWrist by s.liftWrist.collectAsState()
-    val screenTimeout by s.screenTimeoutSec.collectAsState()
-    val hrMonitoring by s.hrMonitoring.collectAsState()
-    val forward by s.forwardNotifications.collectAsState()
-    val forwardedApps by s.forwardedApps.collectAsState()
-    val findPhone by s.findPhone.collectAsState()
-    val musicControl by s.musicControl.collectAsState()
-    val inactivity by s.inactivityReminder.collectAsState()
-    val weatherEnabled by s.weatherEnabled.collectAsState()
-    val weatherCity by s.weatherCity.collectAsState()
-    val autoConnect by s.autoConnect.collectAsState()
-    val syncInterval by s.syncIntervalMin.collectAsState()
-    val weatherStatus by viewModel.weatherStatus.collectAsState()
-    val sendingWeather by viewModel.sendingWeather.collectAsState()
-    val apps by viewModel.apps.collectAsState()
-    val savedDevice by viewModel.savedDevice.collectAsState()
-    val firmware by viewModel.firmwareVersion.collectAsState()
+    val heightCm by s.heightCm.collectAsStateWithLifecycle()
+    val weightKg by s.weightKg.collectAsStateWithLifecycle()
+    val age by s.age.collectAsStateWithLifecycle()
+    val gender by s.gender.collectAsStateWithLifecycle()
+    val stepGoal by s.stepGoal.collectAsStateWithLifecycle()
+    val metric by s.metric.collectAsStateWithLifecycle()
+    val is24h by s.is24h.collectAsStateWithLifecycle()
+    val liftWrist by s.liftWrist.collectAsStateWithLifecycle()
+    val screenTimeout by s.screenTimeoutSec.collectAsStateWithLifecycle()
+    val hrMonitoring by s.hrMonitoring.collectAsStateWithLifecycle()
+    val forward by s.forwardNotifications.collectAsStateWithLifecycle()
+    val forwardedApps by s.forwardedApps.collectAsStateWithLifecycle()
+    val findPhone by s.findPhone.collectAsStateWithLifecycle()
+    val musicControl by s.musicControl.collectAsStateWithLifecycle()
+    val inactivity by s.inactivityReminder.collectAsStateWithLifecycle()
+    val weatherEnabled by s.weatherEnabled.collectAsStateWithLifecycle()
+    val weatherCity by s.weatherCity.collectAsStateWithLifecycle()
+    val autoConnect by s.autoConnect.collectAsStateWithLifecycle()
+    val syncInterval by s.syncIntervalMin.collectAsStateWithLifecycle()
+    val weatherStatus by viewModel.weatherStatus.collectAsStateWithLifecycle()
+    val sendingWeather by viewModel.sendingWeather.collectAsStateWithLifecycle()
+    val apps by viewModel.apps.collectAsStateWithLifecycle()
+    val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
+    val firmware by viewModel.firmwareVersion.collectAsStateWithLifecycle()
 
     val state = SettingsState(
         heightCm, weightKg, age, gender, stepGoal, metric, is24h, liftWrist, screenTimeout, hrMonitoring,
@@ -180,6 +188,8 @@ fun SettingsScreen(
                 scope.launch {
                     try {
                         shareExport(context, viewModel.exportCsv())
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
                     }
@@ -218,8 +228,8 @@ fun SettingsContent(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState()
 ) {
-    var confirm by remember { mutableStateOf<Confirm?>(null) }
-    var showApps by remember { mutableStateOf(false) }
+    var confirm by rememberSaveable { mutableStateOf<Confirm?>(null) }
+    var showApps by rememberSaveable { mutableStateOf(false) }
 
     if (showApps) {
         ModalBottomSheet(
@@ -261,16 +271,16 @@ fun SettingsContent(
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item { ProfileCard(state, actions) }
-            item { GoalsCard(state, actions) }
-            item { WatchCard(state, actions) }
-            item { NotificationsCard(state, actions, onPickApps = { showApps = true }) }
-            item { PhoneCard(state, actions) }
-            item { RemindersCard(state, actions) }
-            item { WeatherCard(state, actions) }
-            item { ConnectionCard(state, actions, onForget = { confirm = Confirm.FORGET }) }
-            item { DataCard(actions, onDelete = { confirm = Confirm.DELETE }) }
-            item { AboutCard(state) }
+            item(key = "ProfileCard", contentType = "card") { ProfileCard(state, actions) }
+            item(key = "GoalsCard", contentType = "card") { GoalsCard(state, actions) }
+            item(key = "WatchCard", contentType = "card") { WatchCard(state, actions) }
+            item(key = "NotificationsCard", contentType = "card") { NotificationsCard(state, actions, onPickApps = { showApps = true }) }
+            item(key = "PhoneCard", contentType = "card") { PhoneCard(state, actions) }
+            item(key = "RemindersCard", contentType = "card") { RemindersCard(state, actions) }
+            item(key = "WeatherCard", contentType = "card") { WeatherCard(state, actions) }
+            item(key = "ConnectionCard", contentType = "card") { ConnectionCard(state, actions, onForget = { confirm = Confirm.FORGET }) }
+            item(key = "DataCard", contentType = "card") { DataCard(actions, onDelete = { confirm = Confirm.DELETE }) }
+            item(key = "AboutCard", contentType = "card") { AboutCard(state) }
         }
     }
 }
@@ -311,11 +321,15 @@ private fun GoalsCard(state: SettingsState, actions: SettingsActions) {
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Daily step goal", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                Text("${formatCount(state.stepGoal)} steps", style = MaterialTheme.typography.titleMedium, color = SolarOrange)
+                Text("${formatCount(state.stepGoal)} steps", style = MaterialTheme.typography.titleMedium, color = SolarOrange, modifier = Modifier.padding(start = 8.dp))
             }
+            // Follows the finger locally and saves once on release, instead of writing preferences on every step.
+            var dragValue by remember(state.stepGoal) { mutableFloatStateOf(state.stepGoal.toFloat()) }
             Slider(
-                value = state.stepGoal.toFloat(),
-                onValueChange = { actions.setStepGoal((it / 500f).roundToInt() * 500) },
+                value = dragValue.coerceIn(2000f, 20000f),
+                onValueChange = { dragValue = (it / 500f).roundToInt() * 500f },
+                onValueChangeFinished = { actions.setStepGoal(dragValue.roundToInt()) },
+                modifier = Modifier.semantics { contentDescription = "Daily step goal" },
                 valueRange = 2000f..20000f,
                 steps = 35,
                 colors = SliderDefaults.colors(
@@ -411,7 +425,7 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
     SettingsCard("Weather on watch", note = "Forecast from Open-Meteo, refreshed every 2 hours while the watch is connected. Your city name is sent to Open-Meteo to find it.") {
         SwitchRow("Send weather to watch", state.weatherEnabled, actions::setWeatherEnabled)
         if (state.weatherEnabled) {
-            var city by remember(state.weatherCity) { mutableStateOf(state.weatherCity) }
+            var city by rememberSaveable(state.weatherCity) { mutableStateOf(state.weatherCity) }
             // Save after a short pause so each keystroke doesn't trigger a new lookup.
             LaunchedEffect(city) {
                 if (city != state.weatherCity) {
@@ -515,7 +529,7 @@ fun AppPickerContent(
     onToggle: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(apps, query) {
         apps.orEmpty().filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
     }
@@ -557,7 +571,7 @@ fun AppPickerContent(
                 modifier = Modifier.padding(20.dp)
             )
             else -> LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
-                items(shown, key = { it.packageName }) { app ->
+                items(shown, key = { it.packageName }, contentType = { "app" }) { app ->
                     AppRow(app, checked = app.packageName in selected, onToggle = { onToggle(app.packageName) })
                 }
             }
@@ -567,16 +581,23 @@ fun AppPickerContent(
 
 @Composable
 private fun AppRow(app: AppEntry, checked: Boolean, onToggle: () -> Unit) {
-    val icon = remember(app.packageName) { app.icon?.toBitmap(96, 96)?.asImageBitmap() }
+    val context = LocalContext.current
+    val sizePx = with(LocalDensity.current) { 40.dp.roundToPx() }
+    // Cached icons show at once; others are decoded on the IO dispatcher and fill in when ready.
+    val icon by produceState(AppIconCache.peek(app.packageName), app.packageName, sizePx) {
+        if (value == null) value = AppIconCache.load(context, app.packageName, sizePx)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle)
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) {
-            Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
+        val loaded = icon
+        if (loaded != null) {
+            Image(bitmap = loaded, contentDescription = null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
         } else {
             Box(
                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
@@ -590,7 +611,8 @@ private fun AppRow(app: AppEntry, checked: Boolean, onToggle: () -> Unit) {
             app.label,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Checkbox(

@@ -20,8 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.domain.*
 import com.solarsync.app.repository.SensorRepository.AllTimeStats
@@ -43,10 +45,11 @@ fun TrendsScreen(
     onBack: (() -> Unit)? = null,
     viewModel: TrendsViewModel = hiltViewModel()
 ) {
-    val dailySummaries by viewModel.dailySummaries.collectAsState()
-    val allTimeStats by viewModel.allTimeStats.collectAsState()
-    val month by viewModel.month.collectAsState()
-    val goal by viewModel.stepGoal.collectAsState()
+    val dailySummaries by viewModel.dailySummaries.collectAsStateWithLifecycle()
+    val allTimeStats by viewModel.allTimeStats.collectAsStateWithLifecycle()
+    val month by viewModel.month.collectAsStateWithLifecycle()
+    val goal by viewModel.stepGoal.collectAsStateWithLifecycle()
+    val today by viewModel.today.collectAsStateWithLifecycle()
 
     TrendsContent(
         dailySummaries = dailySummaries,
@@ -56,7 +59,8 @@ fun TrendsScreen(
         onMonthChange = viewModel::setMonth,
         onDayClick = onNavigateToDay,
         onWorkoutsClick = onNavigateToWorkouts,
-        onBack = onBack
+        onBack = onBack,
+        today = today
     )
 }
 
@@ -75,6 +79,8 @@ fun TrendsContent(
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now()
 ) {
+    val comparison = remember(dailySummaries, today) { compareWeeks(dailySummaries, today) }
+    val recent = remember(dailySummaries) { dailySummaries.sortedBy { it.date }.takeLast(CHART_DAYS) }
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Trends",
@@ -93,7 +99,7 @@ fun TrendsContent(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (dailySummaries.isEmpty()) {
-                item {
+                item(key = "empty", contentType = "card") {
                     EmptyStateCard(
                         icon = Icons.Rounded.History,
                         color = SleepColor,
@@ -102,9 +108,8 @@ fun TrendsContent(
                     )
                 }
             } else {
-                val chronological = dailySummaries.sortedBy { it.date }
-                item { WeeklyReport(compareWeeks(dailySummaries, today)) }
-                item {
+                item(key = "weekly", contentType = "card") { WeeklyReport(comparison) }
+                item(key = "month", contentType = "card") {
                     MonthCard(
                         month = month,
                         summaries = dailySummaries,
@@ -114,7 +119,7 @@ fun TrendsContent(
                         onDayClick = onDayClick
                     )
                 }
-                item {
+                item(key = "all-time", contentType = "card") {
                     HeadlineMetricCard(
                         icon = Icons.Rounded.Timeline,
                         label = "All-time steps",
@@ -127,31 +132,37 @@ fun TrendsContent(
                         )
                     )
                 }
-                if (chronological.size >= 2) {
-                    val recent = chronological.takeLast(CHART_DAYS)
-                    item {
+                if (recent.size >= 2) {
+                    item(key = "chart", contentType = "card") {
+                        val values = remember(recent) { recent.map { it.totalSteps.toFloat() } }
                         ChartCard(title = "Steps per day", trailing = "Last ${recent.size} days") {
                             BarChart(
-                                values = recent.map { it.totalSteps.toFloat() },
-                                labels = recent.map { dayLabel(it.date) },
+                                values = values,
+                                labels = remember(recent) { recent.map { dayLabel(it.date) } },
                                 color = StepsColor,
                                 labelEvery = 2,
-                                goal = goal.toFloat()
+                                goal = goal.toFloat(),
+                                description = barChartDescription("Steps per day, last ${recent.size} days", values, "steps", goal.toFloat())
                             )
                         }
                     }
                 }
-                item {
-                    ListCard(title = "Daily summaries", items = dailySummaries) { summary ->
-                        ValueRow(
-                            primary = longDate(summary.date),
-                            secondary = "HR avg ${summary.avgHeartRate.toInt()} bpm · ${summary.activeMinutes} active min",
-                            value = "${formatCount(summary.totalSteps)} steps",
-                            modifier = Modifier.clickable {
-                                runCatching { LocalDate.parse(summary.date) }.getOrNull()?.let(onDayClick)
+                listCardItems(
+                    title = "Daily summaries",
+                    items = dailySummaries,
+                    key = { it.date },
+                    rowContentType = "day"
+                ) { summary ->
+                    ValueRow(
+                        primary = longDate(summary.date),
+                        secondary = "HR avg ${summary.avgHeartRate.toInt()} bpm · ${summary.activeMinutes} active min",
+                        value = "${formatCount(summary.totalSteps)} steps",
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(onClickLabel = "Open day") {
+                                parseDate(summary.date)?.let(onDayClick)
                             }
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -210,7 +221,7 @@ private fun ReportRow(icon: ImageVector, color: Color, label: String, value: Str
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End)
             }
             Spacer(Modifier.height(2.dp))
             Text(sentence, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -229,7 +240,7 @@ private fun MonthCard(
 ) {
     val progress = remember(summaries, goal) {
         summaries.mapNotNull { s ->
-            runCatching { LocalDate.parse(s.date) }.getOrNull()?.let { it to s.totalSteps / goal.toFloat() }
+            parseDate(s.date)?.let { it to goalProgress(s.totalSteps, goal) }
         }.toMap()
     }
     val earliest = remember(summaries) {

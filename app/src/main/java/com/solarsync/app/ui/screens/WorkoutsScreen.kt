@@ -14,6 +14,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.style.TextOverflow
+import com.solarsync.app.domain.MAX_VALID_BPM
+import com.solarsync.app.domain.MIN_VALID_BPM
+import com.solarsync.app.domain.lineChartDescription
 import com.solarsync.app.domain.WorkoutSummary
 import com.solarsync.app.domain.durationText
 import com.solarsync.app.domain.formatCount
@@ -32,7 +38,7 @@ fun WorkoutsScreen(
     onBack: (() -> Unit)? = null,
     viewModel: WorkoutsViewModel = hiltViewModel()
 ) {
-    val workouts by viewModel.workouts.collectAsState()
+    val workouts by viewModel.workouts.collectAsStateWithLifecycle()
     WorkoutsContent(workouts = workouts, onBack = onBack)
 }
 
@@ -44,11 +50,13 @@ fun WorkoutsContent(
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now()
 ) {
-    var selected by remember { mutableStateOf<WorkoutSummary?>(null) }
+    // The id survives rotation and process death; the summary itself is looked up again from the list.
+    var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val selected = selectedId?.let { id -> workouts?.firstOrNull { it.workout.id == id } }
 
     selected?.let { summary ->
         ModalBottomSheet(
-            onDismissRequest = { selected = null },
+            onDismissRequest = { selectedId = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surface
         ) {
@@ -64,7 +72,7 @@ fun WorkoutsContent(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (workouts != null && workouts.isEmpty()) {
-                item {
+                item(key = "empty", contentType = "card") {
                     EmptyStateCard(
                         icon = Icons.Rounded.FitnessCenter,
                         color = ActiveColor,
@@ -73,8 +81,8 @@ fun WorkoutsContent(
                     )
                 }
             }
-            items(workouts.orEmpty(), key = { it.workout.id }) { summary ->
-                WorkoutCard(summary, today, onClick = { selected = summary })
+            items(workouts.orEmpty(), key = { it.workout.id }, contentType = { "workout" }) { summary ->
+                WorkoutCard(summary, today, onClick = { selectedId = summary.workout.id })
             }
         }
     }
@@ -82,7 +90,7 @@ fun WorkoutsContent(
 
 internal fun workoutWhen(startMs: Long, today: LocalDate): String {
     val start = Instant.ofEpochMilli(startMs).atZone(ZoneId.systemDefault())
-    val time = start.format(DateTimeFormatter.ofPattern("HH:mm"))
+    val time = start.format(WORKOUT_CLOCK)
     val day = start.toLocalDate()
     return when (day) {
         today -> "Today, $time"
@@ -104,7 +112,7 @@ internal fun WorkoutCard(
             IconChip(Icons.Rounded.FitnessCenter, ActiveColor, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(summary.workout.sportName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(summary.workout.sportName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     workoutWhen(summary.workout.startTime, today),
                     style = MaterialTheme.typography.bodySmall,
@@ -130,7 +138,7 @@ internal fun MetricRow(items: List<Pair<String, String>>, modifier: Modifier = M
         items.forEach { (label, value) ->
             Column(modifier = Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -139,10 +147,10 @@ internal fun MetricRow(items: List<Pair<String, String>>, modifier: Modifier = M
 @Composable
 fun WorkoutDetailContent(summary: WorkoutSummary, today: LocalDate, modifier: Modifier = Modifier) {
     val stats = summary.stats
-    val hr = summary.heartRates.filter { it.bpm > 0 }
+    val hr = remember(summary.heartRates) { summary.heartRates.filter { it.bpm in MIN_VALID_BPM..MAX_VALID_BPM } }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column {
-            Text(summary.workout.sportName, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(summary.workout.sportName, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 workoutWhen(summary.workout.startTime, today),
                 style = MaterialTheme.typography.bodyMedium,
@@ -163,13 +171,15 @@ fun WorkoutDetailContent(summary: WorkoutSummary, today: LocalDate, modifier: Mo
         )
         if (hr.size >= 2) {
             val end = summary.workout.endTime ?: hr.last().timestamp
+            val values = remember(hr) { hr.map { it.bpm.toFloat() } }
             LineAreaChart(
-                data = hr.map { it.bpm.toFloat() },
+                data = values,
+                description = lineChartDescription("Heart rate during workout", values, "bpm"),
                 color = HeartColor,
                 height = 160.dp,
                 xLabels = listOf(
-                    formatTime(hr.first().timestamp, java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
-                    formatTime(end, java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                    formatTime(hr.first().timestamp, WORKOUT_CLOCK),
+                    formatTime(end, WORKOUT_CLOCK)
                 )
             )
         } else {
@@ -186,3 +196,5 @@ fun WorkoutDetailContent(summary: WorkoutSummary, today: LocalDate, modifier: Mo
         )
     }
 }
+
+private val WORKOUT_CLOCK = DateTimeFormatter.ofPattern("HH:mm")

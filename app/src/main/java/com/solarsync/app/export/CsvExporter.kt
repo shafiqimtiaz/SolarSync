@@ -12,6 +12,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.inject.Inject
@@ -37,37 +38,48 @@ class CsvExporter @Inject constructor(
     private fun time(ms: Long?): String =
         ms?.let { timeFormat.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())) }.orEmpty()
 
-    /** Returns the zip file. Older exports in [cacheDir]/export are removed. */
-    suspend fun export(cacheDir: File): File {
-        val tables = buildTables()
-        return withContext(Dispatchers.IO) {
-            val dir = File(cacheDir, "export").apply { mkdirs() }
-            dir.listFiles()?.forEach { it.delete() }
-            val zip = File(dir, "solarsync-export-${LocalDate.now()}.zip")
+    /**
+     * Returns the zip file. Older exports in [cacheDir]/export are removed. Everything (queries, formatting,
+     * zipping) runs on the IO dispatcher, whatever dispatcher the caller is on.
+     */
+    suspend fun export(cacheDir: File): File = withContext(Dispatchers.IO) {
+        val dir = File(cacheDir, "export").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val zip = File(dir, "solarsync-export-${LocalDate.now()}.zip")
+        try {
             ZipOutputStream(zip.outputStream().buffered()).use { out ->
-                tables.forEach { (name, lines) ->
-                    out.putNextEntry(ZipEntry(name))
-                    out.write(lines.joinToString("\n", postfix = "\n").toByteArray())
-                    out.closeEntry()
-                }
+                writeEntry(out, "steps_hourly.csv", csvLine("hour_start", "steps", "run_steps", "walk_steps"),
+                    stepDao.getAll().asSequence().map { csvLine(time(it.timestamp), it.steps, it.runSteps, it.walkSteps) })
+                writeEntry(out, "steps_per_minute.csv", csvLine("minute", "steps"),
+                    minuteStepDao.getAll().asSequence().map { csvLine(time(it.timestamp), it.steps) })
+                writeEntry(out, "heart_rate.csv", csvLine("time", "bpm", "source"),
+                    heartRateDao.getAll().asSequence().map { csvLine(time(it.timestamp), it.bpm, if (it.source == 0) "live" else "history") })
+                writeEntry(out, "daily_summaries.csv",
+                    csvLine("date", "steps", "active_minutes", "avg_hr", "min_hr", "max_hr", "resting_hr"),
+                    dailySummaryDao.getAll().asSequence().map {
+                        csvLine(it.date, it.totalSteps, it.activeMinutes, "%.1f".format(Locale.US, it.avgHeartRate), it.minHeartRate, it.maxHeartRate, it.restingHeartRate)
+                    })
+                writeEntry(out, "workouts.csv", csvLine("sport", "start", "end"),
+                    workoutDao.getAll().asSequence().map { csvLine(it.sportName, time(it.startTime), time(it.endTime)) })
             }
-            zip
+        } catch (e: Exception) {
+            zip.delete() // never leave a half-written archive to be shared
+            throw e
         }
+        zip
     }
 
-    private suspend fun buildTables(): List<Pair<String, List<String>>> = listOf(
-        "steps_hourly.csv" to listOf(csvLine("hour_start", "steps", "run_steps", "walk_steps")) +
-            stepDao.getAll().map { csvLine(time(it.timestamp), it.steps, it.runSteps, it.walkSteps) },
-        "steps_per_minute.csv" to listOf(csvLine("minute", "steps")) +
-            minuteStepDao.getAll().map { csvLine(time(it.timestamp), it.steps) },
-        "heart_rate.csv" to listOf(csvLine("time", "bpm", "source")) +
-            heartRateDao.getAll().map { csvLine(time(it.timestamp), it.bpm, if (it.source == 0) "live" else "history") },
-        "daily_summaries.csv" to
-            listOf(csvLine("date", "steps", "active_minutes", "avg_hr", "min_hr", "max_hr", "resting_hr")) +
-            dailySummaryDao.getAll().map {
-                csvLine(it.date, it.totalSteps, it.activeMinutes, "%.1f".format(java.util.Locale.US, it.avgHeartRate), it.minHeartRate, it.maxHeartRate, it.restingHeartRate)
-            },
-        "workouts.csv" to listOf(csvLine("sport", "start", "end")) +
-            workoutDao.getAll().map { csvLine(it.sportName, time(it.startTime), time(it.endTime)) }
-    )
+    /** One CSV file in the zip, written line by line so a large history is never held as one big string. */
+    private fun writeEntry(out: ZipOutputStream, name: String, header: String, lines: Sequence<String>) {
+        out.putNextEntry(ZipEntry(name))
+        val writer = out.bufferedWriter(Charsets.UTF_8)
+        writer.write(header)
+        writer.write("\n")
+        lines.forEach {
+            writer.write(it)
+            writer.write("\n")
+        }
+        writer.flush() // flush the writer, not close: the zip stream stays open for the next entry
+        out.closeEntry()
+    }
 }

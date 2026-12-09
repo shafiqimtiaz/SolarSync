@@ -1,0 +1,44 @@
+# Hand-written baseline profile (HSPL = hot, startup, post-startup; rule format of androidx.profileinstaller).
+# Compose/AndroidX libraries bring their own profiles; these rules cover the app's own startup and main screens.
+
+# Process and window start
+HSPLcom/solarsync/app/SolarSyncApp;->**(**)**
+HSPLcom/solarsync/app/MainActivity;->**(**)**
+HSPLcom/solarsync/app/Hilt_**;->**(**)**
+HSPLcom/solarsync/app/di/**->**(**)**
+HSPLcom/solarsync/app/DaggerSolarSyncApp_HiltComponents_SingletonC**->**(**)**
+
+# Navigation graph, theme, shared components and the four tab screens
+HSPLcom/solarsync/app/ui/**->**(**)**
+HSPLcom/solarsync/app/ui/NavigationKt;->**(**)**
+HSPLcom/solarsync/app/ui/theme/**->**(**)**
+HSPLcom/solarsync/app/ui/components/**->**(**)**
+HSPLcom/solarsync/app/ui/components/ActivityRingsKt;->**(**)**
+HSPLcom/solarsync/app/ui/components/ChartsKt;->**(**)**
+HSPLcom/solarsync/app/ui/screens/DashboardScreenKt;->**(**)**
+HSPLcom/solarsync/app/ui/screens/HeartRateScreenKt;->**(**)**
+HSPLcom/solarsync/app/ui/screens/StepsScreenKt;->**(**)**
+HSPLcom/solarsync/app/ui/screens/TrendsScreenKt;->**(**)**
+
+# View models and state holders behind the screens
+HSPLcom/solarsync/app/viewmodel/**->**(**)**
+HSPLcom/solarsync/app/domain/**->**(**)**
+
+# Data layer: repository, settings, Room entities and DAOs
+HSPLcom/solarsync/app/repository/**->**(**)**
+HSPLcom/solarsync/app/settings/**->**(**)**
+HSPLcom/solarsync/app/data/**->**(**)**
+
+# BLE protocol parsing (runs for every packet) and connection management
+HSPLcom/solarsync/app/ble/LsProtocol;->**(**)**
+HSPLcom/solarsync/app/ble/SensorData**->**(**)**
+HSPLcom/solarsync/app/ble/HaylouConnectionManager**->**(**)**
+HSPLcom/solarsync/app/ble/BleDebugLog**->**(**)**
+
+# Classes that should be preloaded (startup) even if no method is hot
+Lcom/solarsync/app/MainActivity;
+Lcom/solarsync/app/SolarSyncApp;
+Lcom/solarsync/app/ui/screens/DashboardScreenKt;
+Lcom/solarsync/app/ui/components/ChartsKt;
+Lcom/solarsync/app/ble/LsProtocol;
+Lcom/solarsync/app/repository/SensorRepository;

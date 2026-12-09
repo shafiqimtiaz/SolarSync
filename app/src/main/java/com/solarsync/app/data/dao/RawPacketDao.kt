@@ -9,6 +9,14 @@ interface RawPacketDao {
     @Insert
     suspend fun insert(packet: RawPacketEntity)
 
+    /** One transaction for the whole batch. */
+    @Insert
+    suspend fun insertAll(packets: List<RawPacketEntity>)
+
+    /** The newest [limit] packets, newest first. */
+    @Query("SELECT * FROM raw_packets WHERE timestamp >= :sinceTs ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    suspend fun getRecentSince(sinceTs: Long, limit: Int): List<RawPacketEntity>
+
     @Query("SELECT COUNT(*) FROM raw_packets WHERE decoded = 0")
     fun unknownCount(): Flow<Int>
 

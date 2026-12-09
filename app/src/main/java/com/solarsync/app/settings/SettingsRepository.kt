@@ -24,6 +24,7 @@ data class WatchSettings(
     val hrMonitoring: Boolean
 )
 
+/** Settings kept in SharedPreferences (written with apply(), never commit()). The files are preloaded in SolarSyncApp. */
 @Singleton
 class SettingsRepository @Inject constructor(@ApplicationContext context: Context) {
 
@@ -47,9 +48,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val gender: StateFlow<Gender> = _gender.asStateFlow()
     fun setGender(v: Gender) = put(_gender, v) { putString(GENDER, v.name) }
 
-    private val _stepGoal = MutableStateFlow(prefs.getInt(STEP_GOAL, 8000))
+    // Never 0 or negative, whatever is in the preferences file: goals are divisors all over the UI.
+    private val _stepGoal = MutableStateFlow(prefs.getInt(STEP_GOAL, 8000).coerceIn(MIN_STEP_GOAL, MAX_STEP_GOAL))
     val stepGoal: StateFlow<Int> = _stepGoal.asStateFlow()
-    fun setStepGoal(v: Int) = put(_stepGoal, v) { putInt(STEP_GOAL, v) }
+    fun setStepGoal(v: Int) = v.coerceIn(MIN_STEP_GOAL, MAX_STEP_GOAL).let { goal -> put(_stepGoal, goal) { putInt(STEP_GOAL, goal) } }
 
     private val _metric = MutableStateFlow(prefs.getBoolean(METRIC, true))
     val metric: StateFlow<Boolean> = _metric.asStateFlow()
@@ -129,6 +131,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     }
 
     private companion object {
+        const val MIN_STEP_GOAL = 500
+        const val MAX_STEP_GOAL = 100_000
         const val PREFS_NAME = "solarsync_settings"
         const val HEIGHT_CM = "height_cm"
         const val WEIGHT_KG = "weight_kg"

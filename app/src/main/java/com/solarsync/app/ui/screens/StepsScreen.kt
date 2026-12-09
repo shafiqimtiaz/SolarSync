@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.domain.*
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.HeartColor
@@ -31,7 +32,7 @@ fun StepsScreen(
     onBack: (() -> Unit)? = null,
     viewModel: StepsViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
 
     StepsContent(
         state = state,
@@ -64,7 +65,7 @@ fun StepsContent(
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
+            item(key = "range", contentType = "toggle") {
                 SegmentedToggle(
                     options = StatsRange.entries.map { it to it.label },
                     selected = state.range,
@@ -80,7 +81,7 @@ fun StepsContent(
 private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit) {
     val steps = state.hourly
     if (steps.isEmpty() && state.todayTotal == 0) {
-        item {
+        item(key = "empty", contentType = "card") {
             EmptyStateCard(
                 icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
                 color = StepsColor,
@@ -93,7 +94,7 @@ private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit)
         return
     }
     val total = state.todayTotal
-    item {
+    item(key = "headline", contentType = "card") {
         HeadlineMetricCard(
             icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
             label = "Total today",
@@ -108,7 +109,7 @@ private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit)
             extra = {
                 Spacer(Modifier.height(12.dp))
                 LinearProgressIndicator(
-                    progress = { (total / state.goal.toFloat()).coerceIn(0f, 1f) },
+                    progress = { goalProgress(total, state.goal) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)
@@ -120,36 +121,44 @@ private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit)
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "${total * 100 / state.goal}% of ${formatCount(state.goal)} goal",
+                    text = "${goalPercent(total, state.goal)}% of ${formatCount(state.goal)} goal",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         )
     }
-    item { DistanceCaloriesRow(total, state) }
+    item(key = "distance", contentType = "card") { DistanceCaloriesRow(total, state) }
     if (steps.isNotEmpty()) {
-        item {
+        item(key = "chart", contentType = "card") {
+            val values = remember(steps) { steps.map { it.steps.coerceIn(0, MAX_STEPS_PER_HOUR).toFloat() } }
             ChartCard(title = "Steps per hour") {
                 BarChart(
-                    values = steps.map { it.steps.toFloat() },
-                    labels = steps.map { String.format(Locale.US, "%02d", it.hour) },
+                    values = values,
+                    labels = remember(steps) { steps.map { String.format(Locale.US, "%02d", it.hour) } },
                     color = StepsColor,
-                    labelEvery = if (steps.size > 12) 3 else 1
+                    labelEvery = if (steps.size > 12) 3 else 1,
+                    description = barChartDescription("Steps per hour today", values, "steps")
                 )
             }
         }
-        item {
-            ListCard(title = "Hourly breakdown", items = steps.asReversed().take(50)) { step ->
-                ValueRow(
-                    primary = formatTime(step.timestamp, DateTimeFormatter.ofPattern("HH:mm")),
-                    secondary = if (step.runSteps > 0 || step.walkSteps > 0) "Run ${step.runSteps} · Walk ${step.walkSteps}" else null,
-                    value = "${step.steps} steps"
-                )
-            }
+        listCardItems(
+            title = "Hourly breakdown",
+            items = steps.asReversed().take(HOURLY_ROWS),
+            key = { it.timestamp },
+            rowContentType = "hour"
+        ) { step ->
+            ValueRow(
+                primary = formatTime(step.timestamp, HOUR_TIME),
+                secondary = if (step.runSteps > 0 || step.walkSteps > 0) "Run ${step.runSteps} · Walk ${step.walkSteps}" else null,
+                value = "${step.steps} steps"
+            )
         }
     }
 }
+
+private const val HOURLY_ROWS = 50
+private val HOUR_TIME = DateTimeFormatter.ofPattern("HH:mm")
 
 private fun LazyListScope.periodItems(state: StepsUiState) {
     val days = state.range.days
@@ -160,7 +169,7 @@ private fun LazyListScope.periodItems(state: StepsUiState) {
     val from = state.today.minusDays(days - 1L)
     val stats = periodStats(stepsByDate, from, state.today, state.goal)
     if (stats.daysWithData == 0) {
-        item {
+        item(key = "empty", contentType = "card") {
             EmptyStateCard(
                 icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
                 color = StepsColor,
@@ -172,7 +181,7 @@ private fun LazyListScope.periodItems(state: StepsUiState) {
     }
     val week = state.range == StatsRange.WEEK
     val dates = (0 until days).map { from.plusDays(it.toLong()) }
-    item {
+    item(key = "headline", contentType = "card") {
         HeadlineMetricCard(
             icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
             label = "Total, last $days days",
@@ -196,7 +205,7 @@ private fun LazyListScope.periodItems(state: StepsUiState) {
             }
         )
     }
-    item {
+    item(key = "chart", contentType = "card") {
         ChartCard(title = "Steps per day", trailing = "Goal ${formatCount(state.goal)}") {
             BarChart(
                 values = dates.map { (stepsByDate[it] ?: 0).toFloat() },
@@ -205,11 +214,15 @@ private fun LazyListScope.periodItems(state: StepsUiState) {
                 },
                 color = StepsColor,
                 labelEvery = if (week) 1 else 5,
-                goal = state.goal.toFloat()
+                goal = state.goal.toFloat(),
+                description = barChartDescription(
+                    "Steps per day, last $days days",
+                    dates.map { (stepsByDate[it] ?: 0).toFloat() }, "steps", state.goal.toFloat()
+                )
             )
         }
     }
-    item { DistanceCaloriesRow(stats.totalSteps, state) }
+    item(key = "distance", contentType = "card") { DistanceCaloriesRow(stats.totalSteps, state) }
 }
 
 @Composable

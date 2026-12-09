@@ -15,8 +15,8 @@ android {
         applicationId = "com.solarsync.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -24,12 +24,21 @@ android {
         getByName("debug") {
             storeFile = file("debug.keystore")
         }
+        // Same key as debug on purpose: the app is sideloaded and must install over existing copies.
+        create("release") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {
@@ -41,12 +50,22 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+    lint {
+        // Version-bump advisories only; dependency versions are pinned on purpose (offline mirror, tested set).
+        disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
     }
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
         }
     }
+}
+
+composeCompiler {
+    // List/LocalDate and friends are immutable in practice; lets Compose skip recomposition on equal values.
+    stabilityConfigurationFile.set(layout.projectDirectory.file("compose_stability.conf"))
 }
 
 ksp {
@@ -57,6 +76,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.profileinstaller)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)

@@ -1,5 +1,6 @@
 package com.solarsync.app.viewmodel
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,10 +12,12 @@ import com.solarsync.app.domain.startMillis
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import java.time.LocalDate
 import javax.inject.Inject
 
+@Immutable
 data class DayDetailUiState(
     val date: LocalDate,
     val summary: DailySummaryEntity?,
@@ -33,24 +36,28 @@ class DayDetailViewModel @Inject constructor(
     settings: SettingsRepository
 ) : ViewModel() {
 
-    private val date: LocalDate = LocalDate.parse(checkNotNull(savedState.get<String>("date")))
+    // A malformed argument (it can only come from a hand-made deep link) falls back to today instead of crashing.
+    private val date: LocalDate = savedState.get<String>("date")
+        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
 
     private val body = combine(settings.stepGoal, settings.heightCm, settings.weightKg, settings.metric) { g, h, w, m ->
         listOf<Any>(g, h, w, m)
     }
 
     val state: StateFlow<DayDetailUiState?> = combine(
-        repository.getDailySummaries(400),
+        repository.observeDailySummary(date),
         repository.getHeartRateRange(date.startMillis(), date.endMillis()),
         repository.observeWorkoutsBetween(date.startMillis(), date.endMillis()).map { list -> list.map { repository.workoutSummary(it) } },
         body
-    ) { summaries, hr, workouts, b ->
+    ) { summary, hr, workouts, b ->
         DayDetailUiState(
             date = date,
-            summary = summaries.firstOrNull { it.date == date.toString() },
-            heartRates = hr.sortedBy { it.timestamp },
+            summary = summary,
+            heartRates = hr,
             workouts = workouts,
             goal = b[0] as Int, heightCm = b[1] as Int, weightKg = b[2] as Int, metric = b[3] as Boolean
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, WhileUiSubscribed, null)
 }

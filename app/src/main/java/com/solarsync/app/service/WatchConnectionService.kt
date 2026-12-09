@@ -12,6 +12,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -43,9 +44,12 @@ class WatchConnectionService : Service() {
     @Inject lateinit var repository: SensorRepository
     @Inject lateinit var settings: SettingsRepository
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate +
+            CoroutineExceptionHandler { _, e -> Log.e(TAG, "Service job failed", e) }
+    )
 
-    private var player: MediaPlayer? = null
+    @Volatile private var player: MediaPlayer? = null
     private var findPhoneJob: Job? = null
     private var connectedSince = 0L
     private var lastInactivityReminder = 0L
@@ -57,12 +61,18 @@ class WatchConnectionService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannels()
-        startInForeground()
+        if (!startInForeground()) return
 
         scope.launch {
             combine(repository.connectionState, repository.batteryLevel, repository.todaySteps) { state, battery, steps ->
-                buildNotification(state, battery, steps)
-            }.collect { notificationManager.notify(NOTIFICATION_ID, it) }
+                Triple(state, battery, steps)
+            }.collect { (state, battery, steps) ->
+                try {
+                    notificationManager.notify(NOTIFICATION_ID, buildNotification(state, battery, steps))
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Cannot update notification", e) // POST_NOTIFICATIONS revoked: keep running silently
+                }
+            }
         }
         scope.launch {
             repository.connectionState.collect { state ->
@@ -93,7 +103,7 @@ class WatchConnectionService : Service() {
             ACTION_STOP_FIND_PHONE -> stopFindPhone()
             null -> repository.autoConnectIfNeeded() // restarted by the system after the process was killed
         }
-        startInForeground()
+        if (!startInForeground()) return START_NOT_STICKY
         return START_STICKY
     }
 
@@ -105,16 +115,26 @@ class WatchConnectionService : Service() {
 
     // ---- Foreground notification ----
 
-    private fun startInForeground() {
+    /** Returns false (after asking the system to stop this service) when foreground start is not possible. */
+    private fun startInForeground(): Boolean {
+        // Android 14+ refuses a connectedDevice foreground service without a Bluetooth runtime permission.
+        if (!hasBluetoothConnectPermission(this)) {
+            Log.w(TAG, "No Bluetooth permission; stopping instead of starting in foreground")
+            stopSelf()
+            return false
+        }
         try {
             ServiceCompat.startForeground(
                 this, NOTIFICATION_ID,
                 buildNotification(repository.connectionState.value, repository.batteryLevel.value, repository.todaySteps.value),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
             )
+            return true
         } catch (e: Exception) {
-            Log.w(TAG, "Cannot start in foreground", e)
+            // SecurityException (permission), ForegroundServiceStartNotAllowedException (API 31+, background start)
+            Log.w(TAG, "Cannot start in foreground (${e.javaClass.simpleName})", e)
             stopSelf()
+            return false
         }
     }
 
@@ -124,6 +144,8 @@ class WatchConnectionService : Service() {
             is ConnectionState.ConnectedUnknownProtocol -> "Connected (unknown protocol)"
             is ConnectionState.Connecting -> "Connecting…"
             is ConnectionState.Reconnecting -> "Reconnecting…"
+            is ConnectionState.BluetoothOff -> "Bluetooth is off"
+            is ConnectionState.Error -> state.message
             else -> "Not connected"
         }
         val parts = listOfNotNull(
@@ -191,49 +213,84 @@ class WatchConnectionService : Service() {
     private fun startFindPhone() {
         stopFindPhone()
         try {
-            val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                setDataSource(this@WatchConnectionService, uri)
-                isLooping = true
-                prepare()
-                start()
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Cannot play find-phone alarm", e)
+            notificationManager.notify(
+                FIND_PHONE_NOTIFICATION_ID,
+                NotificationCompat.Builder(this, CHANNEL_FIND_PHONE)
+                    .setSmallIcon(R.drawable.ic_stat_watch)
+                    .setContentTitle("Your watch is looking for this phone")
+                    .setCategory(NotificationCompat.CATEGORY_ALARM)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setOngoing(true)
+                    .addAction(0, "Stop", servicePendingIntent(ACTION_STOP_FIND_PHONE, 2))
+                    .build()
+            )
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Cannot show find-phone notification", e)
         }
-        notificationManager.notify(
-            FIND_PHONE_NOTIFICATION_ID,
-            NotificationCompat.Builder(this, CHANNEL_FIND_PHONE)
-                .setSmallIcon(R.drawable.ic_stat_watch)
-                .setContentTitle("Your watch is looking for this phone")
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setOngoing(true)
-                .addAction(0, "Stop", servicePendingIntent(ACTION_STOP_FIND_PHONE, 2))
-                .build()
-        )
         findPhoneJob = scope.launch {
-            delay(FIND_PHONE_MAX_MS)
-            stopFindPhone()
+            val self = coroutineContext[Job]
+            try {
+                // Looking up the default ringtone queries the media provider: keep it off the main thread.
+                val candidates = withContext(Dispatchers.IO) { alarmCandidates() }
+                for (uri in candidates) {
+                    if (playAlarm(uri)) break
+                }
+                delay(FIND_PHONE_MAX_MS)
+            } finally {
+                // A restarted alarm has already replaced this job; only the current job cleans up after itself.
+                if (findPhoneJob === self) {
+                    findPhoneJob = null
+                    releasePlayer()
+                    notificationManager.cancel(FIND_PHONE_NOTIFICATION_ID)
+                }
+            }
         }
+    }
+
+    /** Alarm sound first, then the notification and ringtone sounds when the device has no default alarm. */
+    private fun alarmCandidates(): List<Uri> = listOfNotNull(
+        runCatching { RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM) }.getOrNull(),
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+        runCatching { RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_NOTIFICATION) }.getOrNull(),
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+    ).distinct()
+
+    /** Prepares and starts [uri] in a loop. Returns false (and releases the player) if it cannot be played. */
+    private suspend fun playAlarm(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val p = MediaPlayer()
+        player = p // published first so stopFindPhone() can release it even while it is still preparing
+        try {
+            p.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            p.setDataSource(this@WatchConnectionService, uri)
+            p.isLooping = true
+            p.prepare()
+            p.start()
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot play $uri", e)
+            runCatching { p.release() }
+            if (player === p) player = null
+            false
+        }
+    }
+
+    private fun releasePlayer() {
+        val p = player ?: return
+        player = null
+        try { p.stop() } catch (_: IllegalStateException) { }
+        p.release()
     }
 
     private fun stopFindPhone() {
         findPhoneJob?.cancel()
         findPhoneJob = null
-        player?.let {
-            try { it.stop() } catch (_: IllegalStateException) { }
-            it.release()
-        }
-        player = null
+        releasePlayer()
         notificationManager.cancel(FIND_PHONE_NOTIFICATION_ID)
     }
 
@@ -300,13 +357,17 @@ class WatchConnectionService : Service() {
         private const val WEATHER_INTERVAL_MS = 2L * HOUR_MS
         private const val WEATHER_RETRY_MS = 15L * 60 * 1000
 
-        /** Start the keep-alive service (no-op without Bluetooth permission). */
+        /**
+         * Start the keep-alive service (no-op without Bluetooth permission).
+         * From the background, Android 12+ may refuse with ForegroundServiceStartNotAllowedException: that is
+         * logged and skipped, and the next app open (MainActivity -> autoConnectIfNeeded) tries again.
+         */
         fun start(context: Context) {
             if (!hasBluetoothConnectPermission(context)) return
             try {
                 ContextCompat.startForegroundService(context, Intent(context, WatchConnectionService::class.java))
             } catch (e: Exception) {
-                Log.w(TAG, "Cannot start service", e)
+                Log.w(TAG, "Cannot start service from here (${e.javaClass.simpleName}); will retry on next app open", e)
             }
         }
 

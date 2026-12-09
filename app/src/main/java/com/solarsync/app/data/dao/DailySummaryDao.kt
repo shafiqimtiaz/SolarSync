@@ -15,6 +15,9 @@ interface DailySummaryDao {
     @Query("SELECT * FROM daily_summary WHERE date = :date")
     suspend fun getByDate(date: String): DailySummaryEntity?
 
+    @Query("SELECT * FROM daily_summary WHERE date = :date")
+    fun observeByDate(date: String): Flow<DailySummaryEntity?>
+
     @Query("SELECT * FROM daily_summary ORDER BY date DESC LIMIT 1")
     fun getLatest(): Flow<DailySummaryEntity?>
 

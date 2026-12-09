@@ -10,7 +10,10 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import javax.inject.Singleton
 
@@ -60,6 +63,8 @@ object AppModule {
     @Provides
     @Singleton
     fun provideCoroutineScope(): CoroutineScope {
-        return CoroutineScope(SupervisorJob())
+        // Default dispatcher (never Main). A failure in one background job is logged instead of crashing the app.
+        val handler = CoroutineExceptionHandler { _, e -> Log.e("SolarSync", "Background job failed", e) }
+        return CoroutineScope(SupervisorJob() + Dispatchers.Default + handler)
     }
 }

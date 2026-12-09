@@ -19,7 +19,12 @@ fun formatCount(n: Int): String = String.format(Locale.US, "%,d", n)
 
 /** Day / Week / Month switch on the Heart and Steps screens. */
 enum class StatsRange(val label: String, val days: Int) {
-    DAY("Day", 1), WEEK("Week", 7), MONTH("Month", 30)
+    DAY("Day", 1), WEEK("Week", 7), MONTH("Month", 30);
+
+    companion object {
+        /** The range called [name], or [DAY] for anything unknown (e.g. restored state from another version). */
+        fun fromName(name: String?): StatsRange = entries.firstOrNull { it.name == name } ?: DAY
+    }
 }
 
 fun LocalDate.startMillis(zone: ZoneId = ZoneId.systemDefault()): Long = atStartOfDay(zone).toInstant().toEpochMilli()
@@ -253,4 +258,16 @@ fun relativeTimeText(nowMs: Long, thenMs: Long): String {
         minutes < 24 * 60 -> "${minutes / 60} h ago"
         else -> "${minutes / (24 * 60)} d ago"
     }
+}
+
+// ---- Battery ----
+
+/** Percent lost per hour between the first and last reading; null with fewer than two readings or no drop. */
+fun batteryDrainPerHour(history: List<com.solarsync.app.data.entity.BatteryEntity>): Float? {
+    if (history.size < 2) return null
+    val oldest = history.minBy { it.timestamp }
+    val newest = history.maxBy { it.timestamp }
+    val hours = (newest.timestamp - oldest.timestamp) / (1000f * 60 * 60)
+    val drop = oldest.percent - newest.percent
+    return if (hours > 0f && drop > 0) drop / hours else null
 }

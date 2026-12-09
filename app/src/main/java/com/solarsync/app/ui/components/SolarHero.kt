@@ -6,13 +6,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -25,8 +28,8 @@ import java.util.Locale
 
 enum class DayPhase(val top: Color, val mid: Color, val glow: Color) {
     Dawn(Color(0xFFC4516F), Color(0xFF5E2A4B), Color(0xFFFFC38A)),
-    Day(Color(0xFFC96A1E), Color(0xFF6E3513), Color(0xFFFFE08A)),
-    Dusk(Color(0xFFCB5A2E), Color(0xFF3F2766), Color(0xFFFFA06B)),
+    Day(Color(0xFFB85A14), Color(0xFF6E3513), Color(0xFFFFE08A)),
+    Dusk(Color(0xFFBC4F26), Color(0xFF3F2766), Color(0xFFFFA06B)),
     Night(Color(0xFF232A78), Color(0xFF111641), Color(0xFFB8C7FF))
 }
 
@@ -54,22 +57,21 @@ fun SolarHero(
     content: @Composable ColumnScope.() -> Unit = {}
 ) {
     val phase = dayPhaseFor(hour)
+    val skyBrush = remember(phase) { Brush.verticalGradient(listOf(phase.top, phase.mid, DeepSpace)) }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(phase.top, phase.mid, DeepSpace)))
-            .drawBehind {
+            .background(skyBrush)
+            .drawWithCache {
+                // A static glow: built once per size, never animated.
                 val radius = size.width * 0.55f
                 val center = Offset(size.width * 0.92f, size.height * 0.04f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(phase.glow.copy(alpha = 0.55f), phase.glow.copy(alpha = 0f)),
-                        center = center,
-                        radius = radius
-                    ),
-                    radius = radius,
-                    center = center
+                val glow = Brush.radialGradient(
+                    colors = listOf(phase.glow.copy(alpha = 0.55f), phase.glow.copy(alpha = 0f)),
+                    center = center,
+                    radius = radius
                 )
+                onDrawBehind { drawCircle(brush = glow, radius = radius, center = center) }
             }
             .statusBarsPadding()
             .padding(horizontal = ScreenGutter)
@@ -85,7 +87,7 @@ fun SolarHero(
                 Text(
                     text = date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH)),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.78f)
+                    color = Color.White.copy(alpha = 0.9f)
                 )
             }
             topActions()
@@ -108,7 +110,10 @@ fun ConnectionChip(
         shape = CircleShape,
         color = Color.Black.copy(alpha = 0.28f),
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-        modifier = modifier.clip(CircleShape).clickable(onClick = onClick)
+        modifier = modifier
+            .minimumInteractiveComponentSize() // 48 dp touch target around the 36 dp pill
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),

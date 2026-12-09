@@ -11,6 +11,13 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.solarsync.app.ui.theme.CardBorder
 
 val ScreenGutter = 16.dp
@@ -39,11 +47,10 @@ fun SolarCard(
 ) {
     val shape = MaterialTheme.shapes.large
     val surface = MaterialTheme.colorScheme.surface
-    val background = if (accent == null) {
-        Modifier
-    } else {
-        Modifier.background(Brush.linearGradient(listOf(accent.copy(alpha = 0.20f), Color.Transparent)))
+    val brush = remember(accent) {
+        accent?.let { Brush.linearGradient(listOf(it.copy(alpha = 0.20f), Color.Transparent)) }
     }
+    val background = if (brush == null) Modifier else Modifier.background(brush)
     val body: @Composable () -> Unit = {
         Column(modifier = background.padding(contentPadding), content = content)
     }
@@ -87,7 +94,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: String? 
             text = text,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).semantics { heading() }
         )
         if (trailing != null) {
             Text(
@@ -129,11 +136,11 @@ fun StatTile(
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(
+            FitText(
                 text = value,
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                modifier = Modifier.weight(1f, fill = false)
             )
             Spacer(Modifier.width(4.dp))
             Text(
@@ -217,10 +224,11 @@ fun ScreenHeader(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
+    val headerBrush = remember(accent) { Brush.verticalGradient(listOf(accent.copy(alpha = 0.30f), Color.Transparent)) }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.30f), Color.Transparent)))
+            .background(headerBrush)
     ) {
         Row(
             modifier = Modifier
@@ -244,7 +252,8 @@ fun ScreenHeader(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() }
                 )
             }
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
@@ -326,3 +335,33 @@ fun StatusBanner(
         }
     }
 }
+
+/**
+ * A single-line number that shrinks (10% at a time, down to 14 sp) until it fits the width it is given,
+ * so large values and large system font sizes never clip.
+ */
+@Composable
+fun FitText(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified
+) {
+    var fitted by remember(text, style) { mutableStateOf(style) }
+    Text(
+        text = text,
+        style = fitted,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier,
+        onTextLayout = { result ->
+            val size = fitted.fontSize
+            if (result.didOverflowWidth && size.isSp && size.value > MIN_FIT_SP) {
+                fitted = fitted.copy(fontSize = (size.value * 0.9f).coerceAtLeast(MIN_FIT_SP).sp)
+            }
+        }
+    )
+}
+
+private const val MIN_FIT_SP = 14f

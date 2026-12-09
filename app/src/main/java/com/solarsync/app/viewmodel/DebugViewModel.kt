@@ -8,6 +8,8 @@ import com.solarsync.app.ble.describe
 import com.solarsync.app.ble.parseHex
 import com.solarsync.app.repository.SensorRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -35,7 +37,8 @@ class DebugViewModel @Inject constructor(
         return if (connectionManager.sendRaw(characteristic, bytes)) null else "Not connected"
     }
 
-    suspend fun buildExport(appVersion: String): String {
+    /** Builds the shareable log text on the Default dispatcher (it can be large). */
+    suspend fun buildExport(appVersion: String): String = withContext(Dispatchers.Default) {
         val device = savedDevice.value
         val sb = StringBuilder()
         sb.append("SolarSync BLE log\n")
@@ -61,7 +64,7 @@ class DebugViewModel @Inject constructor(
                 .append(if (it.decoded) " decoded" else " UNKNOWN")
                 .append('\n')
         }
-        return sb.toString()
+        sb.toString()
     }
 
     private companion object {

@@ -2,9 +2,12 @@ package com.solarsync.app.weather
 
 import com.solarsync.app.ble.WeatherDay
 import com.solarsync.app.ble.WeatherForecast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -48,41 +51,59 @@ object WmoMapping {
     }
 }
 
-/** Open-Meteo lookup via HttpURLConnection + org.json. */
+/** Open-Meteo lookup via HttpURLConnection + org.json. Never throws: every failure is a null result. */
 object WeatherClient {
     private const val TIMEOUT_MS = 10_000
+    private const val MAX_RESPONSE_CHARS = 256 * 1024
 
-    /** Null on any failure (offline, unknown city, bad payload). */
-    suspend fun fetch(city: String): WeatherForecast? = withContext(Dispatchers.IO) {
+    /** Null on any failure (offline, unknown city, non-200, malformed payload). */
+    suspend fun fetch(city: String, http: (String) -> String = ::get): WeatherForecast? = withContext(Dispatchers.IO) {
+        if (city.isBlank()) return@withContext null
         try {
-            val geo = JSONObject(get("https://geocoding-api.open-meteo.com/v1/search?name=${URLEncoder.encode(city.trim(), "UTF-8")}&count=1"))
-            val place = geo.optJSONArray("results")?.optJSONObject(0) ?: return@withContext null
-            val lat = place.getDouble("latitude")
-            val lon = place.getDouble("longitude")
-            val forecast = JSONObject(
-                get(
+            val geocoding = http("https://geocoding-api.open-meteo.com/v1/search?name=${URLEncoder.encode(city.trim(), "UTF-8")}&count=1")
+            val (lat, lon) = parseLocation(geocoding) ?: return@withContext null
+            parseForecast(
+                http(
                     "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
                         "&current=temperature_2m,weather_code,is_day" +
                         "&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto"
                 )
             )
-            val current = forecast.getJSONObject("current")
-            val daily = forecast.getJSONObject("daily")
-            val codes = daily.getJSONArray("weather_code")
-            val maxes = daily.getJSONArray("temperature_2m_max")
-            val mins = daily.getJSONArray("temperature_2m_min")
-            WeatherForecast(
-                type = WmoMapping.toWatchType(current.getInt("weather_code"), current.getInt("is_day") == 1),
-                currentTemp = current.getDouble("temperature_2m").roundToInt(),
-                maxTemp = maxes.getDouble(0).roundToInt(),
-                minTemp = mins.getDouble(0).roundToInt(),
-                nextDays = (1..3).map {
-                    WeatherDay(WmoMapping.toWatchType(codes.getInt(it)), maxes.getDouble(it).roundToInt(), mins.getDouble(it).roundToInt())
-                }
-            )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            // IOException (no network, timeout, HTTP error), SecurityException, anything unexpected
             null
         }
+    }
+
+    /** First match of a geocoding response as (latitude, longitude); null if there is none or it is malformed. */
+    fun parseLocation(json: String): Pair<Double, Double>? = try {
+        val place = JSONObject(json).optJSONArray("results")?.optJSONObject(0)
+        if (place == null) null else place.getDouble("latitude") to place.getDouble("longitude")
+    } catch (e: JSONException) {
+        null
+    }
+
+    /** Today plus the next three days from a forecast response; null if anything is missing or malformed. */
+    fun parseForecast(json: String): WeatherForecast? = try {
+        val forecast = JSONObject(json)
+        val current = forecast.getJSONObject("current")
+        val daily = forecast.getJSONObject("daily")
+        val codes = daily.getJSONArray("weather_code")
+        val maxes = daily.getJSONArray("temperature_2m_max")
+        val mins = daily.getJSONArray("temperature_2m_min")
+        WeatherForecast(
+            type = WmoMapping.toWatchType(current.getInt("weather_code"), current.optInt("is_day", 1) == 1),
+            currentTemp = current.getDouble("temperature_2m").roundToInt(),
+            maxTemp = maxes.getDouble(0).roundToInt(),
+            minTemp = mins.getDouble(0).roundToInt(),
+            nextDays = (1..3).map {
+                WeatherDay(WmoMapping.toWatchType(codes.getInt(it)), maxes.getDouble(it).roundToInt(), mins.getDouble(it).roundToInt())
+            }
+        )
+    } catch (e: JSONException) {
+        null
     }
 
     private fun get(url: String): String {
@@ -90,8 +111,20 @@ object WeatherClient {
         try {
             conn.connectTimeout = TIMEOUT_MS
             conn.readTimeout = TIMEOUT_MS
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) throw java.io.IOException("HTTP ${conn.responseCode}")
-            return conn.inputStream.bufferedReader().use { it.readText() }
+            conn.useCaches = false
+            conn.setRequestProperty("Accept", "application/json")
+            val code = conn.responseCode
+            if (code != HttpURLConnection.HTTP_OK) throw IOException("HTTP $code")
+            return conn.inputStream.bufferedReader().use { reader ->
+                val out = StringBuilder()
+                val buffer = CharArray(4096)
+                while (out.length < MAX_RESPONSE_CHARS) {
+                    val n = reader.read(buffer)
+                    if (n < 0) break
+                    out.append(buffer, 0, n)
+                }
+                out.toString()
+            }
         } finally {
             conn.disconnect()
         }

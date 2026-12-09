@@ -40,6 +40,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.solarsync.app.MainActivity
 import com.solarsync.app.domain.formatCount
+import com.solarsync.app.domain.goalProgress
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
 import com.solarsync.app.ui.theme.DarkSurface
@@ -50,7 +51,11 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -59,7 +64,8 @@ interface WidgetEntryPoint {
     fun settings(): SettingsRepository
 }
 
-data class WidgetData(val steps: Int, val goal: Int, val avgHeartRate: Int, val battery: Int?)
+/** [ring] is drawn ahead of time so composition does no work. */
+data class WidgetData(val steps: Int, val goal: Int, val avgHeartRate: Int, val battery: Int?, val ring: Bitmap)
 
 /** 2x2 home-screen widget: today's steps as a ring, average heart rate and watch battery. */
 class SolarWidget : GlanceAppWidget() {
@@ -67,18 +73,31 @@ class SolarWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Single
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val entry = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java)
-        val repository = entry.repository()
-        val stats = repository.getTodayStats()
-        val battery = repository.batteryLevel.value ?: repository.getLatestBattery().first()?.percent
-        val data = WidgetData(stats.totalSteps, entry.settings().stepGoal.value, stats.avgHeartRate.toInt(), battery)
+        // Database reads and bitmap drawing happen here, off the main thread, before any content is provided.
+        val data = withContext(Dispatchers.IO) {
+            val entry = EntryPointAccessors.fromApplication(context.applicationContext, WidgetEntryPoint::class.java)
+            val repository = entry.repository()
+            val stats = repository.getTodayStats()
+            val battery = repository.batteryLevel.value ?: repository.getLatestBattery().first()?.percent
+            val goal = entry.settings().stepGoal.value
+            WidgetData(stats.totalSteps, goal, stats.avgHeartRate.toInt(), battery, ringBitmap(goalProgress(stats.totalSteps, goal)))
+        }
         provideContent { GlanceTheme { WidgetContent(data) } }
     }
 
     companion object {
-        /** Redraws every placed widget; safe to call when there is none. */
+        /**
+         * Redraws every placed widget; safe to call when there is none. The repository throttles calls to at
+         * most one a minute (see SensorRepository.widgetTrigger).
+         */
         suspend fun refresh(context: Context) {
-            runCatching { SolarWidget().updateAll(context) }
+            try {
+                SolarWidget().updateAll(context)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("SolarWidget", "Widget update failed", e)
+            }
         }
     }
 }
@@ -104,7 +123,7 @@ private fun WidgetContent(data: WidgetData) {
     ) {
         Box(contentAlignment = Alignment.Center, modifier = GlanceModifier.size(84.dp)) {
             Image(
-                provider = ImageProvider(ringBitmap(data.steps / data.goal.coerceAtLeast(1).toFloat())),
+                provider = ImageProvider(data.ring),
                 contentDescription = "${formatCount(data.steps)} of ${formatCount(data.goal)} steps",
                 modifier = GlanceModifier.size(84.dp)
             )

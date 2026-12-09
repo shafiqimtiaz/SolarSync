@@ -6,7 +6,10 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -18,6 +21,11 @@ import java.nio.ByteOrder
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
+/**
+ * Owns the GATT connection to the watch. Every BLE call here is guarded: [hasBluetoothConnectPermission] is
+ * checked before connecting and a [SecurityException] from any call (permission revoked while running)
+ * ends in [ConnectionState.Error], never a crash. Hence the lint suppression for the permission check.
+ */
 @SuppressLint("MissingPermission")
 class HaylouConnectionManager(private val context: Context) {
 
@@ -41,6 +49,7 @@ class HaylouConnectionManager(private val context: Context) {
         private const val BASE_BACKOFF_MS = 2_000L
         private const val MAX_BACKOFF_MS = 60_000L
         private const val OP_TIMEOUT_MS = 5_000L
+        private const val PERMISSION_MESSAGE = "Bluetooth permission is required — allow Nearby devices in app settings"
 
         // Command ids used for outgoing requests
         const val CMD_PAIRING: Int = 0x20
@@ -64,11 +73,13 @@ class HaylouConnectionManager(private val context: Context) {
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
-    private val _sensorData = MutableSharedFlow<SensorData>(extraBufferCapacity = 256)
+    // GATT callbacks arrive on Binder threads, so packet parsing and these emissions never touch the main
+    // thread. Collectors (repository, service) hop to their own dispatchers.
+    private val _sensorData = MutableSharedFlow<SensorData>(extraBufferCapacity = 512)
     val sensorData: SharedFlow<SensorData> = _sensorData.asSharedFlow()
 
     /** Every received packet (all characteristics), for the raw_packets table. */
-    private val _rawPackets = MutableSharedFlow<RawPacket>(extraBufferCapacity = 256)
+    private val _rawPackets = MutableSharedFlow<RawPacket>(extraBufferCapacity = 512)
     val rawPackets: SharedFlow<RawPacket> = _rawPackets.asSharedFlow()
 
     private val _silentMode = MutableStateFlow<Boolean?>(null)
@@ -101,10 +112,19 @@ class HaylouConnectionManager(private val context: Context) {
     private val _writableCharacteristics = MutableStateFlow<List<GattCharInfo>>(emptyList())
     val writableCharacteristics: StateFlow<List<GattCharInfo>> = _writableCharacteristics.asStateFlow()
 
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    // Timers and reconnects run on Default; GATT state is only touched through volatile fields and flows.
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default +
+            CoroutineExceptionHandler { _, e -> Log.e(TAG, "Connection job failed", e) }
+    )
 
-    private var isScanning = false
-    private var activeScanCallback: ScanCallback? = null
+    @Volatile private var isScanning = false
+    @Volatile private var activeScanCallback: ScanCallback? = null
+
+    private val bluetoothOnEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Emits each time the Bluetooth adapter is switched on (the repository reconnects if auto-connect is on). */
+    val bluetoothTurnedOn: SharedFlow<Unit> = bluetoothOnEvents.asSharedFlow()
 
     // Reconnect state
     private val connectGeneration = AtomicInteger(0)
@@ -112,7 +132,7 @@ class HaylouConnectionManager(private val context: Context) {
     /** True after an explicit disconnect() until the next connect; auto-connect respects it. */
     val isUserDisconnected: Boolean get() = userDisconnected
     @Volatile private var reconnectAttempt = 0
-    private var reconnectJob: Job? = null
+    @Volatile private var reconnectJob: Job? = null
 
     // GATT operation queue (Android allows only one outstanding GATT operation)
     private sealed class GattOp {
@@ -124,6 +144,56 @@ class HaylouConnectionManager(private val context: Context) {
     private val opQueue = ArrayDeque<GattOp>()
     private var opInFlight = false
     private var opToken = 0
+
+    private val bluetoothStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> onBluetoothOff()
+                BluetoothAdapter.STATE_ON -> onBluetoothOn()
+            }
+        }
+    }
+
+    init {
+        if (bluetoothAdapter?.isEnabled == false) _connectionState.value = ConnectionState.BluetoothOff
+        // The singleton lives as long as the process, so this receiver is never unregistered.
+        ContextCompat.registerReceiver(
+            context, bluetoothStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+    }
+
+    /** Adapter switched off: stop everything, including the reconnect loop. The saved watch is kept. */
+    private fun onBluetoothOff() {
+        debugLog.info("Bluetooth turned off")
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectAttempt = 0
+        connectGeneration.incrementAndGet() // late GATT callbacks of the old connection are ignored
+        stopScan()
+        cleanUp()
+        _connectionState.value = ConnectionState.BluetoothOff
+    }
+
+    private fun onBluetoothOn() {
+        debugLog.info("Bluetooth turned on")
+        if (_connectionState.value is ConnectionState.BluetoothOff) _connectionState.value = ConnectionState.Disconnected
+        bluetoothOnEvents.tryEmit(Unit)
+    }
+
+    /** A BLE call failed because the permission was revoked while we were running. */
+    private fun onSecurityException(e: SecurityException) {
+        Log.w(TAG, "Bluetooth permission missing", e)
+        debugLog.info("Bluetooth permission error: ${e.message}")
+        connectGeneration.incrementAndGet()
+        reconnectJob?.cancel()
+        reconnectJob = null
+        isScanning = false
+        activeScanCallback = null
+        cleanUp()
+        _connectionState.value = ConnectionState.Error(PERMISSION_MESSAGE)
+    }
 
     private fun loadSavedDevice(): SavedDevice? {
         val address = prefs.getString(PREF_ADDRESS, null) ?: return null
@@ -185,15 +255,14 @@ class HaylouConnectionManager(private val context: Context) {
             return
         }
         if (bluetoothAdapter?.isEnabled == false) {
-            _connectionState.value = ConnectionState.Error("Bluetooth is off")
+            _connectionState.value = ConnectionState.BluetoothOff
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
         ) {
-            _connectionState.value =
-                ConnectionState.Error("Bluetooth permission is required — allow Nearby devices in app settings")
+            _connectionState.value = ConnectionState.Error(PERMISSION_MESSAGE)
             return
         }
         isScanning = true
@@ -207,7 +276,11 @@ class HaylouConnectionManager(private val context: Context) {
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val address = result.device.address ?: return
-                val name = result.scanRecord?.deviceName ?: result.device.name
+                val name = result.scanRecord?.deviceName ?: try {
+                    result.device.name
+                } catch (e: SecurityException) {
+                    null
+                }
                 _discoveredDevices.update { list ->
                     val index = list.indexOfFirst { it.address == address }
                     if (index >= 0) {
@@ -240,7 +313,13 @@ class HaylouConnectionManager(private val context: Context) {
         scope.launch {
             delay(30_000)
             if (isScanning && activeScanCallback === callback) {
-                bleScanner.stopScan(callback)
+                try {
+                    bleScanner.stopScan(callback)
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "stopScan without permission", e)
+                } catch (e: IllegalStateException) {
+                    Log.w(TAG, "stopScan while Bluetooth is off", e)
+                }
                 activeScanCallback = null
                 isScanning = false
                 // Keep the found list so the user can still pick a device.
@@ -261,6 +340,8 @@ class HaylouConnectionManager(private val context: Context) {
                 scanner?.stopScan(callback)
             } catch (e: SecurityException) {
                 Log.w(TAG, "stopScan without permission", e)
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "stopScan while Bluetooth is off", e)
             }
         }
         activeScanCallback = null
@@ -289,6 +370,14 @@ class HaylouConnectionManager(private val context: Context) {
 
     private fun connect(device: BluetoothDevice) {
         cleanUp()
+        if (bluetoothAdapter?.isEnabled == false) {
+            _connectionState.value = ConnectionState.BluetoothOff
+            return
+        }
+        if (!hasBluetoothConnectPermission(context)) {
+            _connectionState.value = ConnectionState.Error(PERMISSION_MESSAGE)
+            return
+        }
         val generation = connectGeneration.incrementAndGet()
         val attempt = reconnectAttempt
         if (attempt == 0) {
@@ -303,7 +392,11 @@ class HaylouConnectionManager(private val context: Context) {
                     BluetoothProfile.STATE_CONNECTED -> {
                         Log.d(TAG, "Connected, discovering services...")
                         debugLog.info("Connected (status=$status), discovering services")
-                        gatt.discoverServices()
+                        try {
+                            gatt.discoverServices()
+                        } catch (e: SecurityException) {
+                            onSecurityException(e)
+                        }
                     }
                     BluetoothProfile.STATE_DISCONNECTED -> {
                         debugLog.info("Disconnected (status=$status)")
@@ -320,12 +413,23 @@ class HaylouConnectionManager(private val context: Context) {
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
                 if (generation != connectGeneration.get()) return
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    _connectionState.value = ConnectionState.Error("Service discovery failed: $status")
+                    debugLog.info("Service discovery failed: $status")
+                    // Dropping the link makes onConnectionStateChange schedule a reconnect.
+                    try {
+                        gatt.disconnect()
+                    } catch (e: SecurityException) {
+                        onSecurityException(e)
+                    }
                     return
                 }
                 reconnectAttempt = 0
 
-                dumpServices(gatt)
+                try {
+                    dumpServices(gatt)
+                } catch (e: SecurityException) {
+                    onSecurityException(e)
+                    return
+                }
 
                 // General service
                 val generalService = gatt.getService(SERVICE_GENERAL)
@@ -393,17 +497,19 @@ class HaylouConnectionManager(private val context: Context) {
         }
 
         try {
-            gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-            } else {
-                device.connectGatt(context, false, callback)
-            }
+            val newGatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+            gatt = newGatt
+            if (newGatt == null) _connectionState.value = ConnectionState.Error("Could not start the connection")
         } catch (e: SecurityException) {
-            _connectionState.value = ConnectionState.Error("Bluetooth connect permission is required")
+            onSecurityException(e)
         }
     }
 
     private fun scheduleReconnect() {
+        if (bluetoothAdapter?.isEnabled == false) {
+            _connectionState.value = ConnectionState.BluetoothOff
+            return
+        }
         val saved = _savedDevice.value
         if (saved == null) {
             _connectionState.value = ConnectionState.Disconnected
@@ -473,6 +579,9 @@ class HaylouConnectionManager(private val context: Context) {
 
             val started = try {
                 execute(op)
+            } catch (e: SecurityException) {
+                onSecurityException(e)
+                false
             } catch (e: Exception) {
                 Log.w(TAG, "GATT operation threw", e)
                 false
@@ -675,13 +784,21 @@ class HaylouConnectionManager(private val context: Context) {
         reconnectJob = null
         connectGeneration.incrementAndGet()
         stopScan()
-        gatt?.disconnect()
+        try {
+            gatt?.disconnect()
+        } catch (e: SecurityException) {
+            Log.w(TAG, "disconnect without permission", e)
+        }
         cleanUp()
         _connectionState.value = ConnectionState.Disconnected
     }
 
     private fun cleanUp() {
-        gatt?.close()
+        try {
+            gatt?.close()
+        } catch (e: SecurityException) {
+            Log.w(TAG, "close without permission", e)
+        }
         gatt = null
         generalWriteChar = null
         generalNotifyChar = null
@@ -727,6 +844,8 @@ class HaylouConnectionManager(private val context: Context) {
         object Scanning : ConnectionState()
         object Connecting : ConnectionState()
         object Connected : ConnectionState()
+        /** Bluetooth is switched off; the saved watch is reconnected when it comes back on. */
+        object BluetoothOff : ConnectionState()
         /** Connected, but the known 000055ff service was not found. */
         object ConnectedUnknownProtocol : ConnectionState()
         data class Reconnecting(val attempt: Int) : ConnectionState()

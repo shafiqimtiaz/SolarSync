@@ -2,6 +2,7 @@ package com.solarsync.app.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.History
@@ -9,8 +10,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
@@ -31,14 +33,14 @@ fun DayDetailScreen(
     onBack: () -> Unit,
     viewModel: DayDetailViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     state?.let { DayDetailContent(it, onBack) }
 }
 
 @Composable
 fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
     val steps = state.summary?.totalSteps ?: 0
-    val hr = state.heartRates.filter { it.bpm > 0 }
+    val hr = remember(state.heartRates) { state.heartRates.filter { it.bpm in MIN_VALID_BPM..MAX_VALID_BPM } }
     val nothing = steps == 0 && hr.isEmpty() && state.workouts.isEmpty()
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
@@ -53,7 +55,7 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (nothing) {
-                item {
+                item(key = "empty", contentType = "card") {
                     EmptyStateCard(
                         icon = Icons.Rounded.History,
                         color = SleepColor,
@@ -63,7 +65,7 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
                 }
                 return@LazyColumn
             }
-            item {
+            item(key = "steps", contentType = "card") {
                 val (distance, unit) = distanceText(steps, state.heightCm, state.metric)
                 HeadlineMetricCard(
                     icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
@@ -79,7 +81,7 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
                     extra = {
                         Spacer(Modifier.height(12.dp))
                         LinearProgressIndicator(
-                            progress = { (steps / state.goal.toFloat()).coerceIn(0f, 1f) },
+                            progress = { goalProgress(steps, state.goal) },
                             modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
                             color = StepsColor,
                             trackColor = StepsColor.copy(alpha = 0.18f),
@@ -88,7 +90,7 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "${steps * 100 / state.goal}% of ${formatCount(state.goal)} goal",
+                            "${goalPercent(steps, state.goal)}% of ${formatCount(state.goal)} goal",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -96,7 +98,7 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
                 )
             }
             if (hr.isNotEmpty()) {
-                item {
+                item(key = "heart", contentType = "card") {
                     val summary = state.summary
                     ChartCard(title = "Heart rate", trailing = "${hr.size} readings") {
                         MetricRow(
@@ -109,8 +111,10 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
                         )
                         if (hr.size >= 2) {
                             Spacer(Modifier.height(16.dp))
+                            val values = remember(hr) { hr.map { it.bpm.toFloat() } }
                             LineAreaChart(
-                                data = hr.map { it.bpm.toFloat() },
+                                data = values,
+                                description = lineChartDescription("Heart rate", values, "bpm"),
                                 color = HeartColor,
                                 height = 150.dp,
                                 xLabels = listOf(
@@ -123,8 +127,8 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
                 }
             }
             if (state.workouts.isNotEmpty()) {
-                item { SectionTitle("Workouts") }
-                items(state.workouts.size) { WorkoutCard(state.workouts[it], state.date) }
+                item(key = "workouts-title", contentType = "title") { SectionTitle("Workouts") }
+                items(state.workouts, key = { it.workout.id }, contentType = { "workout" }) { WorkoutCard(it, state.date) }
             }
         }
     }
