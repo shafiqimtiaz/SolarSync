@@ -571,6 +571,21 @@ class ScreenshotTest {
     }
 
     @Test
+    fun packetSheet() = capture("packet_sheet") {
+        Box(
+            modifier = Modifier
+                .background(androidx.compose.material3.MaterialTheme.colorScheme.surface)
+                .padding(top = 20.dp)
+        ) {
+            PacketSheetContent(
+                entry = LogEntry(4, millis(9, 41), LogEntry.Direction.RX, "33f2", "A2 01 54"),
+                onCopyBytes = {},
+                onCopyLine = {}
+            )
+        }
+    }
+
+    @Test
     fun devicePicker() = capture("device_picker") {
         com.solarsync.app.ui.components.DevicePickerContent(
             devices = listOf(

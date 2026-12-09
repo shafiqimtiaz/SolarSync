@@ -4,12 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material3.*
@@ -17,7 +19,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +58,7 @@ fun DebugScreen(
     val writable by viewModel.writableCharacteristics.collectAsStateWithLifecycle()
     val unknownPackets by viewModel.unknownPacketCount.collectAsStateWithLifecycle(initialValue = 0)
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
 
     DebugContent(
         entries = entries,
@@ -75,10 +80,23 @@ fun DebugScreen(
                 }
             }
         },
+        onCopy = {
+            scope.launch {
+                try {
+                    clipboard.setText(AnnotatedString(viewModel.buildExport(appVersionName(context))))
+                    Toast.makeText(context, "Log copied", Toast.LENGTH_SHORT).show()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Copy failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        },
         onSend = { characteristic, hex -> viewModel.sendRaw(characteristic, hex) }
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DebugContent(
     entries: List<LogEntry>,
@@ -88,6 +106,7 @@ fun DebugContent(
     onBack: (() -> Unit)?,
     onClear: () -> Unit,
     onShare: () -> Unit,
+    onCopy: () -> Unit = {},
     onSend: (GattCharInfo?, String) -> String?,
     modifier: Modifier = Modifier,
     unknownPackets: Int = 0
@@ -96,6 +115,8 @@ fun DebugContent(
     var menuExpanded by remember { mutableStateOf(false) }
     var hexInput by rememberSaveable { mutableStateOf("") }
     var sendStatus by remember { mutableStateOf<String?>(null) }
+    var selectedEntry by remember { mutableStateOf<LogEntry?>(null) }
+    val clipboard = LocalClipboardManager.current
 
     val listState = rememberLazyListState()
     LaunchedEffect(entries.lastOrNull()?.id) {
@@ -119,6 +140,9 @@ fun DebugContent(
             actions = {
                 IconButton(onClick = onClear) {
                     Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear log")
+                }
+                IconButton(onClick = onCopy) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy log")
                 }
                 IconButton(onClick = onShare) {
                     Icon(Icons.Rounded.IosShare, contentDescription = "Share log")
@@ -239,11 +263,60 @@ fun DebugContent(
                                 LogEntry.Direction.TX -> MaterialTheme.colorScheme.primary
                                 LogEntry.Direction.RX -> BatteryColor
                                 LogEntry.Direction.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedEntry = entry }
                         )
                     }
                 }
             }
+        }
+    }
+
+    selectedEntry?.let { entry ->
+        ModalBottomSheet(onDismissRequest = { selectedEntry = null }) {
+            PacketSheetContent(
+                entry = entry,
+                onCopyBytes = {
+                    clipboard.setText(AnnotatedString(entry.text))
+                    selectedEntry = null
+                },
+                onCopyLine = {
+                    clipboard.setText(AnnotatedString(entry.toLine()))
+                    selectedEntry = null
+                }
+            )
+        }
+    }
+}
+
+/** The sheet behind a log line: the whole packet, and both copy options. */
+@Composable
+internal fun PacketSheetContent(
+    entry: LogEntry,
+    onCopyBytes: () -> Unit,
+    onCopyLine: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, bottom = 32.dp)
+    ) {
+        Text("Packet", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "${entry.timeText}  ${entry.direction.name}  ${entry.characteristic}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(entry.text, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onCopyBytes, shape = CircleShape) { Text("Copy bytes") }
+            OutlinedButton(onClick = onCopyLine, shape = CircleShape) { Text("Copy line") }
         }
     }
 }

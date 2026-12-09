@@ -4,9 +4,12 @@ import android.content.Context
 import android.util.Log
 import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
+import com.solarsync.app.ble.RangeWakeup
+import com.solarsync.app.ble.RangeWakeupPolicy
 import com.solarsync.app.ble.SensorData
 import com.solarsync.app.ble.WeatherForecast
 import com.solarsync.app.ble.hasBluetoothConnectPermission
+import com.solarsync.app.ble.hasBluetoothScanPermission
 import com.solarsync.app.data.dao.*
 import com.solarsync.app.data.entity.*
 import com.solarsync.app.domain.MAX_VALID_BPM
@@ -56,7 +59,8 @@ class SensorRepository @Inject constructor(
     private val settings: SettingsRepository,
     private val scope: CoroutineScope,
     private val syncAlarm: SyncAlarm,
-    private val companion: CompanionAssociations
+    private val companion: CompanionAssociations,
+    private val rangeWakeup: RangeWakeup
 ) {
     val connectionState = connectionManager.connectionState
     val batteryLevel = connectionManager.batteryLevel
@@ -120,6 +124,27 @@ class SensorRepository @Inject constructor(
 
         // Bluetooth switched back on: reconnect if there is a saved watch and auto-connect is enabled.
         scope.launch { connectionManager.bluetoothTurnedOn.collect { autoConnectIfNeeded() } }
+
+        // Keep a range scan armed while a saved watch is on but not connected, so Android wakes the app later.
+        // The scan is a fallback for phones where the companion association is missing or not woken.
+        scope.launch {
+            combine(connectionManager.connectionState, connectionManager.savedDevice) { state, device -> state to device }
+                .distinctUntilChanged()
+                .collect { (state, device) ->
+                    val linked = state is ConnectionState.Connected || state is ConnectionState.ConnectedUnknownProtocol
+                    val shouldScan = RangeWakeupPolicy.shouldScan(
+                        hasWatch = device != null,
+                        connected = linked,
+                        userDisconnected = connectionManager.isUserDisconnected,
+                        mayScan = hasBluetoothScanPermission(context)
+                    )
+                    if (shouldScan && device != null) {
+                        rangeWakeup.arm(device.address)
+                    } else {
+                        rangeWakeup.disarm()
+                    }
+                }
+        }
 
         scope.launch {
             connectionManager.rawPackets.collect {
@@ -345,6 +370,7 @@ class SensorRepository @Inject constructor(
 
     fun forgetDevice() {
         val address = savedDevice.value?.address
+        rangeWakeup.disarm()
         connectionManager.forgetDevice()
         WatchConnectionService.stop(context)
         syncAlarm.cancel()
