@@ -5,6 +5,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.solarsync.app.ble.LsProtocol
+import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -94,24 +95,9 @@ class WatchNotificationListener : NotificationListenerService() {
         private const val QUEUE_CAPACITY = 5
         private const val MAX_PART_CHARS = 300
 
-        fun alertTypeFor(packageName: String, category: String?): Int {
-            if (category == Notification.CATEGORY_CALL) return 0x00
-            return when (packageName) {
-                "com.whatsapp" -> 0x07
-                "com.facebook.orca" -> 0x09
-                "com.facebook.katana" -> 0x05
-                "com.instagram.android" -> 0x0D
-                "com.twitter.android", "com.x.android" -> 0x06
-                "com.skype.raider" -> 0x08
-                "jp.naver.line.android" -> 0x0B
-                "com.linkedin.android" -> 0x0C
-                "com.viber.voip" -> 0x0E
-                "com.snapchat.android" -> 0x11
-                "com.google.android.gm" -> 0x13
-                "com.google.android.youtube" -> 0x17
-                "com.tencent.mm" -> 0x02
-                else -> 0x04
-            }
-        }
+        /** LS05-1 notification types ([Ls05Protocol.notificationTypeFor]). Unknown apps are
+         *  generic (4). The manager translates to LS02 types on an LS02 watch. */
+        fun alertTypeFor(packageName: String, category: String?): Int =
+            Ls05Protocol.notificationTypeFor(packageName, category == Notification.CATEGORY_CALL)
     }
 }

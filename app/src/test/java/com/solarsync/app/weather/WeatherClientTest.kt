@@ -46,7 +46,28 @@ class WeatherClientTest {
     }
 
     @Test
-    fun parsesForecastWithThreeFollowingDays() {
+    fun parsesSevenDayForecastForLs05() = runBlocking {
+        val forecast7 = """
+            {"current":{"temperature_2m":14.4,"weather_code":3,"is_day":1},
+             "daily":{"weather_code":[3,61,0,1,71,95,2],
+             "temperature_2m_max":[16.2,15.0,17.5,18.0,5.0,20.0,12.0],
+             "temperature_2m_min":[9.1,8.0,7.5,9.9,-2.0,10.0,3.0]}}
+        """.trimIndent()
+        val result = WeatherClient.fetch7Day("Lisbon", fakeHttp(geocoding, forecast7))!!
+        // WMO 3 -> LS05 cloudy (3); snow (71) -> sleet (6); thunderstorm (95) -> 5.
+        assertEquals(3, result.type)
+        assertEquals(14, result.currentTemp)
+        assertEquals(16, result.maxTemp)
+        assertEquals(9, result.minTemp)
+        assertEquals("Lisbon", result.city)
+        assertEquals(6, result.nextDays.size)
+        assertEquals(7, result.nextDays[0].type) // WMO 61 rain
+        assertEquals(1, result.nextDays[1].type) // WMO 0 sun
+        assertEquals(6, result.nextDays[3].type) // WMO 71 snow as sleet
+        assertEquals(5, result.nextDays[4].type) // WMO 95 thunderstorm
+        assertEquals(2, result.nextDays[5].type) // WMO 2 partly cloudy
+        assertNull(WeatherClient.parseForecast7Day("Lisbon", "not json"))
+    }
         val result = WeatherClient.parseForecast(forecast)!!
         assertEquals(14, result.currentTemp)
         assertEquals(16, result.maxTemp)

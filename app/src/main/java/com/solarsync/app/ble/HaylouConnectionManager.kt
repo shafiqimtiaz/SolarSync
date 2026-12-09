@@ -45,6 +45,9 @@ class HaylouConnectionManager(private val context: Context) {
         private const val PREFS_NAME = "solarsync_prefs"
         private const val PREF_ADDRESS = "saved_device_address"
         private const val PREF_NAME = "saved_device_name"
+        /** LS05-1 bind userId. Generated ONCE and never changed: binding with a different
+         *  userId can factory-reset the watch. */
+        private const val PREF_LS05_USER_ID = "ls05_user_id"
 
         private const val BASE_BACKOFF_MS = 2_000L
         private const val MAX_BACKOFF_MS = 60_000L
@@ -91,6 +94,26 @@ class HaylouConnectionManager(private val context: Context) {
 
     private val _batteryLevel = MutableStateFlow<Int?>(null)
     val batteryLevel: StateFlow<Int?> = _batteryLevel.asStateFlow()
+
+    // ---- Watch model (LS05-1 vs LS02) — every command below branches on this. ----
+    private val _watchModel = MutableStateFlow(WatchModel.UNKNOWN)
+    /** LS05_1 ("Haylou Solar") or LS02 ("Haylou Smart Watch 2"); UNKNOWN until identified. */
+    val watchModel: StateFlow<WatchModel> = _watchModel.asStateFlow()
+
+    /** Name seen when the current connection was started (advertised / saved name). */
+    @Volatile private var connectingDeviceName: String? = null
+
+    private val _bindState = MutableStateFlow<BindCode?>(null)
+    /** Last LS05-1 bind reply code; null until the watch answers the bind. */
+    val bindState: StateFlow<BindCode?> = _bindState.asStateFlow()
+
+    private val _watchFaceInfo = MutableStateFlow<SensorData.WatchFaceInfo?>(null)
+    /** LS05-1 watch-face query reply (0x1A); null until queried. Upload is not implemented. */
+    val watchFaceInfo: StateFlow<SensorData.WatchFaceInfo?> = _watchFaceInfo.asStateFlow()
+
+    /** Negotiated ATT MTU (default 23 until onMtuChanged reports otherwise). LS05-1 writes
+     *  are sized from this; never assume the requested 517. */
+    @Volatile private var negotiatedMtu: Int = Ls05Protocol.DEFAULT_MTU
 
     // ---- Device picker / saved device ----
 
@@ -371,6 +394,16 @@ class HaylouConnectionManager(private val context: Context) {
 
     private fun connect(device: BluetoothDevice) {
         cleanUp()
+        // Identify the watch BEFORE sending anything model-specific. Advertised name wins;
+        // the firmware reply (0x02 on LS05-1 / 0xA1 on LS02) confirms or corrects it later.
+        connectingDeviceName = try {
+            device.name ?: _savedDevice.value?.name
+        } catch (e: SecurityException) {
+            _savedDevice.value?.name
+        }
+        _watchModel.value = identifyWatchModel(connectingDeviceName, _firmwareVersion.value)
+        _bindState.value = null
+        debugLog.info("Watch model: ${_watchModel.value} (name=$connectingDeviceName)")
         if (bluetoothAdapter?.isEnabled == false) {
             _connectionState.value = ConnectionState.BluetoothOff
             return
@@ -454,6 +487,22 @@ class HaylouConnectionManager(private val context: Context) {
                     }
                 }
 
+                // MTU: ask for 517, but size every write from what onMtuChanged reports.
+                // LS05-1 frames are <= 20 B anyway, so the 23 default already suffices.
+                try {
+                    gatt.requestMtu(517)
+                } catch (e: SecurityException) {
+                    onSecurityException(e)
+                    return
+                }
+
+                if (_watchModel.value == WatchModel.UNKNOWN) {
+                    // Second chance: the GATT device name may be known now.
+                    val gattName = try { gatt.device.name } catch (e: SecurityException) { null }
+                    _watchModel.value = identifyWatchModel(gattName ?: connectingDeviceName, _firmwareVersion.value)
+                    debugLog.info("Watch model (re-identified): ${_watchModel.value} (name=$gattName)")
+                }
+
                 if (generalWriteChar == null || generalNotifyChar == null) {
                     debugLog.info("Known service 55ff not found - connected, unknown protocol")
                     _connectionState.value = ConnectionState.ConnectedUnknownProtocol
@@ -461,10 +510,40 @@ class HaylouConnectionManager(private val context: Context) {
                 }
 
                 _connectionState.value = ConnectionState.Connected
-                // Auto-sync after connection (the GATT queue runs these after the CCCD writes)
-                syncTime()
-                requestBattery()
-                requestFirmware()
+                when (_watchModel.value) {
+                    WatchModel.LS05_1 -> {
+                        if (dataWriteChar == null || dataNotifyChar == null) {
+                            debugLog.info("LS05-1 command channel 60ff/6001/6002 not found - connected, unknown protocol")
+                            _connectionState.value = ConnectionState.ConnectedUnknownProtocol
+                            return
+                        }
+                        // LS05-1: bind FIRST (0x20 0x02 + stable userId) on 6001. The post-bind
+                        // sync (version/battery/time/live steps) runs when the bind reply
+                        // arrives (codes 1 already-bound / 2 confirmed). The GATT queue runs
+                        // the bind after the CCCD writes enqueued above.
+                        bind()
+                    }
+                    WatchModel.LS02 -> {
+                        // LS02: legacy auto-sync on 33f1 (pairing is a separate user action).
+                        syncTime()
+                        requestBattery()
+                        requestFirmware()
+                    }
+                    WatchModel.UNKNOWN -> {
+                        // Do NOT guess a protocol: no model-specific command is sent until
+                        // the watch is identified by name or firmware. Raw packets are still
+                        // logged, and Debug "Send raw" stays available.
+                        debugLog.info("Watch model unknown - no auto-sync; identify it by name/firmware first")
+                    }
+                }
+            }
+
+            override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+                if (generation != connectGeneration.get()) return
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    negotiatedMtu = mtu
+                    debugLog.info("MTU negotiated: $mtu (payload ${Ls05Protocol.maxPayloadBytes(mtu)} B)")
+                }
             }
 
             @Suppress("DEPRECATION")
@@ -677,24 +756,91 @@ class HaylouConnectionManager(private val context: Context) {
     private fun handleIncomingData(charUuid: UUID, data: ByteArray) {
         if (data.isEmpty()) return
 
-        val parsed = when (charUuid) {
-            CHAR_GENERAL_NOTIFY -> LsProtocol.parseGeneral(data)
-            CHAR_DATA_NOTIFY -> LsProtocol.parseData(data)
-            else -> null
+        // Route by watch model AND characteristic. LS05-1 speaks only on 6001/6002;
+        // 33f2 on an LS05-1 is a config blob, never a command reply. LS02 speaks on
+        // 33f1/33f2 (general) and 6001/6002 (data). UNKNOWN: log raw only, parse nothing.
+        val parsed: List<SensorData>? = when (_watchModel.value) {
+            WatchModel.LS05_1 -> when (charUuid) {
+                CHAR_DATA_NOTIFY -> Ls05Protocol.parse6002(data)
+                else -> null
+            }
+            WatchModel.LS02 -> when (charUuid) {
+                CHAR_GENERAL_NOTIFY -> LsProtocol.parseGeneral(data)
+                CHAR_DATA_NOTIFY -> LsProtocol.parseData(data)
+                else -> null
+            }
+            WatchModel.UNKNOWN -> null
         }
         _rawPackets.tryEmit(RawPacket(System.currentTimeMillis(), shortUuid(charUuid), data.toSpacedHex(), parsed != null))
         parsed?.forEach { event ->
             when (event) {
                 is SensorData.Battery -> _batteryLevel.value = event.percent
                 is SensorData.SilentMode -> _silentMode.value = event.enabled
-                is SensorData.Firmware -> _firmwareVersion.value = event.version
+                is SensorData.Firmware -> {
+                    _firmwareVersion.value = event.version
+                    // Firmware confirms/corrects the model (RH192… = LS05-1, RH208… = LS02).
+                    val identified = identifyWatchModel(connectingDeviceName, event.version)
+                    if (identified != WatchModel.UNKNOWN && identified != _watchModel.value) {
+                        _watchModel.value = identified
+                        debugLog.info("Watch model corrected by firmware ${event.version}: $identified")
+                    }
+                }
+                is SensorData.WatchFaceInfo -> _watchFaceInfo.value = event
+                is SensorData.BindReply -> onBindReply(event.code)
                 else -> Unit
             }
             _sensorData.tryEmit(event)
         }
     }
 
+    /** LS05-1 bind reply: codes 1 (already bound) and 2 (confirmed) unlock the post-bind sync. */
+    private fun onBindReply(code: BindCode) {
+        _bindState.value = code
+        debugLog.info("LS05-1 bind reply: $code")
+        when (code) {
+            BindCode.ALREADY_BOUND, BindCode.CONFIRMED -> postBindSync()
+            BindCode.PROMPT_SHOWN -> debugLog.info("Bind prompt shown on watch (~35 s) - waiting for confirmation")
+            BindCode.WAIT -> Unit // watch is still deciding; a later reply follows
+            BindCode.CANCELLED -> debugLog.info("Bind cancelled on watch - call bind() to retry")
+            BindCode.UNKNOWN -> debugLog.info("Unknown bind reply code")
+        }
+    }
+
+    /** Runs after a successful LS05-1 bind: version, battery, time, live steps, step history. */
+    private fun postBindSync() {
+        requestFirmware()
+        requestBattery()
+        syncTime()
+        requestLiveSteps()
+        requestStepHistory()
+    }
+
     // ---- Public command API ----
+
+    // ---- Public command API ----
+    // Every command branches on the watch model. LS05-1 writes go to 6001 (write-without-
+    // response); LS02 writes go to 33f1. Sending an LS02 ID to an LS05-1 (or vice versa)
+    // is a protocol error, so unknown-model calls are refused, not guessed.
+
+    /** Stable LS05-1 bind userId: generated once, stored, never changed (a different
+     *  userId can factory-reset the watch). */
+    fun ls05UserId(): Int {
+        val stored = prefs.getInt(PREF_LS05_USER_ID, 0)
+        if (stored != 0) return stored
+        val fresh = kotlin.random.Random.nextInt(1, Int.MAX_VALUE)
+        prefs.edit().putInt(PREF_LS05_USER_ID, fresh).apply()
+        return fresh
+    }
+
+    /** LS05-1 bind: `20 02 <userId u32 BE>` on 6001. Required first on every connection;
+     *  the watch shows a prompt (~35 s) the first time. Safe to retry after CANCELLED. */
+    fun bind() {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("bind() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        writeToData(Ls05Protocol.buildBind(ls05UserId()), "bind", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+    }
 
     fun syncTime() {
         val cal = java.util.Calendar.getInstance()
@@ -705,72 +851,243 @@ class HaylouConnectionManager(private val context: Context) {
         val min = cal.get(java.util.Calendar.MINUTE)
         val sec = cal.get(java.util.Calendar.SECOND)
 
-        val fixed = ByteArray(8)
-        fixed[0] = CMD_SET_TIME.toByte()
-        val bb = ByteBuffer.wrap(fixed).order(ByteOrder.BIG_ENDIAN)
-        bb.position(1)
-        bb.putShort(year.toShort())
-        bb.put(month.toByte())
-        bb.put(day.toByte())
-        bb.put(hour.toByte())
-        bb.put(min.toByte())
-        bb.put(sec.toByte())
-
-        writeToGeneral(fixed, "time sync")
+        when (_watchModel.value) {
+            WatchModel.LS05_1 -> writeToData(
+                Ls05Protocol.buildTime(year, month, day, hour, min, sec), "time sync",
+                Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+            )
+            WatchModel.LS02 -> {
+                // LS02 time frame: 8 bytes, no trailing 0x00.
+                val fixed = ByteArray(8)
+                fixed[0] = CMD_SET_TIME.toByte()
+                val bb = ByteBuffer.wrap(fixed).order(ByteOrder.BIG_ENDIAN)
+                bb.position(1)
+                bb.putShort(year.toShort())
+                bb.put(month.toByte())
+                bb.put(day.toByte())
+                bb.put(hour.toByte())
+                bb.put(min.toByte())
+                bb.put(sec.toByte())
+                writeToGeneral(fixed, "time sync")
+            }
+            WatchModel.UNKNOWN -> debugLog.info("syncTime() refused - watch model unknown")
+        }
     }
 
     fun requestBattery() {
-        writeToGeneral(byteArrayOf(CMD_BATTERY.toByte()), "battery")
+        when (_watchModel.value) {
+            // LS05-1 battery is 0x03 on 6001 (NOT LS02 0xA2 on 33f1).
+            WatchModel.LS05_1 -> writeToData(
+                Ls05Protocol.buildBatteryRequest(), "battery",
+                Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+            )
+            WatchModel.LS02 -> writeToGeneral(byteArrayOf(CMD_BATTERY.toByte()), "battery")
+            WatchModel.UNKNOWN -> debugLog.info("requestBattery() refused - watch model unknown")
+        }
     }
 
     fun requestFirmware() {
-        writeToGeneral(byteArrayOf(CMD_FIRMWARE.toByte()), "firmware")
+        when (_watchModel.value) {
+            // LS05-1 version is 0x02 on 6001 (NOT LS02 0xA1 on 33f1).
+            WatchModel.LS05_1 -> writeToData(
+                Ls05Protocol.buildVersionRequest(), "firmware",
+                Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+            )
+            WatchModel.LS02 -> writeToGeneral(byteArrayOf(CMD_FIRMWARE.toByte()), "firmware")
+            WatchModel.UNKNOWN -> debugLog.info("requestFirmware() refused - watch model unknown")
+        }
+    }
+
+    /** LS05-1 live steps (0x09 on 6001): today's cumulative walk + run total. */
+    fun requestLiveSteps() {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("requestLiveSteps() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        writeToData(
+            Ls05Protocol.buildLiveStepsRequest(), "live steps",
+            Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+        )
+    }
+
+    /** LS05-1 live heart rate (0x16 on 6001): ~1/s stream while the watch measures. */
+    fun requestLiveHeartRate() {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("requestLiveHeartRate() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        writeToData(
+            Ls05Protocol.buildLiveHeartRateRequest(), "live heart rate",
+            Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+        )
     }
 
     fun requestStepHistory() {
-        val payload = byteArrayOf(
-            CMD_GET_STEP_HISTORY.toByte(),
-            0x03,
-            0x01
-        )
-        writeToGeneral(payload, "step history")
+        when (_watchModel.value) {
+            // LS05-1: `0a YY YY MM DD 00 00` for today. Reply is multi-frame and NOT
+            // decoded — frames are recorded as UndecodedHistory + raw packets.
+            WatchModel.LS05_1 -> {
+                val today = java.time.LocalDate.now()
+                writeToData(
+                    Ls05Protocol.buildStepHistoryRequest(today), "step history",
+                    Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+                )
+            }
+            WatchModel.LS02 -> {
+                val payload = byteArrayOf(CMD_GET_STEP_HISTORY.toByte(), 0x03, 0x01)
+                writeToGeneral(payload, "step history")
+            }
+            WatchModel.UNKNOWN -> debugLog.info("requestStepHistory() refused - watch model unknown")
+        }
     }
 
+    /**
+     * LS02-only HR history pull (`18 FA` on 6001/6002 Data2). On LS05-1 there is NO
+     * published history-pull command — HR summary/per-minute frames are pushed during
+     * a live measurement instead (see [requestLiveHeartRate]). Refused on LS05-1.
+     */
     fun requestHrHistory() {
-        val payload = byteArrayOf(
-            CMD_HR_HISTORY.toByte(),
-            0xFA.toByte()
-        )
+        if (_watchModel.value != WatchModel.LS02) {
+            debugLog.info("requestHrHistory() refused - no LS05-1 history-pull command exists")
+            return
+        }
+        val payload = byteArrayOf(CMD_HR_HISTORY.toByte(), 0xFA.toByte())
         writeToData(payload, "heart-rate history")
     }
 
+    /** LS02-only (`18 01`/`18 02`). No LS05-1 equivalent is published. */
     fun setHeartRateMonitoring(enabled: Boolean) {
+        if (_watchModel.value != WatchModel.LS02) {
+            debugLog.info("setHeartRateMonitoring() ignored - no LS05-1 command for it")
+            return
+        }
         writeToData(LsProtocol.buildHeartRateMonitoring(enabled), "heart-rate monitoring")
     }
 
+    /** LS02-only (0x01). No LS05-1 display-format command is published. */
     fun setDisplayFormat(metric: Boolean, is24h: Boolean) {
+        if (_watchModel.value != WatchModel.LS02) {
+            debugLog.info("setDisplayFormat() ignored - no LS05-1 command for it")
+            return
+        }
         writeToGeneral(LsProtocol.buildDisplayFormat(metric, is24h), "display format")
     }
 
+    /** LS02-only (0x05). No LS05-1 user-info command is published. */
     fun setUserInfo(
         heightCm: Int, weightKg: Int, screenTimeoutSec: Int, stepGoal: Int,
         liftWrist: Boolean, age: Int, gender: Gender
     ) {
+        if (_watchModel.value != WatchModel.LS02) {
+            debugLog.info("setUserInfo() ignored - no LS05-1 command for it")
+            return
+        }
         writeToGeneral(LsProtocol.buildUserInfo(heightCm, weightKg, screenTimeoutSec, stepGoal, liftWrist, age, gender), "user info")
     }
 
+    /** LS02 weather (current + 3 days, LS02 layout). See [setWeather7Day] for LS05-1. */
     fun setWeather(forecast: WeatherForecast) {
+        if (_watchModel.value != WatchModel.LS02) {
+            debugLog.info("setWeather() ignored - use setWeather7Day() for LS05-1")
+            return
+        }
         LsProtocol.buildWeather(forecast).forEach { writeToGeneral(it, "weather") }
     }
 
-    /** Send a notification-style alert to the watch. Returns false if not connected. */
-    fun sendAlert(type: Int, text: String): Boolean {
-        if (generalWriteChar == null || gatt == null) return false
-        LsProtocol.buildAlert(type, text).forEach { writeToGeneral(it, "notification") }
-        return true
+    /** LS05-1 weather: 7 days in 3 frames (0x11 on 6001). */
+    fun setWeather7Day(forecast: WeatherForecast7Day) {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("setWeather7Day() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        Ls05Protocol.buildWeather7Day(forecast).forEach {
+            writeToData(it, "weather", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+        }
     }
 
+    /** LS05-1 alarm: set one of the 3 slots (repeatMask is a weekday bitmask, 0x7f = daily). */
+    fun setAlarm(alarm: AlarmSlot) {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("setAlarm() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        writeToData(
+            Ls05Protocol.buildAlarmSet(alarm.slot, alarm.repeatMask, alarm.hour, alarm.minute),
+            "alarm set", Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+        )
+    }
+
+    /** LS05-1 alarm: disable one of the 3 slots. */
+    fun disableAlarm(slot: Int) {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("disableAlarm() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        writeToData(
+            Ls05Protocol.buildAlarmDisable(slot), "alarm disable",
+            Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+        )
+    }
+
+    /** LS05-1 watch-face query (0x1A 0x01). Reply lands in [watchFaceInfo].
+     *  Upload is NOT implemented: the file format is not decoded. */
+    fun queryWatchFace() {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("queryWatchFace() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        writeToData(
+            Ls05Protocol.buildWatchFaceQuery(), "watch-face query",
+            Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+        )
+    }
+
+    /** LS05-1 language (0x25). Sent, but no visible effect has been observed yet. */
+    fun setLanguage(languageId: Int) {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("setLanguage() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        writeToData(
+            Ls05Protocol.buildLanguage(languageId), "language",
+            Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+        )
+    }
+
+    /**
+     * Send a notification-style alert to the watch. Returns false if not connected.
+     * [type] is an LS05-1 notification type ([Ls05NotificationType]); on LS02 it is
+     * translated to the closest LS02 alert type.
+     */
+    fun sendAlert(type: Int, text: String): Boolean {
+        if (gatt == null) return false
+        return when (_watchModel.value) {
+            WatchModel.LS05_1 -> {
+                if (dataWriteChar == null) return false
+                Ls05Protocol.buildAlert(type, text).forEach {
+                    writeToData(it, "notification", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+                }
+                true
+            }
+            WatchModel.LS02 -> {
+                if (generalWriteChar == null) return false
+                LsProtocol.buildAlert(Ls05Protocol.toLs02AlertType(type), text)
+                    .forEach { writeToGeneral(it, "notification") }
+                true
+            }
+            WatchModel.UNKNOWN -> {
+                debugLog.info("sendAlert() refused - watch model unknown")
+                false
+            }
+        }
+    }
+
+    /** LS02-only pairing (0x20 pair-key exchange on 33f1). LS05-1 uses [bind] instead. */
     fun pair(key: ByteArray = byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())) {
+        if (_watchModel.value != WatchModel.LS02) {
+            debugLog.info("pair() ignored - LS05-1 uses bind(), not the LS02 pair-key exchange")
+            return
+        }
         val payload = ByteArray(6)
         payload[0] = CMD_PAIRING.toByte()
         payload[1] = 0x02 // request pair
@@ -814,25 +1131,26 @@ class HaylouConnectionManager(private val context: Context) {
     }
 
     private fun writeToGeneral(payload: ByteArray, action: String? = null): Boolean {
-        return writeChunked(generalWriteChar, payload, action)
+        // LS02 writes are capped at 48 B (ls02-re). LS05-1 never uses this path.
+        return writeChunked(generalWriteChar, payload, action, LsProtocol.MAX_WRITE_SIZE)
     }
 
-    private fun writeToData(payload: ByteArray, action: String? = null): Boolean {
-        return writeChunked(dataWriteChar, payload, action)
+    private fun writeToData(payload: ByteArray, action: String? = null, maxChunk: Int = LsProtocol.MAX_WRITE_SIZE): Boolean {
+        return writeChunked(dataWriteChar, payload, action, maxChunk)
     }
 
-    private fun writeChunked(char: BluetoothGattCharacteristic?, payload: ByteArray, action: String? = null): Boolean {
+    private fun writeChunked(char: BluetoothGattCharacteristic?, payload: ByteArray, action: String? = null, maxChunk: Int = LsProtocol.MAX_WRITE_SIZE): Boolean {
         if (char == null || gatt == null) {
             Log.w(TAG, "Cannot write — characteristic or GATT is null")
             return false
         }
 
-        if (payload.size <= LsProtocol.MAX_WRITE_SIZE) {
+        if (payload.size <= maxChunk) {
             enqueue(GattOp.Write(char, payload, action))
         } else {
             var offset = 0
             while (offset < payload.size) {
-                val end = minOf(offset + LsProtocol.MAX_WRITE_SIZE, payload.size)
+                val end = minOf(offset + maxChunk, payload.size)
                 enqueue(GattOp.Write(char, payload.copyOfRange(offset, end), action))
                 offset = end
             }

@@ -1,7 +1,10 @@
 package com.solarsync.app.weather
 
+import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.ble.WeatherDay
+import com.solarsync.app.ble.WeatherDay7
 import com.solarsync.app.ble.WeatherForecast
+import com.solarsync.app.ble.WeatherForecast7Day
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,6 +84,55 @@ object WeatherClient {
     fun parseLocation(json: String): Pair<Double, Double>? = try {
         val place = JSONObject(json).optJSONArray("results")?.optJSONObject(0)
         if (place == null) null else place.getDouble("latitude") to place.getDouble("longitude")
+    } catch (e: JSONException) {
+        null
+    }
+
+    /** Today plus the next six days (LS05-1 7-day weather). pm25/air quality are not
+     *  fetched (separate Open-Meteo API) and stay 0. Null on any failure. */
+    suspend fun fetch7Day(city: String, http: (String) -> String = ::get): WeatherForecast7Day? =
+        withContext(Dispatchers.IO) {
+            if (city.isBlank()) return@withContext null
+            try {
+                val geocoding = http("https://geocoding-api.open-meteo.com/v1/search?name=${URLEncoder.encode(city.trim(), "UTF-8")}&count=1")
+                val (lat, lon) = parseLocation(geocoding) ?: return@withContext null
+                parseForecast7Day(
+                    city.trim(),
+                    http(
+                        "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+                            "&current=temperature_2m,weather_code,is_day" +
+                            "&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&timezone=auto"
+                    )
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+    /** Today plus the next six days from a 7-day forecast response; null if malformed. */
+    fun parseForecast7Day(city: String, json: String): WeatherForecast7Day? = try {
+        val forecast = JSONObject(json)
+        val current = forecast.getJSONObject("current")
+        val daily = forecast.getJSONObject("daily")
+        val codes = daily.getJSONArray("weather_code")
+        val maxes = daily.getJSONArray("temperature_2m_max")
+        val mins = daily.getJSONArray("temperature_2m_min")
+        WeatherForecast7Day(
+            type = Ls05Protocol.ls05WeatherType(current.getInt("weather_code")),
+            currentTemp = current.getDouble("temperature_2m").roundToInt(),
+            maxTemp = maxes.getDouble(0).roundToInt(),
+            minTemp = mins.getDouble(0).roundToInt(),
+            city = city,
+            nextDays = (1..6).map {
+                WeatherDay7(
+                    Ls05Protocol.ls05WeatherType(codes.getInt(it)),
+                    maxes.getDouble(it).roundToInt(),
+                    mins.getDouble(it).roundToInt()
+                )
+            }
+        )
     } catch (e: JSONException) {
         null
     }

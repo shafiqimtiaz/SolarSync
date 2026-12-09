@@ -64,7 +64,7 @@ class MigrationTest {
 
     private fun open(): SolarSyncDatabase =
         Room.databaseBuilder(context, SolarSyncDatabase::class.java, name)
-            .addMigrations(SolarSyncDatabase.MIGRATION_1_2)
+            .addMigrations(SolarSyncDatabase.MIGRATION_1_2, SolarSyncDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
@@ -115,6 +115,26 @@ class MigrationTest {
                 dao.insertAll(listOf(com.solarsync.app.data.entity.RawPacketEntity(timestamp = 1, characteristic = "33f2", hex = "A2", decoded = true)))
                 assertEquals(1, dao.getRecentSince(0, 10).size)
             }
+        } finally {
+            db.close()
+        }
+    }
+
+    /** v3: live_steps (LS05-1 0x09 totals) and sleep_frames (raw, undecoded 0x1D/0x1E). */
+    @Test
+    fun addsLiveStepsAndSleepFramesTables() = runBlocking {
+        val db = open()
+        try {
+            assertEquals(0, db.count("SELECT COUNT(*) FROM live_steps"))
+            assertEquals(0, db.count("SELECT COUNT(*) FROM sleep_frames"))
+            db.liveStepsDao().upsert(
+                com.solarsync.app.data.entity.LiveStepsEntity("2026-12-09", 40, 0, 40, 1000)
+            )
+            assertEquals(40, db.count("SELECT totalSteps FROM live_steps WHERE date = '2026-12-09'"))
+            db.sleepFrameDao().insert(
+                com.solarsync.app.data.entity.SleepFrameEntity(timestamp = 1000, kind = "SLEEP_RECORD", hex = "1E 01 02 03 04 05 06")
+            )
+            assertEquals(1, db.count("SELECT COUNT(*) FROM sleep_frames"))
         } finally {
             db.close()
         }

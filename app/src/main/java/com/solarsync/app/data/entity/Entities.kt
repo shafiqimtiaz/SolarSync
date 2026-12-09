@@ -68,3 +68,26 @@ data class WorkoutEntity(
     val sportKind: Int,
     val sportName: String
 )
+
+/** LS05-1 live-steps cumulative total for one date (0x09 frame). PK is the date. */
+@Entity(tableName = "live_steps")
+data class LiveStepsEntity(
+    @PrimaryKey val date: String, // yyyy-MM-dd
+    val walkSteps: Int,
+    val runSteps: Int,
+    val totalSteps: Int,
+    val updatedAt: Long
+)
+
+/**
+ * One raw LS05-1 sleep frame (0x1D header / 0x1E record). The layout is NOT decoded
+ * yet — stored so a future decode (or a fresh HCI capture with ACL data) can use the
+ * bytes. The Sleep screen shows these as "captured, not yet decoded", never as stages.
+ */
+@Entity(tableName = "sleep_frames", indices = [Index("timestamp")])
+data class SleepFrameEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timestamp: Long,
+    val kind: String, // SLEEP_HEADER or SLEEP_RECORD
+    val hex: String
+)

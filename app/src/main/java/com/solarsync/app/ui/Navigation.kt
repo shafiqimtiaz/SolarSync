@@ -40,6 +40,7 @@ object Routes {
     const val BATTERY = "battery"
     const val TRENDS = "trends"
     const val WORKOUTS = "workouts"
+    const val SLEEP = "sleep"
     const val SETTINGS = "settings"
     const val DEBUG = "debug"
     const val CONNECTION_HEALTH = "connection_health"
@@ -132,7 +133,8 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onNavigateToWorkouts = { navController.navigate(Routes.WORKOUTS) },
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                     onNavigateToDebug = { navController.navigate(Routes.DEBUG) },
-                    onNavigateToHealth = { navController.navigate(Routes.CONNECTION_HEALTH) }
+                    onNavigateToHealth = { navController.navigate(Routes.CONNECTION_HEALTH) },
+                    onNavigateToSleep = { navController.navigate(Routes.SLEEP) }
                 )
             }
             composable(Routes.HEART_RATE) { HeartRateScreen() }
@@ -145,6 +147,7 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                 )
             }
             composable(Routes.WORKOUTS) { WorkoutsScreen(onBack = { navController.popBackStack() }) }
+            composable(Routes.SLEEP) { SleepScreen(onBack = { navController.popBackStack() }) }
             composable(
                 Routes.DAY_DETAIL,
                 arguments = listOf(navArgument("date") { type = NavType.StringType })

@@ -15,9 +15,11 @@ import com.solarsync.app.data.entity.*
         DailySummaryEntity::class,
         MinuteStepEntity::class,
         RawPacketEntity::class,
-        WorkoutEntity::class
+        WorkoutEntity::class,
+        LiveStepsEntity::class,
+        SleepFrameEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class SolarSyncDatabase : RoomDatabase() {
@@ -28,6 +30,8 @@ abstract class SolarSyncDatabase : RoomDatabase() {
     abstract fun minuteStepDao(): MinuteStepDao
     abstract fun rawPacketDao(): RawPacketDao
     abstract fun workoutDao(): WorkoutDao
+    abstract fun liveStepsDao(): LiveStepsDao
+    abstract fun sleepFrameDao(): SleepFrameDao
 
     companion object {
         /**
@@ -43,6 +47,18 @@ abstract class SolarSyncDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `daily_summary` ADD COLUMN `restingHeartRate` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("INSERT OR REPLACE INTO minute_steps (timestamp, steps) SELECT timestamp, steps FROM steps WHERE minute != 0")
                 db.execSQL("DELETE FROM steps WHERE minute != 0")
+            }
+        }
+
+        /**
+         * v3: live_steps (LS05-1 0x09 cumulative totals) and sleep_frames (raw, undecoded
+         * LS05-1 0x1D/0x1E frames). Pure additions; no existing data moves.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `live_steps` (`date` TEXT NOT NULL, `walkSteps` INTEGER NOT NULL, `runSteps` INTEGER NOT NULL, `totalSteps` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`date`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `sleep_frames` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `kind` TEXT NOT NULL, `hex` TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sleep_frames_timestamp` ON `sleep_frames` (`timestamp`)")
             }
         }
     }

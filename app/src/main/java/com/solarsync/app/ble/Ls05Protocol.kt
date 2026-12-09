@@ -1,0 +1,523 @@
+package com.solarsync.app.ble
+
+import java.time.LocalDate
+
+/**
+ * LS05-1 (Haylou Solar, advertised name "Haylou Solar", firmware RH192…) protocol.
+ *
+ * Primary source: eralpozcan/haylou-ls05 PROTOCOL.md — plain-byte protocol, tested on a real
+ * LS05-1 (fw RH192IBV003006). It is NOT the LS02 protocol (XorTroll/ls02-re, "Haylou Smart
+ * Watch 2"): same GATT UUID family, different command channel and different command IDs.
+ *
+ * - ONLY command channel: service 60ff, write-without-response on 6001, notify on 6002.
+ *   Writes WITH response to 6001 fail ("Write Not Permitted"). Replies echo the command byte.
+ * - 55ff / 33f1 is only a watch config blob on LS05-1, NOT the command channel.
+ * - 61ff is secondary (MTU sync / watch-face data).
+ * - Sensors: optical PPG heart rate + accelerometer ONLY. No SpO2, GPS, gyro, barometer,
+ *   compass. Steps/distance/calories/sleep/workouts are software-derived. Do NOT build
+ *   SpO2 or stress for LS05-1 (LS04 is the SpO2 model).
+ * - Step history (0x0A) and sleep history (0x1D/0x1E) frames are observed but NOT decoded
+ *   in the public doc, and no sleep request command is published. This code requests
+ *   step history (so frames land in the raw-packet log for future decoding) but never
+ *   invents a decoding: those frames surface as [SensorData.UndecodedHistory].
+ * - Dangerous commands 0x07 0x00 (factory reset) and 0x17 0x11 (power off) have NO
+ *   builders here on purpose. Never send them except deliberately.
+ * - MTU: default 23 -> 20-byte payload suffices (LS05-1 frames are <= 16/18 B). Call
+ *   requestMtu(517) after discovery and size writes from onMtuChanged; never assume 517.
+ *   The LS02 note of 48-byte writes does NOT apply to LS05-1.
+ */
+enum class WatchModel { LS05_1, LS02, UNKNOWN }
+
+/**
+ * Identify the watch before sending anything model-specific.
+ * Advertised name wins; firmware prefix confirms it (RH192… = LS05-1 test unit,
+ * RH208… = LS02 example). Anything else is [WatchModel.UNKNOWN]: send nothing
+ * model-specific until the user identifies it.
+ */
+fun identifyWatchModel(advertisedName: String?, firmware: String?): WatchModel {
+    when (advertisedName?.trim()) {
+        "Haylou Solar" -> return WatchModel.LS05_1
+        "Haylou Smart Watch 2" -> return WatchModel.LS02
+    }
+    val fw = firmware?.trim().orEmpty()
+    return when {
+        fw.startsWith("RH192") -> WatchModel.LS05_1
+        fw.startsWith("RH208") -> WatchModel.LS02
+        else -> WatchModel.UNKNOWN
+    }
+}
+
+/** Reply codes to the LS05-1 bind command (0x20 0x02 + userId). */
+enum class BindCode(val code: Int) {
+    ALREADY_BOUND(1),
+    CONFIRMED(2),
+    WAIT(3),
+    PROMPT_SHOWN(4),
+    CANCELLED(5),
+    UNKNOWN(-1);
+
+    companion object {
+        fun from(code: Int): BindCode = entries.firstOrNull { it.code == code } ?: UNKNOWN
+    }
+}
+
+data class WeatherDay7(val type: Int, val maxTemp: Int, val minTemp: Int)
+
+/** 7-day LS05-1 weather. [nextDays] is days 2-7 (exactly 6). pm25/airQuality are 0 when unfetched. */
+data class WeatherForecast7Day(
+    val type: Int,
+    val currentTemp: Int,
+    val maxTemp: Int,
+    val minTemp: Int,
+    val pm25: Int = 0,
+    val airQuality: Int = 0,
+    val city: String = "",
+    val nextDays: List<WeatherDay7>
+)
+
+data class AlarmSlot(val slot: Int, val repeatMask: Int, val hour: Int, val minute: Int, val enabled: Boolean)
+
+/** Notification type values for LS05-1 (0x0F). These differ from LS02's numbering. */
+object Ls05NotificationType {
+    const val CALL = 1
+    const val SMS = 3
+    const val GENERIC = 4
+    const val WECHAT = 5
+    const val FACEBOOK = 10
+    const val TWITTER = 11
+    const val INSTAGRAM = 13
+    const val WHATSAPP = 15
+    const val LINE = 16
+    const val SKYPE = 18
+    const val MESSENGER = 19
+    const val VIBER = 20
+    const val VK = 21
+}
+
+/** LS05-1 weather icon codes (PROTOCOL.md): 1 sun, 2 partly cloudy, 3 cloudy, 4 showers,
+ *  5 thunderstorm, 6 sleet, 7 rain, 8 heavier rain, 0 unknown. Snow is sent as sleet. */
+object Ls05WeatherType {
+    const val SUN = 1
+    const val PARTLY_CLOUDY = 2
+    const val CLOUDY = 3
+    const val SHOWERS = 4
+    const val THUNDERSTORM = 5
+    const val SLEET = 6
+    const val RAIN = 7
+    const val HEAVY_RAIN = 8
+    const val UNKNOWN = 0
+}
+
+/** Language ids for 0x25 (sent, no visible effect observed yet). */
+object Ls05Language {
+    const val CHINESE = 1
+    const val ENGLISH = 2
+    const val KOREAN = 3
+    const val JAPANESE = 4
+    const val GERMAN = 5
+    const val FRENCH = 7
+    const val ITALIAN = 8
+    const val PORTUGUESE = 9
+    const val ARABIC = 10
+    const val HINDI = 12
+    const val POLISH = 13
+    const val RUSSIAN = 14
+    const val DUTCH = 15
+    const val TURKISH = 16
+    const val BENGALI = 17
+    const val URDU = 18
+}
+
+/** Pure (no Android dependencies) LS05-1 protocol parsing and command building. */
+object Ls05Protocol {
+
+    const val CMD_VERSION: Int = 0x02
+    const val CMD_BATTERY: Int = 0x03
+    const val CMD_SET_TIME: Int = 0x04
+    const val CMD_ALARM: Int = 0x06
+    /** DANGEROUS: factory reset. No builder exists on purpose. */
+    const val CMD_FACTORY_RESET: Int = 0x07
+    const val CMD_LIVE_STEPS: Int = 0x09
+    const val CMD_STEP_HISTORY: Int = 0x0A
+    const val CMD_NOTIFY: Int = 0x0F
+    const val CMD_WEATHER: Int = 0x11
+    const val CMD_MUSIC: Int = 0x12
+    const val CMD_LIVE_HR: Int = 0x16
+    /** DANGEROUS: power off. No builder exists on purpose. */
+    const val CMD_POWER_OFF: Int = 0x17
+    const val CMD_HR_PUSH: Int = 0x18
+    const val CMD_WATCH_FACE: Int = 0x1A
+    const val CMD_SLEEP_HEADER: Int = 0x1D
+    const val CMD_SLEEP_RECORD: Int = 0x1E
+    const val CMD_BIND: Int = 0x20
+    const val CMD_LANGUAGE: Int = 0x25
+    /** Sent by the watch on 6002 when notifications are subscribed. */
+    const val CMD_SUBSCRIBE_HELLO: Int = 0x1C
+
+    /** LS05-1 notification frame caps (protocol, not MTU): first frame <= 16 B, next <= 18 B. */
+    const val MAX_FIRST_NOTIFY_BYTES: Int = 16
+    const val MAX_NEXT_NOTIFY_BYTES: Int = 18
+    /** Notification text is truncated to 255 bytes (UTF-16BE). */
+    const val MAX_NOTIFY_TEXT_BYTES: Int = 255
+    const val DEFAULT_MTU: Int = 23
+
+    /** Usable payload for a write-without-response at the negotiated MTU (ATT overhead is 3). */
+    fun maxPayloadBytes(mtu: Int): Int = (mtu - 3).coerceIn(1, 512)
+
+    private fun ByteArray.u(i: Int) = this[i].toInt() and 0xFF
+    private fun ByteArray.u16(i: Int) = (u(i) shl 8) or u(i + 1)
+    private fun ByteArray.u32(i: Int) =
+        ((u(i).toLong() shl 24) or (u(i + 1).toLong() shl 16) or (u(i + 2).toLong() shl 8) or u(i + 3).toLong())
+
+    private fun ByteArray.toSpacedHex(): String =
+        joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+
+    // ---- Model helpers ----
+
+    /** Android package -> LS05-1 notification type. Unknown apps are generic (4). */
+    fun notificationTypeFor(packageName: String, isCall: Boolean): Int {
+        if (isCall) return Ls05NotificationType.CALL
+        return when (packageName) {
+            "com.tencent.mm" -> Ls05NotificationType.WECHAT
+            "com.facebook.orca" -> Ls05NotificationType.MESSENGER
+            "com.facebook.katana" -> Ls05NotificationType.FACEBOOK
+            "com.instagram.android" -> Ls05NotificationType.INSTAGRAM
+            "com.twitter.android", "com.x.android" -> Ls05NotificationType.TWITTER
+            "com.whatsapp" -> Ls05NotificationType.WHATSAPP
+            "jp.naver.line.android" -> Ls05NotificationType.LINE
+            "com.skype.raider" -> Ls05NotificationType.SKYPE
+            "com.viber.voip" -> Ls05NotificationType.VIBER
+            "com.vk.android" -> Ls05NotificationType.VK
+            "com.google.android.apps.messaging", "com.samsung.android.messaging" ->
+                Ls05NotificationType.SMS
+            else -> Ls05NotificationType.GENERIC
+        }
+    }
+
+    /** Translate an LS05-1 notification type to the closest LS02 alert type (LS02-gated path only). */
+    fun toLs02AlertType(ls05Type: Int): Int = when (ls05Type) {
+        Ls05NotificationType.CALL -> 0x00
+        Ls05NotificationType.WECHAT -> 0x02
+        Ls05NotificationType.FACEBOOK -> 0x05
+        Ls05NotificationType.TWITTER -> 0x06
+        Ls05NotificationType.WHATSAPP -> 0x07
+        Ls05NotificationType.SKYPE -> 0x08
+        Ls05NotificationType.MESSENGER -> 0x09
+        Ls05NotificationType.LINE -> 0x0B
+        Ls05NotificationType.INSTAGRAM -> 0x0D
+        Ls05NotificationType.VIBER -> 0x0E
+        else -> 0x04 // SMS, VK and anything unmapped -> LS02 generic
+    }
+
+    /** WMO weather code (Open-Meteo) -> LS05-1 icon code. Snow is sent as sleet (6). */
+    fun ls05WeatherType(wmoCode: Int): Int = when (wmoCode) {
+        0, 1 -> Ls05WeatherType.SUN
+        2 -> Ls05WeatherType.PARTLY_CLOUDY
+        3, 45, 48 -> Ls05WeatherType.CLOUDY
+        80 -> Ls05WeatherType.SHOWERS
+        95, 96, 99 -> Ls05WeatherType.THUNDERSTORM
+        71, 73, 75, 77, 85, 86 -> Ls05WeatherType.SLEET
+        51, 53, 55, 56, 57, 61, 63, 66, 81 -> Ls05WeatherType.RAIN
+        65, 67, 82 -> Ls05WeatherType.HEAVY_RAIN
+        else -> Ls05WeatherType.UNKNOWN
+    }
+
+    // ---- Bind (0x20, required first on every LS05-1 connection) ----
+
+    /** `20 02 <userId u32 BE>`. The userId must be STABLE per install: binding with a
+     *  different userId can factory-reset the watch. Never regenerate it. */
+    fun buildBind(userId: Int): ByteArray = byteArrayOf(
+        CMD_BIND.toByte(), 0x02,
+        (userId ushr 24).toByte(), (userId ushr 16).toByte(),
+        (userId ushr 8).toByte(), userId.toByte()
+    )
+
+    /** `20 04 <code>`: 1 already bound, 2 confirmed, 3 wait, 4 prompt ~35 s, 5 cancelled. */
+    fun parseBindReply(d: ByteArray): BindCode? {
+        if (d.size < 3 || d.u(0) != CMD_BIND || d.u(1) != 0x04) return null
+        return BindCode.from(d.u(2))
+    }
+
+    // ---- Version / battery / time ----
+
+    fun buildVersionRequest(): ByteArray = byteArrayOf(CMD_VERSION.toByte())
+
+    fun parseVersion(d: ByteArray): List<SensorData>? {
+        if (d.u(0) != CMD_VERSION || d.size < 2) return null
+        val text = String(d, 1, d.size - 1, Charsets.US_ASCII)
+            .trim { it == '\u0000' || it.isWhitespace() }
+        return if (text.isEmpty()) emptyList() else listOf(SensorData.Firmware(text))
+    }
+
+    fun buildBatteryRequest(): ByteArray = byteArrayOf(CMD_BATTERY.toByte())
+
+    fun parseBattery(d: ByteArray): List<SensorData>? {
+        if (d.u(0) != CMD_BATTERY || d.size < 2) return null
+        return listOf(SensorData.Battery(d.u(1)))
+    }
+
+    /** `04 YY YY MM DD hh mm ss 00` (year u16 BE, trailing 0x00). The LS02 time frame has no trailing byte. */
+    fun buildTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int): ByteArray =
+        byteArrayOf(
+            CMD_SET_TIME.toByte(),
+            (year shr 8).toByte(), year.toByte(),
+            month.toByte(), day.toByte(), hour.toByte(), minute.toByte(), second.toByte(), 0x00
+        )
+
+    // ---- Live steps (0x09) ----
+
+    fun buildLiveStepsRequest(): ByteArray = byteArrayOf(CMD_LIVE_STEPS.toByte())
+
+    /**
+     * 18-byte reply: [09, year u16 BE, month, day, ...], walk = u16 BE [16..17],
+     * run = u16 BE [11..12], total = walk + run. This is TODAY's cumulative total,
+     * so it is stamped at the start of that date (hour/minute bytes are not decoded
+     * in the public doc). Distance/kcal are NOT in the frame; the app derives them.
+     *
+     * Note: in PROTOCOL.md's own sample frame the bytes at [13]/[14] are 41/42 while
+     * [11..12] is 0 — so run reads 0 there and total is 40, matching the sample's
+     * "(40 steps)" annotation. The 41/42 bytes are undecoded (they look like the
+     * LS02 layout's last-run/last-walk minute fields, not step counts). The offsets
+     * above follow the doc's stated layout, not a guess from the sample.
+     */
+    fun parseLiveSteps(d: ByteArray): List<SensorData>? {
+        if (d.u(0) != CMD_LIVE_STEPS || d.size < 18) return null
+        val ts = LsProtocol.timestamp(d.u16(1), d.u(3), d.u(4), 0, 0) ?: return null
+        val run = d.u16(11)
+        val walk = d.u16(16)
+        return listOf(SensorData.LiveSteps(ts, walk, run, walk + run))
+    }
+
+    // ---- Live heart rate (0x16) ----
+
+    fun buildLiveHeartRateRequest(): ByteArray = byteArrayOf(CMD_LIVE_HR.toByte())
+
+    /** `16 11 00 <bpm>` about once per second while measuring (watch must be worn). */
+    fun parseLiveHeartRate(d: ByteArray): List<SensorData>? {
+        if (d.u(0) != CMD_LIVE_HR) return null
+        if (d.size < 4) return emptyList() // menu enter/leave marker, no reading yet
+        if (d.u(1) != 0x11 || d.u(2) != 0x00) return null
+        val bpm = d.u(3)
+        return if (bpm in 1..254) listOf(SensorData.HeartRate(bpm, null, live = true)) else emptyList()
+    }
+
+    // ---- HR summary / per-minute pushes (0x18, pushed only — no history request exists) ----
+
+    /**
+     * `18 04 YY YY MM DD hh mm <max> <min> <avg>` daily summary and
+     * `18 03 YY YY MM DD hh mm <bpm>` per-minute sample, pushed during a measurement.
+     * There is NO published LS05-1 history-pull command: the LS02 `18 FA` request and
+     * its 12-sample 2-hour blocks (second byte >= 0x07) are NOT parsed here — on LS05-1
+     * that layout is unconfirmed, so it returns null instead of inventing readings.
+     */
+    fun parseHrPush(d: ByteArray): List<SensorData>? {
+        if (d.u(0) != CMD_HR_PUSH || d.size < 2) return null
+        val sub = d.u(1)
+        if (sub >= 0x07) return null // LS02-only history block layout; not decoded for LS05-1
+        return when (sub) {
+            0x04 -> {
+                if (d.size < 11) return null
+                val ts = LsProtocol.timestamp(d.u16(2), d.u(4), d.u(5), d.u(6), d.u(7)) ?: return null
+                listOf(SensorData.HeartRateSummary(ts, d.u(8), d.u(9), d.u(10)))
+            }
+            0x03 -> {
+                if (d.size < 9) return null
+                val ts = LsProtocol.timestamp(d.u16(2), d.u(4), d.u(5), d.u(6), d.u(7)) ?: return null
+                val bpm = d.u(8)
+                if (bpm in 1..254) listOf(SensorData.HeartRate(bpm, ts, live = false)) else emptyList()
+            }
+            else -> null
+        }
+    }
+
+    // ---- Step history (0x0A) and sleep history (0x1D/0x1E): NOT decoded ----
+
+    /** `0a YY YY MM DD 00 00`. Reply is multi-frame and NOT decoded; request it so the
+     *  frames land in the raw-packet log for future offline decoding. */
+    fun buildStepHistoryRequest(date: LocalDate): ByteArray = byteArrayOf(
+        CMD_STEP_HISTORY.toByte(),
+        (date.year shr 8).toByte(), date.year.toByte(),
+        date.monthValue.toByte(), date.dayOfMonth.toByte(), 0x00, 0x00
+    )
+
+    fun buildStepHistoryRequest(year: Int, month: Int, day: Int): ByteArray =
+        buildStepHistoryRequest(LocalDate.of(year, month, day))
+
+    /** Any 0x0A frame: recorded as undecoded (except a 0xFD end marker, which is an ack). */
+    fun parseStepHistoryFrame(d: ByteArray): List<SensorData>? {
+        if (d.u(0) != CMD_STEP_HISTORY || d.size < 2) return null
+        if (d.u(1) == 0xFD) return emptyList()
+        return listOf(SensorData.UndecodedHistory(SensorData.UndecodedHistory.Kind.STEP_HISTORY, d.toSpacedHex()))
+    }
+
+    /**
+     * Sleep frames: `1d` header + `1e` 6-byte records (4 time bytes + u16 minutes), observed
+     * but NOT decoded, and NO request command is published for sleep. Recorded as
+     * undecoded so a future capture/decode can use them; never invent stages from them.
+     */
+    fun parseSleepFrame(d: ByteArray): List<SensorData>? {
+        if (d.size < 1) return null
+        val kind = when (d.u(0)) {
+            CMD_SLEEP_HEADER -> SensorData.UndecodedHistory.Kind.SLEEP_HEADER
+            CMD_SLEEP_RECORD -> SensorData.UndecodedHistory.Kind.SLEEP_RECORD
+            else -> return null
+        }
+        return listOf(SensorData.UndecodedHistory(kind, d.toSpacedHex()))
+    }
+
+    // ---- Notifications (0x0F) ----
+
+    /**
+     * First frame `0f 00 <type> <totalLen> <<=16 B UTF-16BE>`, next frames
+     * `0f <seq=1,2…> <<=18 B>`, end `0f fd`. Text truncated to 255 bytes.
+     */
+    fun buildAlert(type: Int, text: String): List<ByteArray> {
+        var bytes = text.toByteArray(Charsets.UTF_16BE)
+        if (bytes.size > MAX_NOTIFY_TEXT_BYTES) {
+            // Keep a whole number of UTF-16 code units (even byte count).
+            bytes = bytes.copyOfRange(0, MAX_NOTIFY_TEXT_BYTES - 1)
+        }
+        val packets = ArrayList<ByteArray>()
+        val first = bytes.copyOfRange(0, minOf(bytes.size, MAX_FIRST_NOTIFY_BYTES))
+        packets.add(byteArrayOf(CMD_NOTIFY.toByte(), 0x00, type.toByte(), bytes.size.toByte()) + first)
+        var offset = first.size
+        var seq = 1
+        while (offset < bytes.size) {
+            val end = minOf(bytes.size, offset + MAX_NEXT_NOTIFY_BYTES)
+            packets.add(byteArrayOf(CMD_NOTIFY.toByte(), seq.toByte()) + bytes.copyOfRange(offset, end))
+            offset = end
+            seq++
+        }
+        packets.add(byteArrayOf(CMD_NOTIFY.toByte(), 0xFD.toByte()))
+        return packets
+    }
+
+    // ---- Weather (0x11, 7-day, 3 frames) ----
+
+    /** Temps are sign-magnitude: bit 7 set = negative. Magnitude is capped at 127. */
+    fun encodeTemp(tempC: Int): Byte {
+        val mag = minOf(kotlin.math.abs(tempC), 127)
+        return (if (tempC < 0) 0x80 or mag else mag).toByte()
+    }
+
+    /**
+     * Frame 1: `11 01 <code u16 LE> <cur> <high> <low> <pm25 u16 BE> <air u16 BE>
+     *          <city 8 B UTF-16BE, max 4 chars>`.
+     * Frame 2: `11 02` + 4 x (<code> <high> <low>) for days 2-5.
+     * Frame 3: `11 03` + 2 x (<code> <high> <low>) for days 6-7.
+     * Ack is `11 0n` per frame.
+     */
+    fun buildWeather7Day(w: WeatherForecast7Day): List<ByteArray> {
+        val cityBytes = ByteArray(8)
+        val rawCity = w.city.take(4).toByteArray(Charsets.UTF_16BE)
+        rawCity.copyInto(cityBytes, 0, 0, minOf(rawCity.size, 8))
+        // Frame 1 layout: [11, 01, codeLE(2), cur, high, low, pm25BE(2), airBE(2), city(8)] = 19 bytes
+        val f1 = ByteArray(19)
+        f1[0] = CMD_WEATHER.toByte(); f1[1] = 0x01
+        f1[2] = (w.type and 0xFF).toByte(); f1[3] = (w.type shr 8).toByte()
+        f1[4] = encodeTemp(w.currentTemp); f1[5] = encodeTemp(w.maxTemp); f1[6] = encodeTemp(w.minTemp)
+        f1[7] = (w.pm25 shr 8).toByte(); f1[8] = w.pm25.toByte()
+        f1[9] = (w.airQuality shr 8).toByte(); f1[10] = w.airQuality.toByte()
+        cityBytes.copyInto(f1, 11)
+        val day = { i: Int ->
+            w.nextDays.getOrNull(i) ?: w.nextDays.lastOrNull() ?: WeatherDay7(w.type, w.maxTemp, w.minTemp)
+        }
+        val frame2 = ByteArray(14)
+        frame2[0] = CMD_WEATHER.toByte(); frame2[1] = 0x02
+        for (i in 0 until 4) {
+            val d = day(i)
+            frame2[2 + i * 3] = d.type.toByte()
+            frame2[3 + i * 3] = encodeTemp(d.maxTemp)
+            frame2[4 + i * 3] = encodeTemp(d.minTemp)
+        }
+        val frame3 = ByteArray(8)
+        frame3[0] = CMD_WEATHER.toByte(); frame3[1] = 0x03
+        for (i in 0 until 2) {
+            val d = day(4 + i)
+            frame3[2 + i * 3] = d.type.toByte()
+            frame3[3 + i * 3] = encodeTemp(d.maxTemp)
+            frame3[4 + i * 3] = encodeTemp(d.minTemp)
+        }
+        return listOf(f1, frame2, frame3)
+    }
+
+    // ---- Alarm (0x06, 3 slots) ----
+
+    /** Set: `06 <repeat> <hh> <mm> 02 08 06 00 <slot 1..3>`; repeat is a weekday bitmask (0x7f = every day). */
+    fun buildAlarmSet(slot: Int, repeatMask: Int, hour: Int, minute: Int): ByteArray = byteArrayOf(
+        CMD_ALARM.toByte(), repeatMask.toByte(), hour.toByte(), minute.toByte(),
+        0x02, 0x08, 0x06, 0x00, slot.coerceIn(1, 3).toByte()
+    )
+
+    /** Disable: `06 60 00 00 00 00 00 00 <slot>`. Ack is `06 01`. */
+    fun buildAlarmDisable(slot: Int): ByteArray = byteArrayOf(
+        CMD_ALARM.toByte(), 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, slot.coerceIn(1, 3).toByte()
+    )
+
+    // ---- Watch face (0x1A): query only — upload format NOT decoded ----
+
+    fun buildWatchFaceQuery(): ByteArray = byteArrayOf(CMD_WATCH_FACE.toByte(), 0x01)
+
+    /** `1a 01 <plateId u32> <width u16> <height u16> <sType> <maxSize u32>` (15 bytes).
+     *  Test watch: 240x240, 1 MiB max. Upload (`1a 02`, data on 6101, `1a 03 00`)
+     *  is NOT implemented: the file format is not decoded. */
+    fun parseWatchFaceInfo(d: ByteArray): List<SensorData>? {
+        if (d.u(0) != CMD_WATCH_FACE || d.size < 15 || d.u(1) != 0x01) return null
+        return listOf(
+            SensorData.WatchFaceInfo(
+                plateId = d.u32(2), width = d.u16(6), height = d.u16(8),
+                type = d.u(10), maxSizeBytes = d.u32(11)
+            )
+        )
+    }
+
+    // ---- Language (0x25): sent, no visible effect observed yet ----
+
+    fun buildLanguage(languageId: Int): ByteArray =
+        byteArrayOf(CMD_LANGUAGE.toByte(), 0xAB.toByte(), languageId.toByte())
+
+    // ---- Music keys from the watch (0x12) ----
+
+    /** `12 07` play/pause, `12 08` next, `12 09` previous. `12 0a` also seen
+     *  (probably volume) — not mapped, returns null rather than guessing. */
+    fun parseMusicKey(d: ByteArray): List<SensorData>? {
+        if (d.u(0) != CMD_MUSIC || d.size < 2) return null
+        val kind = when (d.u(1)) {
+            0x07 -> SensorData.WatchAction.Kind.PLAY_PAUSE
+            0x08 -> SensorData.WatchAction.Kind.NEXT
+            0x09 -> SensorData.WatchAction.Kind.PREVIOUS
+            else -> return null
+        }
+        return listOf(SensorData.WatchAction(kind))
+    }
+
+    // ---- 6002 dispatcher ----
+
+    /**
+     * Parse a notification from the LS05-1 command characteristic (6002).
+     * Returns null if no parser matched (unknown packet); an empty list if it was
+     * recognised but carries no data (ack / echo / subscribe hello).
+     */
+    fun parse6002(d: ByteArray): List<SensorData>? {
+        if (d.isEmpty()) return null
+        return when (d.u(0)) {
+            CMD_VERSION -> parseVersion(d)
+            CMD_BATTERY -> parseBattery(d)
+            CMD_SET_TIME -> emptyList() // time-set echo
+            CMD_ALARM -> if (d.size >= 2 && d.u(1) == 0x01) emptyList() else null
+            CMD_LIVE_STEPS -> parseLiveSteps(d)
+            CMD_STEP_HISTORY -> parseStepHistoryFrame(d)
+            CMD_NOTIFY -> emptyList() // per-frame ack `0f <seq>`
+            CMD_WEATHER -> emptyList() // ack `11 0n`
+            CMD_MUSIC -> parseMusicKey(d)
+            CMD_LIVE_HR -> parseLiveHeartRate(d)
+            CMD_HR_PUSH -> parseHrPush(d)
+            CMD_WATCH_FACE -> parseWatchFaceInfo(d)
+            CMD_SLEEP_HEADER, CMD_SLEEP_RECORD -> parseSleepFrame(d)
+            CMD_BIND -> parseBindReply(d)?.let { listOf(SensorData.BindReply(it)) }
+            CMD_LANGUAGE -> emptyList()
+            CMD_SUBSCRIBE_HELLO -> emptyList() // `1c` on subscribe
+            else -> null
+        }
+    }
+}
