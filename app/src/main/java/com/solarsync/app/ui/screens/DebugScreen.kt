@@ -3,14 +3,15 @@ package com.solarsync.app.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,15 +23,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.solarsync.app.ble.GattCharInfo
+import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.LogEntry
+import com.solarsync.app.ble.SavedDevice
 import com.solarsync.app.ble.describe
+import com.solarsync.app.ui.components.ScreenGutter
+import com.solarsync.app.ui.components.ScreenHeader
+import com.solarsync.app.ui.components.SolarCard
+import com.solarsync.app.ui.theme.BatteryColor
+import com.solarsync.app.ui.theme.SleepColor
 import com.solarsync.app.viewmodel.DebugViewModel
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DebugScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     viewModel: DebugViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -39,6 +47,30 @@ fun DebugScreen(
     val savedDevice by viewModel.savedDevice.collectAsState()
     val writable by viewModel.writableCharacteristics.collectAsState()
 
+    DebugContent(
+        entries = entries,
+        connectionState = connectionState,
+        savedDevice = savedDevice,
+        writable = writable,
+        onBack = onBack,
+        onClear = { viewModel.clearLog() },
+        onShare = { shareLog(context, viewModel.buildExport(appVersionName(context))) },
+        onSend = { characteristic, hex -> viewModel.sendRaw(characteristic, hex) }
+    )
+}
+
+@Composable
+fun DebugContent(
+    entries: List<LogEntry>,
+    connectionState: ConnectionState,
+    savedDevice: SavedDevice?,
+    writable: List<GattCharInfo>,
+    onBack: (() -> Unit)?,
+    onClear: () -> Unit,
+    onShare: () -> Unit,
+    onSend: (GattCharInfo?, String) -> String?,
+    modifier: Modifier = Modifier
+) {
     var selectedIndex by remember { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
     var hexInput by remember { mutableStateOf("") }
@@ -53,60 +85,53 @@ fun DebugScreen(
 
     val selected = writable.getOrNull(selectedIndex)
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Debug") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { viewModel.clearLog() }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Clear")
-                    }
-                    IconButton(onClick = {
-                        shareLog(context, viewModel.buildExport(appVersionName(context)))
-                    }) {
-                        Icon(Icons.Default.Share, contentDescription = "Share log")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        }
-    ) { padding ->
+    Column(modifier = modifier.fillMaxSize()) {
+        ScreenHeader(
+            title = "Debug",
+            subtitle = "BLE INSPECTOR",
+            accent = SleepColor,
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = onClear) {
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear")
+                }
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Rounded.IosShare, contentDescription = "Share log")
+                }
+            }
+        )
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 12.dp)
+                .weight(1f)
+                .padding(horizontal = ScreenGutter)
+                .navigationBarsPadding()
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Device + state
-            Text(
-                text = "Device: ${savedDevice?.name ?: "(none)"}",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text(
-                text = "Address: ${savedDevice?.address ?: "(none)"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "State: ${connectionState.describe()}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+                Text(
+                    text = savedDevice?.name ?: "(no device)",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = savedDevice?.address ?: "(none)",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "State: ${connectionState.describe()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (connectionState is ConnectionState.Connected) BatteryColor else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Send raw
             Box {
                 OutlinedButton(
                     onClick = { menuExpanded = true },
                     enabled = writable.isNotEmpty(),
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -137,12 +162,14 @@ fun DebugScreen(
                     onValueChange = { hexInput = it },
                     label = { Text("Hex bytes, e.g. A2 or 04 07 E8") },
                     singleLine = true,
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
-                    onClick = { sendStatus = viewModel.sendRaw(selected, hexInput) },
-                    enabled = selected != null
+                    onClick = { sendStatus = onSend(selected, hexInput) },
+                    enabled = selected != null,
+                    shape = CircleShape
                 ) {
                     Text("Send")
                 }
@@ -155,26 +182,33 @@ fun DebugScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Log
-            LazyColumn(
-                state = listState,
+            Surface(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                shape = MaterialTheme.shapes.medium,
+                color = Color(0xFF090C11),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                items(entries, key = { it.id }) { entry ->
-                    Text(
-                        text = entry.toLine(),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = when (entry.direction) {
-                            LogEntry.Direction.TX -> MaterialTheme.colorScheme.primary
-                            LogEntry.Direction.RX -> Color(0xFF43A047)
-                            LogEntry.Direction.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    items(entries, key = { it.id }) { entry ->
+                        Text(
+                            text = entry.toLine(),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = when (entry.direction) {
+                                LogEntry.Direction.TX -> MaterialTheme.colorScheme.primary
+                                LogEntry.Direction.RX -> BatteryColor
+                                LogEntry.Direction.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
                 }
             }
         }

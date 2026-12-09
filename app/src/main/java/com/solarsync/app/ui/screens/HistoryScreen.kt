@@ -2,127 +2,114 @@ package com.solarsync.app.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.solarsync.app.data.entity.DailySummaryEntity
-import com.solarsync.app.ui.components.MiniChart
+import com.solarsync.app.repository.SensorRepository.AllTimeStats
+import com.solarsync.app.ui.components.*
+import com.solarsync.app.ui.theme.SleepColor
+import com.solarsync.app.ui.theme.StepsColor
 import com.solarsync.app.viewmodel.HistoryViewModel
-import java.text.SimpleDateFormat
-import java.util.*
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     viewModel: HistoryViewModel = hiltViewModel()
 ) {
     val dailySummaries by viewModel.dailySummaries.collectAsState()
     val allTimeStats by viewModel.allTimeStats.collectAsState()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("History") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "All-Time Stats",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "${allTimeStats.totalSteps} total steps",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            item {
-                if (dailySummaries.size >= 2) {
-                    MiniChart(
-                        data = dailySummaries.reversed().map { it.totalSteps.toFloat() },
-                        color = Color(0xFF43A047),
-                        label = "Steps — Last ${dailySummaries.size} Days",
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                }
-            }
-
-            items(dailySummaries) { summary ->
-                DailySummaryRow(summary)
-            }
-        }
-    }
+    HistoryContent(
+        dailySummaries = dailySummaries,
+        allTimeStats = allTimeStats,
+        onBack = onBack
+    )
 }
+
+private const val CHART_DAYS = 14
 
 @Composable
-fun DailySummaryRow(summary: DailySummaryEntity) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+fun HistoryContent(
+    dailySummaries: List<DailySummaryEntity>,
+    allTimeStats: AllTimeStats,
+    onBack: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        ScreenHeader(
+            title = "History",
+            subtitle = "TRENDS",
+            accent = SleepColor,
+            onBack = onBack
         )
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = summary.date,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Column {
-                Text(
-                    text = "${summary.totalSteps} steps",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "HR avg: ${summary.avgHeartRate.toInt()} BPM",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (dailySummaries.isEmpty()) {
+                item {
+                    EmptyStateCard(
+                        icon = Icons.Rounded.History,
+                        color = SleepColor,
+                        title = "No history yet",
+                        message = "Daily summaries build up as you sync your watch."
+                    )
+                }
+            } else {
+                val chronological = dailySummaries.sortedBy { it.date }
+                item {
+                    HeadlineMetricCard(
+                        icon = Icons.Rounded.Timeline,
+                        label = "All-time steps",
+                        value = String.format(Locale.US, "%,d", allTimeStats.totalSteps),
+                        unit = "steps",
+                        color = SleepColor,
+                        secondary = listOf(
+                            "Best day" to String.format(Locale.US, "%,d", dailySummaries.maxOf { it.totalSteps }),
+                            "Avg / day" to String.format(Locale.US, "%,d", dailySummaries.map { it.totalSteps }.average().toInt())
+                        )
+                    )
+                }
+                if (chronological.size >= 2) {
+                    val recent = chronological.takeLast(CHART_DAYS)
+                    item {
+                        ChartCard(title = "Steps per day", trailing = "Last ${recent.size} days") {
+                            BarChart(
+                                values = recent.map { it.totalSteps.toFloat() },
+                                labels = recent.map { dayLabel(it.date) },
+                                color = StepsColor,
+                                labelEvery = 2,
+                                goal = DEFAULT_STEP_GOAL.toFloat()
+                            )
+                        }
+                    }
+                }
+                item {
+                    ListCard(title = "Daily summaries", items = dailySummaries) { summary ->
+                        ValueRow(
+                            primary = longDate(summary.date),
+                            secondary = "HR avg ${summary.avgHeartRate.toInt()} bpm · ${summary.activeMinutes} active min",
+                            value = "${String.format(Locale.US, "%,d", summary.totalSteps)} steps"
+                        )
+                    }
+                }
             }
         }
     }
 }
+
+private fun parseDate(date: String): LocalDate? = runCatching { LocalDate.parse(date) }.getOrNull()
+
+private fun dayLabel(date: String): String = parseDate(date)?.dayOfMonth?.toString() ?: date.takeLast(2)
+
+private fun longDate(date: String): String =
+    parseDate(date)?.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)) ?: date

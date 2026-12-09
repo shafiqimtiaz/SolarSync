@@ -2,126 +2,127 @@ package com.solarsync.app.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.solarsync.app.data.entity.StepEntity
-import com.solarsync.app.ui.components.MiniChart
-import com.solarsync.app.ui.components.SyncButton
+import com.solarsync.app.ui.components.*
+import com.solarsync.app.ui.theme.StepsColor
 import com.solarsync.app.viewmodel.StepsViewModel
-import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StepsScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     viewModel: StepsViewModel = hiltViewModel()
 ) {
     val steps by viewModel.steps.collectAsState()
     val stats by viewModel.stats.collectAsState()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Steps") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    SyncButton(isSyncing = false, onClick = { viewModel.syncSteps() })
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    StatChip("Total", "${stats.total}", "", Color(0xFF43A047))
-                    StatChip("Run", "${stats.runSteps}", "", Color(0xFF66BB6A))
-                    StatChip("Walk", "${stats.walkSteps}", "", Color(0xFF81C784))
-                }
-            }
-
-            item {
-                if (steps.size >= 2) {
-                    MiniChart(
-                        data = steps.map { it.steps.toFloat() },
-                        color = Color(0xFF43A047),
-                        label = "Steps Per Hour",
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                }
-            }
-
-            items(steps.take(50)) { step ->
-                StepRow(step)
-            }
-        }
-    }
+    StepsContent(
+        steps = steps,
+        stats = stats,
+        onBack = onBack,
+        onSyncClick = { viewModel.syncSteps() }
+    )
 }
 
 @Composable
-fun StepRow(step: StepEntity) {
-    val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-    val timeStr = sdf.format(Date(step.timestamp))
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+fun StepsContent(
+    steps: List<StepEntity>,
+    stats: StepsViewModel.StepStats,
+    onBack: (() -> Unit)?,
+    onSyncClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    stepGoal: Int = DEFAULT_STEP_GOAL
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        ScreenHeader(
+            title = "Steps",
+            subtitle = "TODAY",
+            accent = StepsColor,
+            onBack = onBack,
+            actions = { SyncButton(isSyncing = false, onClick = onSyncClick, compact = true) }
         )
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column {
-                Text(
-                    text = timeStr,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (step.runSteps > 0 || step.walkSteps > 0) {
-                    Text(
-                        text = "Run: ${step.runSteps} / Walk: ${step.walkSteps}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (steps.isEmpty()) {
+                item {
+                    EmptyStateCard(
+                        icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                        color = StepsColor,
+                        title = "No steps recorded yet",
+                        message = "Sync your watch to pull today's activity.",
+                        actionLabel = "Sync now",
+                        onAction = onSyncClick
                     )
                 }
+            } else {
+                val ordered = steps.sortedBy { it.timestamp }
+                item {
+                    HeadlineMetricCard(
+                        icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                        label = "Total today",
+                        value = String.format(Locale.US, "%,d", stats.total),
+                        unit = "steps",
+                        color = StepsColor,
+                        secondary = listOf(
+                            "Walk" to String.format(Locale.US, "%,d", stats.walkSteps),
+                            "Run" to String.format(Locale.US, "%,d", stats.runSteps),
+                            "Avg / hour" to "${stats.avgPerHour.toInt()}"
+                        ),
+                        extra = {
+                            Spacer(Modifier.height(12.dp))
+                            LinearProgressIndicator(
+                                progress = { (stats.total / stepGoal.toFloat()).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(CircleShape),
+                                color = StepsColor,
+                                trackColor = StepsColor.copy(alpha = 0.18f),
+                                gapSize = 0.dp,
+                                drawStopIndicator = {}
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            androidx.compose.material3.Text(
+                                text = "${(stats.total * 100 / stepGoal)}% of ${String.format(Locale.US, "%,d", stepGoal)} goal",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+                }
+                item {
+                    ChartCard(title = "Steps per hour") {
+                        BarChart(
+                            values = ordered.map { it.steps.toFloat() },
+                            labels = ordered.map { String.format(Locale.US, "%02d", it.hour) },
+                            color = StepsColor,
+                            labelEvery = if (ordered.size > 12) 3 else 1
+                        )
+                    }
+                }
+                item {
+                    ListCard(title = "Hourly breakdown", items = ordered.reversed().take(50)) { step ->
+                        ValueRow(
+                            primary = formatTime(step.timestamp, java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+                            secondary = if (step.runSteps > 0 || step.walkSteps > 0) "Run ${step.runSteps} · Walk ${step.walkSteps}" else null,
+                            value = "${step.steps} steps"
+                        )
+                    }
+                }
             }
-            Text(
-                text = "${step.steps} steps",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
         }
     }
 }

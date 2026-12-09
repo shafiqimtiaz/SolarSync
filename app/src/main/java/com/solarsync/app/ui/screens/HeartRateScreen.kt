@@ -2,144 +2,112 @@ package com.solarsync.app.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.solarsync.app.data.entity.HeartRateEntity
-import com.solarsync.app.ui.components.MiniChart
-import com.solarsync.app.ui.components.SyncButton
+import com.solarsync.app.ui.components.*
+import com.solarsync.app.ui.theme.HeartColor
 import com.solarsync.app.viewmodel.HeartRateViewModel
-import java.text.SimpleDateFormat
-import java.util.*
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HeartRateScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     viewModel: HeartRateViewModel = hiltViewModel()
 ) {
     val heartRates by viewModel.heartRates.collectAsState()
     val stats by viewModel.stats.collectAsState()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Heart Rate") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    SyncButton(isSyncing = false, onClick = { viewModel.syncHeartRate() })
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    StatChip("Avg", "${stats.avg.toInt()}", "BPM", Color(0xFFE53935))
-                    StatChip("Max", "${stats.max}", "BPM", Color(0xFFEF5350))
-                    StatChip("Min", "${stats.min}", "BPM", Color(0xFFEF9A9A))
-                }
-            }
+    HeartRateContent(
+        heartRates = heartRates,
+        stats = stats,
+        onBack = onBack,
+        onSyncClick = { viewModel.syncHeartRate() }
+    )
+}
 
-            item {
-                if (heartRates.size >= 2) {
-                    MiniChart(
-                        data = heartRates.map { it.bpm.toFloat() },
-                        color = Color(0xFFE53935),
-                        label = "Today's Heart Rate Trend",
-                        modifier = Modifier.padding(horizontal = 16.dp)
+private val TIME_SECONDS = DateTimeFormatter.ofPattern("HH:mm:ss")
+private val TIME_SHORT = DateTimeFormatter.ofPattern("HH:mm")
+
+internal fun formatTime(millis: Long, formatter: DateTimeFormatter = TIME_SECONDS): String =
+    formatter.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
+
+@Composable
+fun HeartRateContent(
+    heartRates: List<HeartRateEntity>,
+    stats: HeartRateViewModel.HrStats,
+    onBack: (() -> Unit)?,
+    onSyncClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        ScreenHeader(
+            title = "Heart rate",
+            subtitle = "TODAY",
+            accent = HeartColor,
+            onBack = onBack,
+            actions = { SyncButton(isSyncing = false, onClick = onSyncClick, compact = true) }
+        )
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (heartRates.isEmpty()) {
+                item {
+                    EmptyStateCard(
+                        icon = Icons.Rounded.MonitorHeart,
+                        color = HeartColor,
+                        title = "No heart-rate data yet",
+                        message = "Sync your watch to pull today's readings.",
+                        actionLabel = "Sync now",
+                        onAction = onSyncClick
                     )
                 }
+            } else {
+                val ordered = heartRates.sortedBy { it.timestamp }
+                item {
+                    HeadlineMetricCard(
+                        icon = Icons.Rounded.Favorite,
+                        label = "Average today",
+                        value = "${stats.avg.toInt()}",
+                        unit = "bpm",
+                        color = HeartColor,
+                        secondary = listOf("Max" to "${stats.max} bpm", "Min" to "${stats.min} bpm")
+                    )
+                }
+                if (ordered.size >= 2) {
+                    item {
+                        ChartCard(title = "Trend", trailing = "${ordered.size} readings") {
+                            LineAreaChart(
+                                data = ordered.map { it.bpm.toFloat() },
+                                color = HeartColor,
+                                xLabels = listOf(
+                                    formatTime(ordered.first().timestamp, TIME_SHORT),
+                                    formatTime(ordered[ordered.size / 2].timestamp, TIME_SHORT),
+                                    formatTime(ordered.last().timestamp, TIME_SHORT)
+                                )
+                            )
+                        }
+                    }
+                }
+                item {
+                    ListCard(title = "Recent readings", items = heartRates.take(50)) { rate ->
+                        ValueRow(
+                            primary = formatTime(rate.timestamp),
+                            value = "${rate.bpm} bpm",
+                            valueColor = if (rate.bpm > 100) HeartColor else androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
-
-            items(heartRates.take(50)) { rate ->
-                HeartRateRow(rate)
-            }
-        }
-    }
-}
-
-@Composable
-fun StatChip(label: String, value: String, unit: String, color: Color) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineMedium,
-                color = color
-            )
-            Text(
-                text = unit,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-fun HeartRateRow(rate: HeartRateEntity) {
-    val sdf = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-    val timeStr = sdf.format(Date(rate.timestamp))
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = timeStr,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "${rate.bpm} BPM",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (rate.bpm > 100) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface
-            )
         }
     }
 }

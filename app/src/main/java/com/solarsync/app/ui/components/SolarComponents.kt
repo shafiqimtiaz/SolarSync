@@ -1,0 +1,318 @@
+package com.solarsync.app.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.solarsync.app.ui.theme.CardBorder
+
+val ScreenGutter = 16.dp
+
+@Composable
+fun SolarCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    accent: Color? = null,
+    contentPadding: PaddingValues = PaddingValues(20.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = MaterialTheme.shapes.large
+    val surface = MaterialTheme.colorScheme.surface
+    val background = if (accent == null) {
+        Modifier
+    } else {
+        Modifier.background(Brush.linearGradient(listOf(accent.copy(alpha = 0.20f), Color.Transparent)))
+    }
+    val body: @Composable () -> Unit = {
+        Column(modifier = background.padding(contentPadding), content = content)
+    }
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            shape = shape,
+            color = surface,
+            border = BorderStroke(1.dp, CardBorder),
+            content = body
+        )
+    } else {
+        Surface(
+            modifier = modifier,
+            shape = shape,
+            color = surface,
+            border = BorderStroke(1.dp, CardBorder),
+            content = body
+        )
+    }
+}
+
+@Composable
+fun IconChip(icon: ImageVector, color: Color, modifier: Modifier = Modifier, size: Dp = 36.dp) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.34f))
+            .background(color.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        if (trailing != null) {
+            Text(
+                text = trailing,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun StatTile(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    unit: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    sparkline: List<Float> = emptyList(),
+    onClick: (() -> Unit)? = null,
+    glyph: @Composable (() -> Unit)? = null
+) {
+    SolarCard(modifier = modifier, onClick = onClick, contentPadding = PaddingValues(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconChip(icon, color)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            glyph?.invoke()
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = unit,
+                style = MaterialTheme.typography.labelMedium,
+                color = color,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+        }
+        if (subtitle != null) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.weight(1f, fill = true).defaultMinSize(minHeight = 10.dp))
+        if (sparkline.size >= 2) {
+            Sparkline(
+                data = sparkline,
+                color = color,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(30.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun BatteryGlyph(percent: Int?, color: Color, modifier: Modifier = Modifier) {
+    val outline = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    Canvas(modifier = modifier.size(width = 26.dp, height = 14.dp)) {
+        val nub = 2.5.dp.toPx()
+        val bodyW = size.width - nub
+        val stroke = 1.5.dp.toPx()
+        val radius = CornerRadius(3.5.dp.toPx())
+        drawRoundRect(
+            outline,
+            topLeft = Offset(stroke / 2, stroke / 2),
+            size = Size(bodyW - stroke, size.height - stroke),
+            cornerRadius = radius,
+            style = Stroke(stroke)
+        )
+        drawRoundRect(
+            outline,
+            topLeft = Offset(bodyW + 0.5.dp.toPx(), size.height * 0.3f),
+            size = Size(nub - 0.5.dp.toPx(), size.height * 0.4f),
+            cornerRadius = CornerRadius(1.dp.toPx())
+        )
+        val fraction = ((percent ?: 0) / 100f).coerceIn(0f, 1f)
+        val pad = stroke + 1.5.dp.toPx()
+        if (fraction > 0f) {
+            drawRoundRect(
+                color,
+                topLeft = Offset(pad, pad),
+                size = Size((bodyW - 2 * pad) * fraction, size.height - 2 * pad),
+                cornerRadius = CornerRadius(1.5.dp.toPx())
+            )
+        }
+    }
+}
+
+@Composable
+fun ScreenHeader(
+    title: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.30f), Color.Transparent)))
+    ) {
+        Row(
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(start = if (onBack != null) 4.dp else ScreenGutter, end = ScreenGutter, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                actions()
+            }
+        }
+    }
+}
+
+@Composable
+fun EmptyStateCard(
+    icon: ImageVector,
+    color: Color,
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    SolarCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(28.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            IconChip(icon, color, size = 64.dp)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            if (actionLabel != null && onAction != null) {
+                Spacer(Modifier.height(20.dp))
+                Button(onClick = onAction, shape = CircleShape) { Text(actionLabel) }
+            }
+        }
+    }
+}
+
+@Composable
+fun StatusBanner(
+    text: String,
+    tone: Color,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = tone.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, tone.copy(alpha = 0.28f))
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 6.dp)
+            )
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction) {
+                    Text(actionLabel, color = tone, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
