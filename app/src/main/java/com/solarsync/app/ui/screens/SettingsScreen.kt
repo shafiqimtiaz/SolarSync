@@ -584,8 +584,9 @@ private fun AppRow(app: AppEntry, checked: Boolean, onToggle: () -> Unit) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { 40.dp.roundToPx() }
     // Cached icons show at once; others are decoded on the IO dispatcher and fill in when ready.
-    val icon by produceState(AppIconCache.peek(app.packageName), app.packageName, sizePx) {
-        if (value == null) value = AppIconCache.load(context, app.packageName, sizePx)
+    var icon by remember(app.packageName, sizePx) { mutableStateOf(AppIconCache.peek(app.packageName)) }
+    LaunchedEffect(app.packageName, sizePx) {
+        if (icon == null) icon = AppIconCache.load(context, app.packageName, sizePx)
     }
     Row(
         modifier = Modifier

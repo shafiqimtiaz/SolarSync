@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -102,6 +103,9 @@ private enum class CardSegment { Header, Middle, Last }
  * Shapes and outlines one slice of a card, so that a long list inside a card can still be a real LazyColumn
  * (only visible rows are composed). Slices butt against each other; the border is drawn per slice.
  */
+/** Item spacing of the lazy lists that host card slices. */
+private val LIST_SPACING = 16.dp
+
 @Composable
 private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val radius = 24.dp
@@ -113,6 +117,12 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
     val surface = MaterialTheme.colorScheme.surface
     Column(
         modifier = modifier
+            // The host list spaces its items by LIST_SPACING; give that gap back so slices touch inside one card.
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val gap = if (segment == CardSegment.Last) 0 else LIST_SPACING.roundToPx()
+                layout(placeable.width, (placeable.height - gap).coerceAtLeast(0)) { placeable.place(0, 0) }
+            }
             .fillMaxWidth()
             .background(surface, shape)
             .drawWithCache {
