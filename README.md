@@ -11,38 +11,64 @@ Android app to connect to the Haylou Solar LS05 smartwatch via BLE, sync sensor 
 
 ## BLE Protocol
 
-Based on the reverse-engineering work at [XorTroll/ls02-re](https://github.com/XorTroll/ls02-re). The watch advertises as "Haylou Smart Watch 2" and uses standard GATT services/characteristics for communication.
+**LS05-1 first, LS02 gated.** The watch this app targets is the Haylou Solar LS05-1
+(advertised name "Haylou Solar", firmware `RH192…`). Its protocol is the plain-byte
+protocol in [eralpozcan/haylou-ls05 PROTOCOL.md](https://github.com/eralpozcan/haylou-ls05/blob/main/PROTOCOL.md)
+— NOT the LS02 protocol in [XorTroll/ls02-re](https://github.com/XorTroll/ls02-re), which
+describes the "Haylou Smart Watch 2" (LS02). Same GATT UUID family, different command
+channel and command IDs. The app identifies the watch by advertised name / firmware
+before sending anything model-specific, and LS02 code runs only for an LS02 watch.
 
 ### Key GATT Characteristics
 
 | Service | Characteristic | Purpose |
 |---------|---------------|---------|
-| `000055ff` | `000033f1` (write) | General commands (pairing, time, battery, steps) |
-| `000055ff` | `000033f2` (notify) | General responses |
-| `000060ff` | `00006001` (write) | Data commands (HR history, step history) |
-| `000060ff` | `00006002` (notify) | Data responses |
+| `000060ff` | `00006001` (write-without-response) | **LS05-1 command channel (all commands)**; writes with response fail |
+| `000060ff` | `00006002` (notify) | LS05-1 responses (echo the command byte first) |
+| `000055ff` | `000033f1` (write) | LS05-1: watch config blob only. LS02: general command channel |
+| `000055ff` | `000033f2` (notify) | LS05-1: config blob notify. LS02: general responses |
+| `000061ff` | `00006101` / `00006102` | Secondary channel (MTU sync / watch-face data) |
+| `0000180f` | `00002a19` | Standard Battery Service |
 
-### Supported Commands
+### LS05-1 commands (to 6001, replies on 6002)
 
 | Command ID | Direction | Purpose |
 |-----------|-----------|---------|
-| `0x20` | W | Pairing (request pair, get pair key) |
-| `0x07` | W | Reset/unpair |
-| `0xA2` | W/R | Battery level |
-| `0xA1` | W/R | Firmware version |
-| `0x04` | W | Set date/time |
-| `0x01` | W | Set display format (12/24h, metric/imperial) |
-| `0x05` | W | Set user info (height, weight, step goal) |
-| `0x11` | W | Set weather |
-| `0xB2` | W/R | Step history (walk + run) |
-| `0xE5` | R | Live heart rate |
-| `0x18` | W/R | Heart rate history (hourly summaries + 10-min data) |
-| `0x0A` | W/R | Step history (alternative) |
+| `0x20` | W/R | Bind (required first, every connection): `20 02 <userId u32 BE>`; replies `20 04 <code>` (1 already bound, 2 confirmed, 3 wait, 4 prompt ~35 s, 5 cancelled). The userId is generated once and never changed — a different userId can factory-reset the watch. |
+| `0x02` | W/R | Firmware version |
+| `0x03` | W/R | Battery level |
+| `0x04` | W | Set date/time (`04 YY YY MM DD hh mm ss 00`) |
+| `0x09` | W/R | Live steps today (walk u16 BE + run u16 BE, total = sum) |
+| `0x16` | W/R | Live heart rate (`16 11 00 <bpm>`, ~1/s while measuring) |
+| `0x18` | R (pushed) | HR summary (`18 04 … <max> <min> <avg>`) and per-minute samples (`18 03 … <bpm>`). No history-pull command exists. |
+| `0x0A` | W/R | Step history request (`0a YY YY MM DD 00 00`); reply is multi-frame and **not decoded** — frames are stored raw. |
+| `0x1D` / `0x1E` | R (pushed) | Sleep history frames, observed but **not decoded**; no sleep request command is published. Stored raw, never invented into stages. |
+| `0x0F` | W | Notification (UTF-16BE, first frame <= 16 B, next <= 18 B, end `0F FD`) |
+| `0x11` | W | Weather, 7 days in 3 frames (temps are sign-magnitude) |
+| `0x06` | W | Alarm (3 slots, set / disable) |
+| `0x1A` | W/R | Watch-face query (240x240, 1 MiB max). Upload format is **not decoded**, so upload is not implemented. |
+| `0x25` | W | Language (sent, no visible effect observed yet) |
+| `0x12` | R | Music keys from the watch (play/pause, next, previous) |
+
+Dangerous commands `0x07 0x00` (factory reset) and `0x17 0x11` (power off) are never
+sent. MTU: `requestMtu(517)` after discovery, writes sized from `onMtuChanged`;
+the 20-byte default payload already fits every LS05-1 frame. The LS02 48-byte
+write note does not apply.
+
+### Sensors
+
+Only two hardware sensors: optical PPG heart rate and accelerometer. **No SpO2,
+GPS, gyroscope, barometer, or compass.** Steps, distance, calories, sleep, and
+workouts are software-derived. SpO2 and stress are not supported on LS05-1
+(LS04 is the SpO2 model) and the app does not build them. DND, event reminders,
+and call-reject have no published LS05-1 command and are not sent.
 
 ## Data Model
 
 - **HeartRateEntity** — timestamp, bpm, source (live/history)
 - **StepEntity** — timestamp, total steps, run steps, walk steps
+- **LiveStepsEntity** — LS05-1 cumulative steps for a date (walk/run/total, from 0x09)
+- **SleepFrameEntity** — raw, undecoded LS05-1 sleep frames (0x1D/0x1E hex)
 - **BatteryEntity** — timestamp, percent
 - **DailySummaryEntity** — date, total steps, avg/max/min HR, active minutes
 
@@ -65,7 +91,8 @@ Based on the reverse-engineering work at [XorTroll/ls02-re](https://github.com/X
 
 ## Capturing the protocol
 
-The protocol was reverse engineered from the LS02 and may differ on the LS05. If the Dashboard shows a "connected, unknown protocol" banner (or sync does nothing):
+The protocol was reverse engineered from the LS05-1 (eralpozcan/haylou-ls05) with
+LS02 kept behind a model gate. If the Dashboard shows a "connected, unknown protocol" banner (or sync does nothing):
 
 1. Connect to the watch, then open **Debug** from the Dashboard top bar. It lists every GATT service/characteristic and logs all TX/RX bytes.
 2. Use the watch features in the official Haylou app, then do the same here (or use "Send raw" to write hex bytes to any writable characteristic) and watch the log.

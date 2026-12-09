@@ -11,7 +11,24 @@ sealed class SensorData {
     data class Battery(val percent: Int) : SensorData()
     data class Firmware(val version: String) : SensorData()
 
-    /** Per-minute new steps (0x09). */
+    /** Today's cumulative total from an LS05-1 live-steps frame (0x09). [dateTimestamp] is the
+     *  start of that date; walk + run = total. Distance/kcal are NOT in the frame. */
+    data class LiveSteps(val dateTimestamp: Long, val walkSteps: Int, val runSteps: Int, val totalSteps: Int) : SensorData()
+
+    /** An LS05-1 history frame whose layout is NOT decoded yet (step history 0x0A, sleep
+     *  0x1D/0x1E). [hex] is the raw frame, kept so it can be decoded later. Never invent
+     *  steps/sleep stages from these. */
+    data class UndecodedHistory(val kind: Kind, val hex: String) : SensorData() {
+        enum class Kind { STEP_HISTORY, SLEEP_HEADER, SLEEP_RECORD }
+    }
+
+    /** LS05-1 watch-face query reply (0x1A 0x01). Upload format is NOT decoded. */
+    data class WatchFaceInfo(val plateId: Long, val width: Int, val height: Int, val type: Int, val maxSizeBytes: Long) : SensorData()
+
+    /** LS05-1 bind reply (0x20 0x04 <code>). */
+    data class BindReply(val code: BindCode) : SensorData()
+    /** LS02-only per-minute new steps (0x09 on LS02). On LS05-1, 0x09 is the live-steps
+     *  cumulative total — see [LiveSteps]. */
     data class StepCount(val timestamp: Long, val steps: Int) : SensorData()
 
     /** Per-hour totals (0xB2 / 0x0A / 0xB1). [hourTimestamp] is the start of the hour. */
@@ -44,7 +61,10 @@ data class WeatherForecast(
     val nextDays: List<WeatherDay>
 )
 
-/** Pure (no Android dependencies) LS02 protocol parsing and command building. See ls02-re/RE.md. */
+/** Pure (no Android dependencies) LS02 protocol parsing and command building.
+ *  LS02 ONLY ("Haylou Smart Watch 2"). Do NOT send these IDs to an LS05-1 — see
+ *  [Ls05Protocol] for the LS05-1 command set. [HaylouConnectionManager] routes by
+ *  [WatchModel] so LS02 code runs only when the watch identifies as LS02. */
 object LsProtocol {
 
     const val MAX_WRITE_SIZE = 48

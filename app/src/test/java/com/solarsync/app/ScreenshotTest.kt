@@ -24,7 +24,14 @@ import com.solarsync.app.data.entity.StepEntity
 import com.solarsync.app.data.entity.WorkoutEntity
 import com.solarsync.app.domain.StatsRange
 import com.solarsync.app.domain.WorkoutSummary
+import com.solarsync.app.domain.caloriesKcal
+import com.solarsync.app.domain.distanceText
+import com.solarsync.app.domain.maxHeartRate
+import com.solarsync.app.domain.weekInsight
 import com.solarsync.app.domain.workoutStats
+import com.solarsync.app.domain.zoneMinutes
+import com.solarsync.app.viewmodel.InsightsUiState
+import com.solarsync.app.viewmodel.WatchUiState
 import com.solarsync.app.settings.AppEntry
 import com.solarsync.app.health.AutostartHelp
 import com.solarsync.app.health.HealthId
@@ -393,6 +400,76 @@ class ScreenshotTest {
         }
     }
 
+    private val watchState = WatchUiState(
+        connection = ConnectionState.Connected,
+        device = SavedDevice("C4:7C:8D:12:AB:34", "Haylou Solar LS05"),
+        battery = 84,
+        batteryAt = millis(14, 5),
+        drainPerHour = 0.4f,
+        timeLeft = "About 8 days left",
+        firmware = "RH208DV000924",
+        lastSyncMs = millis(14, 2)
+    )
+
+    private fun insightsState(): InsightsUiState {
+        val summaries = fakeSummaries()
+        val week = weekInsight(summaries, today, 8000)
+        val maxHr = maxHeartRate(30)
+        val distance = distanceText(week.steps, 172, metric = true)
+        return InsightsUiState(
+            hasData = true,
+            week = week,
+            distance = distance.first,
+            distanceUnit = distance.second,
+            calories = caloriesKcal(week.steps, 68),
+            maxHr = maxHr,
+            zones = zoneMinutes(fakeHeartRates(), maxHr),
+            hasZoneHistory = true,
+            allTimeSteps = 336_430,
+            daysTracked = 45
+        )
+    }
+
+    @Test
+    fun moreTab() = capture("more") {
+        Framed(Routes.MORE) {
+            MoreContent(
+                watchState, {}, {}, {}, {}, {}, {}, {},
+                nowProvider = { millis(14, 10) }
+            )
+        }
+    }
+
+    /** Five tabs at the largest common font size: every label must stay readable, none may clip. */
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun moreTabFontScale15() = capture("more_font_1_5", fontScale = 1.5f) {
+        Framed(Routes.MORE) {
+            MoreContent(
+                watchState, {}, {}, {}, {}, {}, {}, {},
+                nowProvider = { millis(14, 10) }
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun watch() = capture("watch") {
+        Framed(Routes.WATCH) {
+            WatchContent(
+                watchState, onBack = {}, onOpenHealth = {}, onSync = {},
+                onConnect = {}, onDisconnect = {}, onForget = {},
+                nowProvider = { millis(14, 10) }
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
+    fun insights() = capture("insights") {
+        Framed(Routes.INSIGHTS) { InsightsContent(insightsState(), onBack = {}) }
+    }
+
     @Test
     @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
     fun trends() = capture("trends") {
@@ -460,6 +537,106 @@ class ScreenshotTest {
     }
 
     @Test
+    fun settingsHealthConnect() = capture("settings_health") {
+        SettingsContent(
+            settingsState.copy(
+                healthConnect = com.solarsync.app.health.HealthConnectUi(enabled = true, granted = false)
+            ),
+            object : SettingsActions {}, fakeApps, onBack = {},
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 4)
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun automation() = capture("automation") {
+        AutomationContent(
+            rules = listOf(
+                com.solarsync.app.domain.Rule(
+                    id = 1, name = "High heart rate",
+                    condition = com.solarsync.app.domain.RuleConditionKind.HR_ABOVE,
+                    threshold = 120, durationSec = 30,
+                    action = com.solarsync.app.domain.RuleActionKind.WATCH_ALERT,
+                    actionText = "Easy there", cooldownMin = 15
+                ),
+                com.solarsync.app.domain.Rule(
+                    id = 2, name = "Desk reminder",
+                    condition = com.solarsync.app.domain.RuleConditionKind.NO_STEPS,
+                    threshold = 45, durationSec = 0,
+                    action = com.solarsync.app.domain.RuleActionKind.RING_PHONE,
+                    cooldownMin = 60
+                )
+            ),
+            webhookUrl = "https://ntfy.sh/solarsync-demo",
+            headerName = "Title",
+            headerValue = "SolarSync",
+            webhookStatus = "Sent (HTTP 200).",
+            testing = false,
+            dndAccess = true,
+            macroEnabled = true,
+            macroPlayPause = "WEBHOOK",
+            macroNext = "CAMERA",
+            macroPrevious = "NONE"
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun automationEmpty() = capture("automation_empty") {
+        AutomationContent(
+            rules = emptyList(),
+            webhookUrl = "",
+            headerName = "",
+            headerValue = "",
+            webhookStatus = null,
+            testing = false,
+            dndAccess = false,
+            macroEnabled = false,
+            macroPlayPause = "NONE",
+            macroNext = "NONE",
+            macroPrevious = "NONE"
+        )
+    }
+
+    @Test
+    fun automationFontScale15() = capture("automation_font_1_5", fontScale = 1.5f) {
+        AutomationContent(
+            rules = listOf(
+                com.solarsync.app.domain.Rule(
+                    id = 1, name = "High heart rate during training",
+                    condition = com.solarsync.app.domain.RuleConditionKind.HR_ABOVE,
+                    threshold = 120, durationSec = 30,
+                    action = com.solarsync.app.domain.RuleActionKind.WATCH_ALERT,
+                    actionText = "Easy there", cooldownMin = 15
+                )
+            ),
+            webhookUrl = "https://ntfy.sh/solarsync-demo",
+            headerName = "Title",
+            headerValue = "SolarSync",
+            webhookStatus = null,
+            testing = false,
+            dndAccess = false,
+            macroEnabled = true,
+            macroPlayPause = "WEBHOOK",
+            macroNext = "CAMERA",
+            macroPrevious = "NONE"
+        )
+    }
+
+    @Test
+    fun workoutsLive() = capture("workouts_live") {
+        WorkoutsContent(
+            workouts = emptyList(),
+            onBack = {},
+            activeStartMs = System.currentTimeMillis() - 1_260_000,
+            activeDistanceMeters = 2_340.0,
+            activeHeartRate = 112,
+            onStartLive = {},
+            onStopLive = {}
+        )
+    }
+
+    @Test
     fun appPicker() = capture("app_picker") {
         Box(modifier = Modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.surface).padding(top = 20.dp)) {
             AppPickerContent(fakeApps, settingsState.forwardedApps, onToggle = {})
@@ -491,6 +668,21 @@ class ScreenshotTest {
             onShare = {},
             onSend = { _, _ -> null }
         )
+    }
+
+    @Test
+    fun packetSheet() = capture("packet_sheet") {
+        Box(
+            modifier = Modifier
+                .background(androidx.compose.material3.MaterialTheme.colorScheme.surface)
+                .padding(top = 20.dp)
+        ) {
+            PacketSheetContent(
+                entry = LogEntry(4, millis(9, 41), LogEntry.Direction.RX, "33f2", "A2 01 54"),
+                onCopyBytes = {},
+                onCopyLine = {}
+            )
+        }
     }
 
     @Test

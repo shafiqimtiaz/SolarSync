@@ -5,8 +5,11 @@
     <!-- BLE permissions -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <!-- Foreground outdoor workouts only; the phone GPS is read while a workout runs. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission
         android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation"
@@ -34,8 +37,11 @@
     <!-- Backup sync alarm; on Android 13+ the user grants it in system settings -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
-    <!-- Weather (Open-Meteo) -->
+    <!-- Weather (Open-Meteo), rules and macros -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Do Not Disturb rules and macros; the user grants this in system settings -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <!-- Declare BLE feature -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
@@ -43,6 +49,8 @@
 
     <!-- Lets the notification app picker list launchable apps -->
     <queries>
+        <!-- Health Connect, for the optional sync -->
+        <package android:name="com.google.android.apps.healthdata" />
         <!-- Other watch apps (Connection health warns when one is installed) -->
         <package android:name="hu.tiborsosdevs.haylou.hello" />
         <package android:name="com.liesheng.haylou" />
@@ -85,6 +93,11 @@
         </activity>
 
         <service
+            android:name=".service.GpsWorkoutService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <service
             android:name=".service.WatchConnectionService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
@@ -113,6 +126,16 @@
         <!-- Backup sync alarm; only our own PendingIntent reaches it -->
         <receiver
             android:name=".service.SyncAlarmReceiver"
+            android:exported="false" />
+
+        <!-- PendingIntent BLE scan fallback for watch presence; only our own PendingIntent reaches it -->
+        <receiver
+            android:name=".service.PresenceScanReceiver"
+            android:exported="false" />
+
+        <!-- Result of the range wake-up scan, delivered through our own PendingIntent -->
+        <receiver
+            android:name=".ble.WatchRangeReceiver"
             android:exported="false" />
 
         <!-- BOOT_COMPLETED is a system broadcast: it reaches a non-exported receiver, so nothing else can. -->

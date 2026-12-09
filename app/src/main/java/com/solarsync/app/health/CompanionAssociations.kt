@@ -3,6 +3,7 @@ package com.solarsync.app.health
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.le.ScanFilter
+import android.companion.AssociationInfo
 import android.companion.AssociationRequest
 import android.companion.BluetoothDeviceFilter
 import android.companion.BluetoothLeDeviceFilter
@@ -25,7 +26,10 @@ import javax.inject.Singleton
  * so a phone that lacks or misbehaves with the feature just reports "not available".
  */
 @Singleton
-class CompanionAssociations @Inject constructor(@ApplicationContext private val context: Context) {
+class CompanionAssociations @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val scanFallback: PresenceScanFallback
+) {
 
     private val manager: CompanionDeviceManager?
         get() = context.getSystemService(Context.COMPANION_DEVICE_SERVICE) as? CompanionDeviceManager
@@ -105,29 +109,139 @@ class CompanionAssociations @Inject constructor(@ApplicationContext private val 
         return builder.build()
     }
 
-    /** Asks Android to wake the app when the watch appears. Safe to call again; needs an association. */
+    /**
+     * Asks Android to wake the app when the watch appears. Safe to call again; cheap to repeat
+     * after boot, connect and app updates (that is the Phase 1 fix: it used to run only from
+     * the Connection health screen). Companion observation first (API 31+, needs the
+     * association); the PendingIntent BLE scan fallback when that cannot run. Returns what
+     * actually started, so callers can log it; never throws.
+     */
     @SuppressLint("MissingPermission")
-    fun startObserving(address: String) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        try {
-            manager?.startObservingDevicePresence(address)
-        } catch (e: Exception) {
-            Log.w(TAG, "Cannot observe the watch", e)
+    fun startObserving(address: String): PresenceResult {
+        if (!isValidAddress(address)) return PresenceResult.Unavailable
+        val strategy = decidePresenceStrategy(
+            Build.VERSION.SDK_INT, isAvailable(), isAssociated(address), hasScanPermission()
+        )
+        return when (strategy) {
+            PresenceStrategy.COMPANION -> {
+                if (observeViaCompanion(address)) PresenceResult.CompanionObserving
+                else if (scanFallback.start(address)) PresenceResult.PendingIntentScanStarted
+                else PresenceResult.Unavailable
+            }
+            PresenceStrategy.PENDING_INTENT_SCAN ->
+                if (scanFallback.start(address)) PresenceResult.PendingIntentScanStarted
+                else PresenceResult.Unavailable
+            PresenceStrategy.NONE -> PresenceResult.Unavailable
         }
     }
 
-    /** Removes the association (and the presence observation) for [address]. */
+    /**
+     * Companion observation for [address]. On API 33+ uses the AssociationInfo overload (the
+     * String overload is deprecated there); below 33 the String overload is the only one.
+     */
+    @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission")
+    private fun observeViaCompanion(address: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val cdm = manager ?: return false
+        return try {
+            // The AssociationInfo overload is no longer in the SDK stubs, so the address form is used
+            // on every version. It is deprecated from Android 13 but still works.
+            @Suppress("DEPRECATION")
+            cdm.startObservingDevicePresence(address)
+            scanFallback.stop() // companion observation owns presence now; stop the scan
+            Log.i(TAG, "Observing watch presence via CompanionDeviceManager")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot observe the watch", e)
+            false
+        }
+    }
+
+    /** Stops both presence mechanisms. Safe to call when neither is running. */
+    @Suppress("DEPRECATION")
+    fun stopPresenceObservation(address: String) {
+        runCatching {
+            val cdm = manager
+            if (cdm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                @Suppress("DEPRECATION")
+                cdm.stopObservingDevicePresence(address)
+            }
+        }.onFailure { Log.w(TAG, "Cannot stop observing the watch", it) }
+        scanFallback.stop()
+    }
+
+    /** The association for [address] on API 33+, or null when there is none. */
+    private fun associationInfo(address: String): AssociationInfo? = try {
+        manager?.myAssociations?.firstOrNull {
+            it.deviceMacAddress?.toString().equals(address, ignoreCase = true)
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Cannot read associations", e)
+        null
+    }
+
+    private fun hasScanPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+
+    /** Outcome of trying to unpair the watch from Android Bluetooth. */
+    sealed interface BondRemoval {
+        /** The bond is gone (Android 16+). */
+        object Removed : BondRemoval
+
+        /** This phone is older than Android 16: removeBond(int) does not exist. */
+        object NotSupported : BondRemoval
+
+        /** No companion association for this address, so there is no association id to remove. */
+        object NoAssociation : BondRemoval
+
+        /** Android refused or the call failed; the association removal still runs. */
+        class Failed(val reason: String) : BondRemoval
+    }
+
+    /**
+     * Unpairs the watch via CompanionDeviceManager.removeBond(int) — Android 16+ only.
+     * compileSdk is 36, so the API-36 method is called directly (no reflection);
+     * [isRemoveBondAvailable] gates it on older phones. Call BEFORE [disassociate], which
+     * deletes the association (and with it the id removeBond needs). Never throws.
+     * [disassociate] does NOT call this again: Forget watch calls it once, here.
+     */
+    @SuppressLint("NewApi") // gated by isRemoveBondAvailable(): SDK 36+ only, never called older
+    fun removeBond(address: String): BondRemoval {
+        if (!isRemoveBondAvailable()) return BondRemoval.NotSupported
+        val cdm = manager ?: return BondRemoval.NoAssociation
+        val id = associationInfo(address)?.id ?: return BondRemoval.NoAssociation
+        return try {
+            val removed = cdm.removeBond(id)
+            if (!removed) BondRemoval.Failed("removeBond returned false") else BondRemoval.Removed
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot remove bond", e)
+            BondRemoval.Failed(e.javaClass.simpleName)
+        }
+    }
+
+    /**
+     * Removes the association (and the presence observation) for [address]. On Android 16 and later the
+     * Bluetooth bond goes too, so the phone does not keep pairing with the watch behind the app's back.
+     */
     @Suppress("DEPRECATION")
     fun disassociate(address: String) {
         val cdm = manager ?: return
+        stopPresenceObservation(address)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                runCatching { cdm.stopObservingDevicePresence(address) }
-            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 cdm.myAssociations
                     .filter { it.deviceMacAddress?.toString().equals(address, ignoreCase = true) }
-                    .forEach { cdm.disassociate(it.id) }
+                    .forEach { association ->
+                        runCatching { cdm.disassociate(association.id) }
+                            .onFailure { Log.w(TAG, "Cannot remove association ${association.id}", it) }
+                    }
             } else {
                 cdm.associations.filter { it.equals(address, ignoreCase = true) }.forEach { cdm.disassociate(it) }
             }

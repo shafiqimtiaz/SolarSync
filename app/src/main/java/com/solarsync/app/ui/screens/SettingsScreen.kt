@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
+import androidx.health.connect.client.PermissionController
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -41,6 +43,7 @@ import com.solarsync.app.settings.AppIconCache
 import androidx.compose.ui.platform.LocalDensity
 import com.solarsync.app.ble.Gender
 import com.solarsync.app.domain.formatCount
+import com.solarsync.app.health.HealthConnectUi
 import com.solarsync.app.health.healthSummary
 import com.solarsync.app.settings.AppEntry
 import com.solarsync.app.ui.components.*
@@ -49,6 +52,10 @@ import com.solarsync.app.ui.theme.TextSecondary
 import com.solarsync.app.viewmodel.SettingsViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Everything the Settings screen shows. */
@@ -80,7 +87,8 @@ data class SettingsState(
     val firmware: String? = null,
     val appVersion: String = "",
     /** "All set" / "2 things to fix"; null while the first check runs. */
-    val healthSummary: String? = null
+    val healthSummary: String? = null,
+    val healthConnect: HealthConnectUi = HealthConnectUi()
 )
 
 /** What the Settings screen can do. Every function defaults to doing nothing (previews, tests). */
@@ -108,6 +116,10 @@ interface SettingsActions {
     fun setSyncInterval(v: Int) {}
     fun openBluetoothLog() {}
     fun openConnectionHealth() {}
+    fun openAutomation() {}
+    fun setHealthConnect(v: Boolean) {}
+    fun requestHealthAccess() {}
+    fun syncHealthNow() {}
     fun forgetWatch() {}
     fun exportCsv() {}
     fun deleteAllData() {}
@@ -118,6 +130,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenDebug: () -> Unit,
     onOpenHealth: () -> Unit,
+    onOpenAutomation: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -128,6 +141,7 @@ fun SettingsScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationAccess = hasNotificationAccess(context)
         viewModel.refreshHealth()
+        viewModel.refreshHealthConnect()
     }
 
     val heightCm by s.heightCm.collectAsStateWithLifecycle()
@@ -155,13 +169,22 @@ fun SettingsScreen(
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val firmware by viewModel.firmwareVersion.collectAsStateWithLifecycle()
     val healthItems by viewModel.healthItems.collectAsStateWithLifecycle()
+    val healthConnectUi by viewModel.healthConnect.collectAsStateWithLifecycle()
+
+    val healthLauncher = rememberLauncherForActivityResult(
+        PermissionController.createRequestPermissionResultContract()
+    ) { granted ->
+        if (granted.containsAll(viewModel.healthPermissions())) viewModel.syncHealthConnect()
+        else viewModel.healthAccessDenied()
+    }
 
     val state = SettingsState(
         heightCm, weightKg, age, gender, stepGoal, metric, is24h, liftWrist, screenTimeout, hrMonitoring,
         forward, notificationAccess, forwardedApps, findPhone, musicControl, inactivity,
         weatherEnabled, weatherCity, weatherStatus, sendingWeather, autoConnect, syncInterval,
         savedDevice?.name ?: savedDevice?.address, firmware, appVersionName(context),
-        healthItems?.let { healthSummary(it) }
+        healthItems?.let { healthSummary(it) },
+        healthConnect = healthConnectUi
     )
 
     val actions = remember(viewModel, onOpenDebug, onOpenHealth) {
@@ -194,6 +217,10 @@ fun SettingsScreen(
             override fun setSyncInterval(v: Int) = s.setSyncIntervalMin(v)
             override fun openBluetoothLog() = onOpenDebug()
             override fun openConnectionHealth() = onOpenHealth()
+            override fun openAutomation() = onOpenAutomation()
+            override fun setHealthConnect(v: Boolean) = viewModel.setHealthConnectEnabled(v)
+            override fun requestHealthAccess() = healthLauncher.launch(viewModel.healthPermissions())
+            override fun syncHealthNow() = viewModel.syncHealthConnect()
             override fun forgetWatch() = viewModel.forgetWatch()
             override fun exportCsv() {
                 scope.launch {
@@ -258,7 +285,7 @@ fun SettingsContent(
             title = { Text(if (forget) "Forget this watch?" else "Delete all data?") },
             text = {
                 Text(
-                    if (forget) "SolarSync will disconnect and stop looking for ${state.watchName ?: "the watch"}. Your saved data stays."
+                    if (forget) "SolarSync will disconnect and stop looking for ${state.watchName ?: "the watch"}. On Android 16 and later the watch is also unpaired from Bluetooth; on older versions remove it in Bluetooth settings if needed. Your saved data stays."
                     else "This removes all steps, heart rate, workouts and daily summaries stored on this phone. It can't be undone. Your settings stay."
                 )
             },
@@ -287,6 +314,7 @@ fun SettingsContent(
             item(key = "WatchCard", contentType = "card") { WatchCard(state, actions) }
             item(key = "NotificationsCard", contentType = "card") { NotificationsCard(state, actions, onPickApps = { showApps = true }) }
             item(key = "PhoneCard", contentType = "card") { PhoneCard(state, actions) }
+            item(key = "HealthConnectCard", contentType = "card") { HealthConnectCard(state.healthConnect, actions) }
             item(key = "RemindersCard", contentType = "card") { RemindersCard(state, actions) }
             item(key = "WeatherCard", contentType = "card") { WeatherCard(state, actions) }
             item(key = "ConnectionCard", contentType = "card") { ConnectionCard(state, actions, onForget = { confirm = Confirm.FORGET }) }
@@ -415,6 +443,11 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions, on
 @Composable
 private fun PhoneCard(state: SettingsState, actions: SettingsActions) {
     SettingsCard("Phone") {
+        ActionRow(
+            "Automation", onClick = actions::openAutomation,
+            subtitle = "Rules, webhook and macro pad"
+        )
+        SettingsDivider()
         SwitchRow("Find my phone", state.findPhone, actions::setFindPhone, subtitle = "Rings this phone when you ask from the watch")
         SettingsDivider()
         SwitchRow("Music controls from the watch", state.musicControl, actions::setMusicControl, subtitle = "Play, pause and skip tracks")
@@ -475,6 +508,57 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
 }
 
 @Composable
+private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
+    SettingsCard(
+        "Health Connect",
+        note = "Sends heart rate and daily steps to Health Connect. Sleep follows when the watch sleep data is decoded. SolarSync only writes; it never reads other apps' health data."
+    ) {
+        if (!ui.available) {
+            Text(
+                "Health Connect is not installed on this phone. Install it from Google Play to use this feature.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+            )
+            return@SettingsCard
+        }
+        SwitchRow("Sync to Health Connect", ui.enabled, actions::setHealthConnect, subtitle = "Off by default")
+        if (ui.enabled) {
+            SettingsDivider()
+            if (!ui.granted) {
+                ActionRow(
+                    "Allow access", onClick = actions::requestHealthAccess,
+                    subtitle = "Health Connect asks you to allow writing heart rate, steps and sleep.",
+                    titleColor = SolarOrange
+                )
+            } else {
+                ActionRow(
+                    "Sync now", onClick = actions::syncHealthNow,
+                    subtitle = healthSyncText(ui.lastSyncAt)
+                )
+            }
+        }
+        if (ui.busy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
+        }
+        ui.message?.let { text ->
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+private val HEALTH_SYNC_CLOCK = DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.ENGLISH)
+
+private fun healthSyncText(lastSyncAt: Long?): String =
+    if (lastSyncAt == null) "Never synced yet"
+    else "Last sync ${HEALTH_SYNC_CLOCK.format(Instant.ofEpochMilli(lastSyncAt).atZone(ZoneId.systemDefault()))}"
+
+@Composable
 private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onForget: () -> Unit) {
     SettingsCard("Connection") {
         ActionRow(
@@ -498,7 +582,8 @@ private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onFor
         if (state.watchName != null) {
             SettingsDivider()
             ActionRow(
-                "Forget watch", onClick = onForget, subtitle = state.watchName,
+                "Forget watch", onClick = onForget,
+                subtitle = "Removes the saved watch and its Android registration. On Android 16 and later it also removes the Bluetooth pairing.",
                 titleColor = MaterialTheme.colorScheme.error, showChevron = false
             )
         }

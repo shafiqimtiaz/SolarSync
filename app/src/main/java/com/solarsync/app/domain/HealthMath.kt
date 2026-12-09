@@ -271,3 +271,19 @@ fun batteryDrainPerHour(history: List<com.solarsync.app.data.entity.BatteryEntit
     val drop = oldest.percent - newest.percent
     return if (hours > 0f && drop > 0) drop / hours else null
 }
+
+/** Days until 0% at a constant [drainPerHour]; null without a charge level or a drain rate. */
+fun batteryDaysLeft(percent: Int?, drainPerHour: Float?): Float? {
+    if (percent == null || drainPerHour == null || drainPerHour <= 0f) return null
+    return percent / drainPerHour / 24f
+}
+
+/** "About 9 days left", "About 1 day left" or "Less than a day left"; null without an estimate. */
+fun batteryTimeLeftText(percent: Int?, drainPerHour: Float?): String? {
+    val days = batteryDaysLeft(percent, drainPerHour) ?: return null
+    return when {
+        days < 1f -> "Less than a day left"
+        days < 1.5f -> "About 1 day left"
+        else -> "About ${days.roundToInt()} days left"
+    }
+}
