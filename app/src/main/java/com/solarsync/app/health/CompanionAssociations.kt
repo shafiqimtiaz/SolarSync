@@ -219,27 +219,29 @@ class CompanionAssociations @Inject constructor(
 
     /**
      * Unpairs the watch via CompanionDeviceManager.removeBond(int) — Android 16+ only.
-     * compileSdk is 35, so the API-36 method is reached by reflection and never called on
-     * older phones: [isRemoveBondAvailable] gates it. Call BEFORE [disassociate], which
+     * compileSdk is 36, so the API-36 method is called directly (no reflection);
+     * [isRemoveBondAvailable] gates it on older phones. Call BEFORE [disassociate], which
      * deletes the association (and with it the id removeBond needs). Never throws.
+     * [disassociate] does NOT call this again: Forget watch calls it once, here.
      */
+    @SuppressLint("NewApi") // gated by isRemoveBondAvailable(): SDK 36+ only, never called older
     fun removeBond(address: String): BondRemoval {
         if (!isRemoveBondAvailable()) return BondRemoval.NotSupported
         val cdm = manager ?: return BondRemoval.NoAssociation
         val id = associationInfo(address)?.id ?: return BondRemoval.NoAssociation
         return try {
-            val method = cdm.javaClass.getMethod("removeBond", Int::class.javaPrimitiveType)
-            val result = method.invoke(cdm, id)
-            if (result is Boolean && !result) BondRemoval.Failed("removeBond returned false") else BondRemoval.Removed
-        } catch (e: NoSuchMethodException) {
-            BondRemoval.NotSupported
+            val removed = cdm.removeBond(id)
+            if (!removed) BondRemoval.Failed("removeBond returned false") else BondRemoval.Removed
         } catch (e: Exception) {
             Log.w(TAG, "Cannot remove bond", e)
             BondRemoval.Failed(e.javaClass.simpleName)
         }
     }
 
-    /** Removes the association (and the presence observation) for [address]. */
+    /**
+     * Removes the association (and the presence observation) for [address]. On Android 16 and later the
+     * Bluetooth bond goes too, so the phone does not keep pairing with the watch behind the app's back.
+     */
     @Suppress("DEPRECATION")
     fun disassociate(address: String) {
         val cdm = manager ?: return
@@ -248,7 +250,10 @@ class CompanionAssociations @Inject constructor(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 cdm.myAssociations
                     .filter { it.deviceMacAddress?.toString().equals(address, ignoreCase = true) }
-                    .forEach { cdm.disassociate(it.id) }
+                    .forEach { association ->
+                        runCatching { cdm.disassociate(association.id) }
+                            .onFailure { Log.w(TAG, "Cannot remove association ${association.id}", it) }
+                    }
             } else {
                 cdm.associations.filter { it.equals(address, ignoreCase = true) }.forEach { cdm.disassociate(it) }
             }

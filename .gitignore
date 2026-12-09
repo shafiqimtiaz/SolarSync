@@ -12,3 +12,6 @@
 *.apk
 *.aab
 *~
+
+# Kotlin compiler scratch folder
+.kotlin/

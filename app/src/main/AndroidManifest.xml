@@ -120,6 +120,11 @@
             android:name=".service.PresenceScanReceiver"
             android:exported="false" />
 
+        <!-- Result of the range wake-up scan, delivered through our own PendingIntent -->
+        <receiver
+            android:name=".ble.WatchRangeReceiver"
+            android:exported="false" />
+
         <!-- BOOT_COMPLETED is a system broadcast: it reaches a non-exported receiver, so nothing else can. -->
         <receiver
             android:name=".service.BootReceiver"
