@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.solarsync.app.ui.theme.SolarOrange
 
 private const val DISABLED_ALPHA = 0.5f
 
@@ -87,7 +86,7 @@ fun SwitchRow(
             enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = SolarOrange
+                checkedTrackColor = MaterialTheme.colorScheme.primary
             )
         )
     }
@@ -149,7 +148,7 @@ fun <T> ChoiceRow(
     ) {
         RowTexts(title, subtitle)
         Spacer(Modifier.height(8.dp))
-        SegmentedToggle(options, selected, onSelect, accent = SolarOrange, enabled = enabled)
+        SegmentedToggle(options, selected, onSelect, accent = MaterialTheme.colorScheme.primary, enabled = enabled)
     }
 }
 

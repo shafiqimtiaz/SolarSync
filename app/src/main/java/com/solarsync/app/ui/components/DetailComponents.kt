@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.solarsync.app.ui.theme.CardBorder
 
 @Composable
 fun HeadlineMetricCard(
@@ -114,7 +113,8 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
         CardSegment.Middle -> RectangleShape
         CardSegment.Last -> RoundedCornerShape(bottomStart = radius, bottomEnd = radius)
     }
-    val surface = MaterialTheme.colorScheme.surface
+    val surface = MaterialTheme.colorScheme.surfaceContainer
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
     Column(
         modifier = modifier
             // The host list spaces its items by LIST_SPACING; give that gap back so slices touch inside one card.
@@ -156,7 +156,7 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
                     }
                 }
                 val style = Stroke(stroke)
-                onDrawBehind { drawPath(path, CardBorder, style = style) }
+                onDrawBehind { drawPath(path, borderColor, style = style) }
             },
         content = content
     )

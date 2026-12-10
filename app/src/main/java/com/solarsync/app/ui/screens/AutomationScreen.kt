@@ -28,7 +28,6 @@ import com.solarsync.app.domain.durationSecondsText
 import com.solarsync.app.domain.ruleThresholdText
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.SolarAmber
-import com.solarsync.app.ui.theme.SolarOrange
 import com.solarsync.app.viewmodel.AutomationViewModel
 import com.solarsync.app.viewmodel.AutomationViewModel.MacroButton
 
@@ -116,7 +115,7 @@ fun AutomationContent(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Automation", subtitle = "ON THIS PHONE", accent = SolarAmber, onBack = onBack)
+        ScreenHeader(title = "Automation", subtitle = "ON THIS PHONE", accent = MaterialTheme.colorScheme.secondary, onBack = onBack)
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
@@ -181,7 +180,7 @@ fun AutomationContent(
                         ActionRow(
                             "Allow Do Not Disturb access", onClick = onOpenDndAccess,
                             subtitle = "Needed before a rule or macro can change Do Not Disturb. Opens Android settings.",
-                            titleColor = SolarOrange
+                            titleColor = MaterialTheme.colorScheme.primary
                         )
                     }
                 }

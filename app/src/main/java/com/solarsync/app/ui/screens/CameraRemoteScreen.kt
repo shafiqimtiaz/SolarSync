@@ -34,7 +34,6 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.solarsync.app.ui.components.ScreenHeader
-import com.solarsync.app.ui.theme.SolarOrange
 import com.solarsync.app.viewmodel.CameraRemoteViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -155,7 +154,7 @@ fun CameraRemoteContent(
         ScreenHeader(
             title = "Camera remote",
             subtitle = "The watch shutter takes a photo while this screen is open",
-            accent = SolarOrange,
+            accent = MaterialTheme.colorScheme.primary,
             onBack = onBack
         )
         Box(

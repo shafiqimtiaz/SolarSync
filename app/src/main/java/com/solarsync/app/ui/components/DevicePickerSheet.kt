@@ -18,7 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.solarsync.app.ble.ScannedDevice
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DevicePickerSheet(
     devices: List<ScannedDevice>,
@@ -69,7 +69,7 @@ fun DevicePickerContent(
                     modifier = Modifier.weight(1f)
                 )
                 if (isScanning) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    LoadingIndicator(modifier = Modifier.size(32.dp))
                 } else {
                     TextButton(onClick = onRescan) { Text("Scan again") }
                 }

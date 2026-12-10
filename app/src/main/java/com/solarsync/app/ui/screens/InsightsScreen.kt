@@ -21,7 +21,6 @@ import com.solarsync.app.domain.durationText
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.HeartColor
-import com.solarsync.app.ui.theme.SolarOrange
 import com.solarsync.app.ui.theme.StepsColor
 import com.solarsync.app.viewmodel.InsightsUiState
 import com.solarsync.app.viewmodel.InsightsViewModel
@@ -49,7 +48,7 @@ fun InsightsContent(
         ScreenHeader(
             title = "Insights",
             subtitle = "LAST 7 DAYS",
-            accent = SolarOrange,
+            accent = MaterialTheme.colorScheme.primary,
             onBack = onBack
         )
         LazyColumn(
@@ -62,7 +61,7 @@ fun InsightsContent(
                 item(key = "empty", contentType = "card") {
                     EmptyStateCard(
                         icon = Icons.Rounded.Insights,
-                        color = SolarOrange,
+                        color = MaterialTheme.colorScheme.primary,
                         title = "No insights yet",
                         message = "Sync your watch for a few days. Then your steps, heart rate and goals add up here."
                     )
@@ -110,7 +109,7 @@ private fun NotesCard(week: WeekInsight) {
     ChartCard(title = "This week against last week") {
         week.notes.forEach { note ->
             Row(modifier = Modifier.padding(bottom = 8.dp)) {
-                Text("• ", style = MaterialTheme.typography.bodyMedium, color = SolarOrange)
+                Text("• ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             }
         }

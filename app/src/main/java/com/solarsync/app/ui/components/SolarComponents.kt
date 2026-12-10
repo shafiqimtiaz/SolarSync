@@ -34,7 +34,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.solarsync.app.ui.theme.CardBorder
 
 val ScreenGutter = 16.dp
 
@@ -47,7 +46,8 @@ fun SolarCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = MaterialTheme.shapes.large
-    val surface = MaterialTheme.colorScheme.surface
+    val surface = MaterialTheme.colorScheme.surfaceContainer
+    val border = MaterialTheme.colorScheme.outlineVariant
     val brush = remember(accent) {
         accent?.let { Brush.linearGradient(listOf(it.copy(alpha = 0.20f), Color.Transparent)) }
     }
@@ -61,7 +61,7 @@ fun SolarCard(
             modifier = modifier,
             shape = shape,
             color = surface,
-            border = BorderStroke(1.dp, CardBorder),
+            border = BorderStroke(1.dp, border),
             content = body
         )
     } else {
@@ -69,7 +69,7 @@ fun SolarCard(
             modifier = modifier,
             shape = shape,
             color = surface,
-            border = BorderStroke(1.dp, CardBorder),
+            border = BorderStroke(1.dp, border),
             content = body
         )
     }
