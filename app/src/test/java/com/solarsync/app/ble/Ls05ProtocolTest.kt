@@ -350,8 +350,44 @@ class Ls05ProtocolTest {
             listOf(WatchAction(WatchAction.Kind.PREVIOUS)),
             Ls05Protocol.parse6002(b(0x12, 0x09))
         )
-        assertNull(Ls05Protocol.parse6002(b(0x12, 0x0A))) // probably volume: not guessed
+        assertEquals(
+            listOf(WatchAction(WatchAction.Kind.FIND_PHONE)),
+            Ls05Protocol.parse6002(b(0x12, 0x0A))
+        )
+        assertEquals(
+            listOf(WatchAction(WatchAction.Kind.STOP_FIND_PHONE)),
+            Ls05Protocol.parse6002(b(0x12, 0x0A, 0x00))
+        )
+        assertEquals(
+            listOf(WatchAction(WatchAction.Kind.VOLUME_UP)),
+            Ls05Protocol.parse6002(b(0x12, 0x0D))
+        )
+        assertEquals(
+            listOf(WatchAction(WatchAction.Kind.VOLUME_DOWN)),
+            Ls05Protocol.parse6002(b(0x12, 0x0E))
+        )
         assertNull(Ls05Protocol.parse6002(b(0x12, 0x02))) // LS02 hang-up is not an LS05-1 key
+    }
+
+    @Test fun cameraShutter() {
+        assertEquals(
+            listOf(WatchAction(WatchAction.Kind.CAMERA_SHUTTER)),
+            Ls05Protocol.parse6002(b(0x0E, 0x02))
+        )
+        assertNull(Ls05Protocol.parse6002(b(0x0E, 0x01))) // only the shutter is a camera key
+    }
+
+    @Test fun findWatchAndWatchSettings() {
+        assertArrayEquals(b(0x06, 0x00, 0x00, 0x00, 0x01, 0x02, 0x07, 0x01), Ls05Protocol.buildFindWatch(true))
+        assertArrayEquals(b(0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00), Ls05Protocol.buildFindWatch(false))
+        assertArrayEquals(
+            b(0x14, 0x01, 0x3C, 0x02, 0x05, 0x00, 0x00, 0x09, 0x00, 0x12, 0x00, 0x01),
+            Ls05Protocol.buildSedentaryReminder(true, 60, 9, 0, 18, 0, skipLunch = true)
+        )
+        assertArrayEquals(
+            b(0x15, 0x00, 0x16, 0x00, 0x07, 0x00, 0x01),
+            Ls05Protocol.buildDoNotDisturb(true, 22, 0, 7, 0)
+        )
     }
 
     @Test fun subscribeHelloAndUnknown() {
