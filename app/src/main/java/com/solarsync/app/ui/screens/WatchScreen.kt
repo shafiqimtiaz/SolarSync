@@ -103,7 +103,7 @@ fun WatchContent(
     onSync: () -> Unit,
     onReadWatchFace: () -> Unit,
     onChooseFile: () -> Unit,
-    onSendFace: (Ls05Protocol.FaceChunkHeader, Boolean) -> Unit,
+    onSendFace: (Ls05Protocol.FaceChunkHeader, Boolean, Boolean) -> Unit,
     onFindFaces: (String) -> Unit,
     onCancelUpload: () -> Unit,
     onConnect: () -> Unit,
@@ -262,7 +262,7 @@ private fun FaceUploadCard(
     state: WatchUiState,
     connected: Boolean,
     onChooseFile: () -> Unit,
-    onSend: (Ls05Protocol.FaceChunkHeader, Boolean) -> Unit,
+    onSend: (Ls05Protocol.FaceChunkHeader, Boolean, Boolean) -> Unit,
     onFindFaces: (String) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -271,6 +271,7 @@ private fun FaceUploadCard(
     var confirming by remember { mutableStateOf(false) }
     var header by rememberSaveable { mutableStateOf(Ls05Protocol.FaceChunkHeader.INDEX_U16_LENGTH) }
     var sendSize by rememberSaveable { mutableStateOf(false) }
+    var slow by rememberSaveable { mutableStateOf(false) }
     val busy = upload is WatchFaceUploadState.Starting || upload is WatchFaceUploadState.Sending ||
         upload is WatchFaceUploadState.Finishing
     val caution = "The upload steps are only partly known, so this may not work. " +
@@ -287,7 +288,7 @@ private fun FaceUploadCard(
             onDismissRequest = { confirming = false },
             title = { Text("Send ${chosen.name} to the watch?") },
             text = { Text(caution) },
-            confirmButton = { TextButton(onClick = { confirming = false; onSend(header, sendSize) }) { Text("Send") } },
+            confirmButton = { TextButton(onClick = { confirming = false; onSend(header, sendSize, slow) }) { Text("Send") } },
             dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } }
         )
     }
@@ -339,7 +340,11 @@ private fun FaceUploadCard(
         } else {
             when (upload) {
                 is WatchFaceUploadState.Done -> InfoRow("The watch answered", upload.replyHex)
-                is WatchFaceUploadState.Failed -> InfoRow("Not sent", upload.reason)
+                is WatchFaceUploadState.Failed -> Text(
+                    "Not sent. ${upload.reason}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                )
                 else -> Unit
             }
             if (upload is WatchFaceUploadState.Done) {
@@ -374,6 +379,11 @@ private fun FaceUploadCard(
             SwitchRow(
                 "Send file size with the start", sendSize, { if (!busy) sendSize = it },
                 subtitle = "Adds the size after 1A 02"
+            )
+            SettingsDivider()
+            SwitchRow(
+                "Send slowly", slow, { if (!busy) slow = it },
+                subtitle = "150 ms between pieces instead of 20 ms"
             )
             if (chosen != null) {
                 SettingsDivider()

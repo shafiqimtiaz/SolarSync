@@ -531,7 +531,9 @@ object Ls05Protocol {
         INDEX_U16_LENGTH("Chunk number (2 bytes) + length"),
         OFFSET_U24("Byte offset (3 bytes)"),
         INDEX_U24("Chunk number (3 bytes)"),
-        INDEX_U16_LE_LENGTH("Chunk number (2 bytes, low byte first) + length")
+        INDEX_U16_LE_LENGTH("Chunk number (2 bytes, low byte first) + length"),
+        /** One header for the whole transfer: the file size as u24 BE, then the raw file. */
+        SIZE_ONCE_U24("File size (3 bytes) once, then the raw file")
     }
 
     /** Splits a face file into 6101 writes of `<header 3 B><payload>`. The file bytes are never altered. */
@@ -541,6 +543,13 @@ object Ls05Protocol {
         header: FaceChunkHeader = FaceChunkHeader.INDEX_U16_LENGTH
     ): List<ByteArray> {
         val size = maxPayload.coerceIn(1, MAX_FACE_CHUNK_PAYLOAD)
+        if (header == FaceChunkHeader.SIZE_ONCE_U24) {
+            if (file.isEmpty()) return emptyList()
+            val n = file.size
+            val stream = byteArrayOf((n shr 16).toByte(), (n shr 8).toByte(), n.toByte()) + file
+            val write = size + 3
+            return (stream.indices step write).map { stream.copyOfRange(it, minOf(it + write, stream.size)) }
+        }
         return (file.indices step size).mapIndexed { index, start ->
             val part = file.copyOfRange(start, minOf(start + size, file.size))
             val head = when (header) {
@@ -548,6 +557,7 @@ object Ls05Protocol {
                 FaceChunkHeader.OFFSET_U24 -> byteArrayOf((start shr 16).toByte(), (start shr 8).toByte(), start.toByte())
                 FaceChunkHeader.INDEX_U24 -> byteArrayOf((index shr 16).toByte(), (index shr 8).toByte(), index.toByte())
                 FaceChunkHeader.INDEX_U16_LE_LENGTH -> byteArrayOf(index.toByte(), (index shr 8).toByte(), part.size.toByte())
+                FaceChunkHeader.SIZE_ONCE_U24 -> error("handled above")
             }
             head + part
         }
