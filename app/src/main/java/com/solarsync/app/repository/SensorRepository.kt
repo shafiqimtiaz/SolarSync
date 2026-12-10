@@ -21,6 +21,7 @@ import com.solarsync.app.domain.MAX_VALID_BPM
 import com.solarsync.app.domain.OUTDOOR_SPORT_KIND
 import com.solarsync.app.domain.OUTDOOR_SPORT_NAME
 import com.solarsync.app.domain.MIN_VALID_BPM
+import com.solarsync.app.domain.SleepReplyFilter
 import com.solarsync.app.domain.WorkoutSummary
 import com.solarsync.app.domain.sanitizeBpm
 import com.solarsync.app.domain.sanitizeHourlySteps
@@ -100,6 +101,8 @@ class SensorRepository @Inject constructor(
 
     /** When watch data last arrived (epoch ms, 0 = never). */
     val lastSyncMs: StateFlow<Long> = settings.lastSyncMs
+
+    private val sleepReplyFilter = SleepReplyFilter<SleepFrameEntity>()
 
     private val _weatherStatus = MutableStateFlow<String?>(null)
     /** Result of the last weather update, in words. */
@@ -299,17 +302,23 @@ class SensorRepository @Inject constructor(
         }
     }
 
-    private fun requestWatchData() {
+    /**
+     * Time, battery, steps and sleep. [stepDays] of step history: today on a periodic sync (past
+     * days only change while disconnected, and a reconnect fetches them), a week on pull to refresh.
+     */
+    private fun requestWatchData(stepDays: Int = 1) {
         when (connectionManager.watchModel.value) {
             WatchModel.LS05_1 -> {
                 // LS05-1: battery 0x03, live steps 0x09, hourly step history 0x0A, sleep 0x1D. No HR-history pull exists on LS05-1; HR arrives as
-                // live 0x16 readings and 0x18 pushes during a measurement.
+                // live 0x16 readings and 0x18 pushes during a measurement. The time is set each sync so DST shifts reach the watch.
+                connectionManager.syncTime()
                 connectionManager.requestBattery()
                 connectionManager.requestLiveSteps()
-                connectionManager.requestStepHistory()
                 connectionManager.requestSleepHistory()
+                connectionManager.requestStepHistory(stepDays)
             }
             WatchModel.LS02 -> {
+                connectionManager.syncTime()
                 connectionManager.requestBattery()
                 connectionManager.requestStepHistory()
                 connectionManager.requestHrHistory()
@@ -358,14 +367,12 @@ class SensorRepository @Inject constructor(
                 markSynced()
             }
             is SensorData.UndecodedHistory -> {
-                // Step-history frames: already in raw_packets; nothing decoded to store.
-                // Sleep frames: keep the raw bytes for a future decode.
+                // Step-history frames that did not decode: already in raw_packets.
                 if (data.kind == SensorData.UndecodedHistory.Kind.SLEEP_HEADER ||
                     data.kind == SensorData.UndecodedHistory.Kind.SLEEP_RECORD
                 ) {
-                    sleepFrameDao.insert(
-                        SleepFrameEntity(timestamp = System.currentTimeMillis(), kind = data.kind.name, hex = data.hex)
-                    )
+                    val frame = SleepFrameEntity(timestamp = System.currentTimeMillis(), kind = data.kind.name, hex = data.hex)
+                    sleepReplyFilter.accept(frame, frame.hex).forEach { sleepFrameDao.insert(it) }
                 }
             }
             is SensorData.StepHistory -> {
@@ -557,8 +564,7 @@ class SensorRepository @Inject constructor(
     fun syncAllData() {
         scope.launch {
             _isSyncing.value = true
-            connectionManager.syncTime()
-            requestWatchData()
+            requestWatchData(stepDays = HaylouConnectionManager.STEP_HISTORY_DAYS)
             // LS05-1 has no HR history pull: start a measurement; readings stream in as 0x16/0x18.
             if (connectionManager.watchModel.value == WatchModel.LS05_1) connectionManager.requestLiveHeartRate()
             if (settings.weatherEnabled.value) updateWeather(settings.weatherCity.value)

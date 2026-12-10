@@ -15,6 +15,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -65,6 +66,11 @@ class HaylouConnectionManager(private val context: Context) {
         const val CMD_SET_TIME: Int = 0x04
         const val CMD_GET_STEP_HISTORY: Int = 0xB2
         const val CMD_HR_HISTORY: Int = 0x18
+
+        /** Days of LS05-1 step history fetched on connect and on pull to refresh. */
+        const val STEP_HISTORY_DAYS = 7
+        /** A day's step history is over once no frame has come for this long. */
+        private const val STEP_HISTORY_IDLE_MS = 3_000L
     }
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
@@ -150,6 +156,11 @@ class HaylouConnectionManager(private val context: Context) {
             CoroutineExceptionHandler { _, e -> Log.e(TAG, "Connection job failed", e) }
     )
 
+    @Volatile private var stepHistoryJob: Job? = null
+    @Volatile private var stepHistoryJobDays = 0
+    /** One event per LS05-1 step-history frame; true for the `0a fd` end marker. */
+    private val stepHistoryEvents = Channel<Boolean>(Channel.CONFLATED)
+
     @Volatile private var isScanning = false
     @Volatile private var activeScanCallback: ScanCallback? = null
 
@@ -191,11 +202,26 @@ class HaylouConnectionManager(private val context: Context) {
         }
     }
 
+    /** The phone's clock or time zone changed (travel, a manual change): set the watch's time again. */
+    private val timeChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (_connectionState.value is ConnectionState.Connected) syncTime()
+        }
+    }
+
     init {
         if (bluetoothAdapter?.isEnabled == false) _connectionState.value = ConnectionState.BluetoothOff
-        // The singleton lives as long as the process, so this receiver is never unregistered.
+        // The singleton lives as long as the process, so these receivers are never unregistered.
         ContextCompat.registerReceiver(
             context, bluetoothStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        ContextCompat.registerReceiver(
+            context, timeChangeReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
+            },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
     }
@@ -793,6 +819,10 @@ class HaylouConnectionManager(private val context: Context) {
             if (wait != null && charUuid == CHAR_DATA_NOTIFY && wait.first(data)) wait.second.complete(data)
         }
 
+        if (_watchModel.value == WatchModel.LS05_1 && charUuid == CHAR_DATA_NOTIFY && (data[0].toInt() and 0xFF) == Ls05Protocol.CMD_STEP_HISTORY) {
+            stepHistoryEvents.trySend(data.size >= 2 && (data[1].toInt() and 0xFF) == 0xFD)
+        }
+
         // Route by watch model AND characteristic. LS05-1 speaks on 6001/6002, plus sleep frames on 6102;
         // 33f2 on an LS05-1 is a config blob, never a command reply. LS02 speaks on
         // 33f1/33f2 (general) and 6001/6002 (data). UNKNOWN: log raw only, parse nothing.
@@ -850,7 +880,7 @@ class HaylouConnectionManager(private val context: Context) {
         requestBattery()
         syncTime()
         requestLiveSteps()
-        requestStepHistory()
+        requestStepHistory(STEP_HISTORY_DAYS)
         requestSleepHistory()
     }
 
@@ -974,16 +1004,32 @@ class HaylouConnectionManager(private val context: Context) {
         )
     }
 
-    fun requestStepHistory() {
+    /**
+     * Step history. LS05-1: `0a YY YY MM DD 00 00` for each of the last [days] days, newest first,
+     * one at a time: the next day is asked for after `0a fd` or once the frames stop coming.
+     * LS02 has a single request and ignores [days].
+     */
+    fun requestStepHistory(days: Int = 1) {
         when (_watchModel.value) {
-            // LS05-1: `0a YY YY MM DD 00 00` for today. Reply is multi-frame and NOT
-            // decoded — frames are recorded as UndecodedHistory + raw packets.
             WatchModel.LS05_1 -> {
-                val today = java.time.LocalDate.now()
-                writeToData(
-                    Ls05Protocol.buildStepHistoryRequest(today), "step history",
-                    Ls05Protocol.maxPayloadBytes(negotiatedMtu)
-                )
+                val wanted = days.coerceAtLeast(1)
+                if (stepHistoryJob?.isActive == true && wanted <= stepHistoryJobDays) return
+                stepHistoryJob?.cancel()
+                stepHistoryJobDays = wanted
+                stepHistoryJob = scope.launch {
+                    val today = java.time.LocalDate.now()
+                    for (back in 0 until wanted) {
+                        while (stepHistoryEvents.tryReceive().isSuccess) Unit
+                        writeToData(
+                            Ls05Protocol.buildStepHistoryRequest(today.minusDays(back.toLong())), "step history",
+                            Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+                        )
+                        while (true) {
+                            val ended = withTimeoutOrNull(STEP_HISTORY_IDLE_MS) { stepHistoryEvents.receive() } ?: break
+                            if (ended) break
+                        }
+                    }
+                }
             }
             WatchModel.LS02 -> {
                 val payload = byteArrayOf(CMD_GET_STEP_HISTORY.toByte(), 0x03, 0x01)
@@ -1485,6 +1531,7 @@ class HaylouConnectionManager(private val context: Context) {
     }
 
     private fun cleanUp() {
+        stepHistoryJob?.cancel()
         try {
             gatt?.close()
         } catch (e: SecurityException) {
