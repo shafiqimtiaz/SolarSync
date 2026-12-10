@@ -450,4 +450,11 @@ class Ls05ProtocolTest {
         assertTrue(Ls05Protocol.estimateWatchFaceUploadMs(183_296, 23) > Ls05Protocol.estimateWatchFaceUploadMs(183_296, 247))
         assertTrue(Ls05Protocol.estimateWatchFaceUploadMs(200_000, 247) > Ls05Protocol.estimateWatchFaceUploadMs(100_000, 247))
     }
+
+    @Test fun sleepFramesOn6102AreRecordedAndOtherFramesAreNot() {
+        val record = Ls05Protocol.parse6102(b(0x1E, 1, 2, 3, 4, 5, 6))!!.single() as UndecodedHistory
+        assertEquals(UndecodedHistory.Kind.SLEEP_RECORD, record.kind)
+        assertEquals(UndecodedHistory.Kind.SLEEP_HEADER, (Ls05Protocol.parse6102(b(0x1D, 1))!!.single() as UndecodedHistory).kind)
+        assertNull(Ls05Protocol.parse6102(b(0x1A, 0x03, 0x00)))
+    }
 }

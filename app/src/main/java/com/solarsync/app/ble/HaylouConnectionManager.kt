@@ -793,12 +793,13 @@ class HaylouConnectionManager(private val context: Context) {
             if (wait != null && charUuid == CHAR_DATA_NOTIFY && wait.first(data)) wait.second.complete(data)
         }
 
-        // Route by watch model AND characteristic. LS05-1 speaks only on 6001/6002;
+        // Route by watch model AND characteristic. LS05-1 speaks on 6001/6002, plus sleep frames on 6102;
         // 33f2 on an LS05-1 is a config blob, never a command reply. LS02 speaks on
         // 33f1/33f2 (general) and 6001/6002 (data). UNKNOWN: log raw only, parse nothing.
         val parsed: List<SensorData>? = when (_watchModel.value) {
             WatchModel.LS05_1 -> when (charUuid) {
                 CHAR_DATA_NOTIFY -> Ls05Protocol.parse6002(data)
+                CHAR_FACE_NOTIFY -> if (uploadJob?.isActive == true) null else Ls05Protocol.parse6102(data)
                 else -> null
             }
             WatchModel.LS02 -> when (charUuid) {

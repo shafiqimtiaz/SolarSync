@@ -24,7 +24,9 @@ data class SleepNight(
 
 /**
  * Decodes stored LS05-1 sleep frames (0x1D header, 0x1E records) using the layout of the related
- * GloryFit watches. NOT confirmed on an LS05: frames that do not fit the layout are skipped.
+ * GloryFit/UTE watches (Gadgetbridge's GloryFit driver, Blerivo's YC/UTE driver). NOT confirmed on
+ * an LS05. A night's record frames are joined before being cut into 6-byte records, because a record
+ * can straddle two BLE frames; if the joined night does not fit, frames that fit on their own are kept.
  */
 object SleepDecoder {
     const val NIGHT_GAP_MS = 60 * 60_000L
@@ -33,33 +35,33 @@ object SleepDecoder {
 
     fun decodeSpans(frames: List<SleepFrameEntity>, zone: ZoneId = ZoneId.systemDefault()): List<SleepStageSpan> {
         val spans = LinkedHashSet<SleepStageSpan>()
-        var sessionDate: LocalDate? = null
-        var pastMidnight = false
+        var nightDate: LocalDate? = null
+        val payloads = ArrayList<IntArray>()
+        fun closeNight() {
+            val date = nightDate ?: return
+            var pastMidnight = false
+            for (r in nightRecords(payloads)) {
+                if (r.hour <= 12) pastMidnight = true
+                val day = if (r.hour > 12 && !pastMidnight) date.minusDays(1) else date
+                val start = LocalDateTime.of(day, java.time.LocalTime.of(r.hour, r.minute))
+                    .atZone(zone).toInstant().toEpochMilli()
+                spans += SleepStageSpan(start, start + r.minutes * 60_000L, r.stage)
+            }
+            nightDate = null
+            payloads.clear()
+        }
         for (frame in frames) {
             val bytes = parseHex(frame.hex) ?: continue
             when (bytes.firstOrNull()) {
                 0x1D -> {
-                    if (bytes.size >= 2 && bytes[1] == 0x02) {
-                        sessionDate = null
-                        continue
-                    }
-                    val date = parseHeaderDate(bytes) ?: continue
-                    sessionDate = date
-                    pastMidnight = false
+                    closeNight()
+                    if (bytes.size >= 2 && bytes[1] == 0x02) continue
+                    nightDate = parseHeaderDate(bytes)
                 }
-                0x1E -> {
-                    val date = sessionDate ?: continue
-                    val records = parseRecords(bytes) ?: continue
-                    for (r in records) {
-                        if (r.hour <= 12) pastMidnight = true
-                        val day = if (r.hour > 12 && !pastMidnight) date.minusDays(1) else date
-                        val start = LocalDateTime.of(day, java.time.LocalTime.of(r.hour, r.minute))
-                            .atZone(zone).toInstant().toEpochMilli()
-                        spans += SleepStageSpan(start, start + r.minutes * 60_000L, r.stage)
-                    }
-                }
+                0x1E -> if (nightDate != null) payloads += bytes.copyOfRange(1, bytes.size)
             }
         }
+        closeNight()
         val sorted = spans.sortedWith(compareBy({ it.startMs }, { it.endMs }))
         val result = ArrayList<SleepStageSpan>(sorted.size)
         var cursor = Long.MIN_VALUE
@@ -119,10 +121,16 @@ object SleepDecoder {
         return null
     }
 
+    private fun nightRecords(payloads: List<IntArray>): List<Record> {
+        val joined = payloads.flatMap { it.asList() }.toIntArray()
+        parseRecords(joined)?.let { return it }
+        return payloads.flatMap { parseRecords(it).orEmpty() }
+    }
+
     private fun parseRecords(b: IntArray): List<Record>? {
-        if (b.size < 1 + RECORD_SIZE || (b.size - 1) % RECORD_SIZE != 0) return null
-        val out = ArrayList<Record>((b.size - 1) / RECORD_SIZE)
-        var i = 1
+        if (b.isEmpty() || b.size % RECORD_SIZE != 0) return null
+        val out = ArrayList<Record>(b.size / RECORD_SIZE)
+        var i = 0
         while (i < b.size) {
             val hour = b[i]
             val minute = b[i + 1]

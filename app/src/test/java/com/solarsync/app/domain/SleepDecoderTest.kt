@@ -157,4 +157,21 @@ class SleepDecoderTest {
     @Test fun noFramesNoNights() {
         assertTrue(SleepDecoder.decodeNights(emptyList(), zone).isEmpty())
     }
+
+    @Test fun recordSplitAcrossFramesIsJoined() {
+        val bytes = (rec(23, 0, 2, 60) + rec(0, 0, 1, 90) + rec(1, 30, 4, 20)).toList()
+        val s = spans(
+            header(2025, 3, 15),
+            frame(0, 0x1E, *bytes.subList(0, 10).toIntArray()),
+            frame(0, 0x1E, *bytes.subList(10, 18).toIntArray())
+        )
+        assertEquals(listOf(SleepStage.LIGHT, SleepStage.DEEP, SleepStage.REM), s.map { it.stage })
+        assertEquals(ms(2025, 3, 14, 23, 0), s.first().startMs)
+        assertEquals(ms(2025, 3, 15, 1, 50), s.last().endMs)
+    }
+
+    @Test fun nightThatDoesNotJoinKeepsFramesThatFitAlone() {
+        val s = spans(header(2025, 3, 15), records(rec(1, 0, 2, 30)), frame(0, 0x1E, 1, 2, 3))
+        assertEquals(listOf(SleepStageSpan(ms(2025, 3, 15, 1, 0), ms(2025, 3, 15, 1, 30), SleepStage.LIGHT)), s)
+    }
 }

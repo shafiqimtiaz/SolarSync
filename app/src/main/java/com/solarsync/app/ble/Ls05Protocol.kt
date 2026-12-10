@@ -487,6 +487,12 @@ object Ls05Protocol {
         return listOf(SensorData.UndecodedHistory(kind, d.toSpacedHex()))
     }
 
+    /**
+     * The secondary channel (6102). GloryFit/UTE watches send sleep records on their second
+     * channel, and haylou-ls05 listens on 6002 and 6102, so sleep frames are taken from here too.
+     */
+    fun parse6102(d: ByteArray): List<SensorData>? = parseSleepFrame(d)
+
     /** `1d 01`: GUESS mirroring GloryFit's sleep fetch; not confirmed on an LS05-1. */
     fun buildSleepHistoryRequest(): ByteArray = byteArrayOf(CMD_SLEEP_HEADER.toByte(), 0x01)
 
