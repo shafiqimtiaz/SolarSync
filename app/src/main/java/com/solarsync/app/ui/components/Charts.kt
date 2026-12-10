@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -305,11 +306,7 @@ fun BarChart(
                     val emphasis = if (v == peak) 1f else 0.78f
                     Bar(
                         path,
-                        Brush.verticalGradient(
-                            colors = listOf(color.copy(alpha = emphasis), color.copy(alpha = 0.35f * emphasis)),
-                            startY = barTop,
-                            endY = bottom
-                        )
+                        SolidColor(color.copy(alpha = emphasis))
                     )
                 }
                 val step = labelEvery.coerceAtLeast(1)

@@ -159,7 +159,7 @@ private fun DayRing(
         }
         Text(
             text = date.dayOfMonth.toString(),
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal),
             color = when {
                 isToday -> SolarOrange
                 isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)

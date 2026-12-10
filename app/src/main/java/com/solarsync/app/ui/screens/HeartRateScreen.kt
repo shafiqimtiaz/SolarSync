@@ -84,15 +84,14 @@ fun HeartRateContent(
 ) {
     val isDay = state.range == StatsRange.DAY
     val subtitle = when {
-        !isDay -> "LAST ${state.range.days} DAYS"
-        state.day == state.today -> "TODAY"
-        else -> state.day.format(DAY_SUBTITLE).uppercase(Locale.ENGLISH)
+        !isDay -> "Last ${state.range.days} days"
+        state.day == state.today -> "Today"
+        else -> state.day.format(DAY_SUBTITLE)
     }
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Heart rate",
             subtitle = subtitle,
-            accent = HeartColor,
             onBack = onBack
         )
         SyncRefreshBox(isSyncing = isSyncing, enabled = canSync, onSync = onSyncClick, modifier = Modifier.weight(1f)) {
@@ -323,7 +322,7 @@ private fun RestingCard(state: HeartUiState) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("$resting", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.width(6.dp))
-                Text("bpm", style = MaterialTheme.typography.labelMedium, color = HeartColor, modifier = Modifier.padding(bottom = 6.dp))
+                Text("bpm", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
             }
             restingComparison(
                 resting, previousAverage,

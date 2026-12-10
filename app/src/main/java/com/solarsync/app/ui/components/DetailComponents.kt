@@ -32,9 +32,9 @@ fun HeadlineMetricCard(
     secondary: List<Pair<String, String>> = emptyList(),
     extra: @Composable ColumnScope.() -> Unit = {}
 ) {
-    SolarCard(modifier = modifier.fillMaxWidth(), accent = color) {
+    SolarCard(modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(icon, color, size = 40.dp)
+            IconChip(icon, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Text(
                 text = label,
@@ -54,7 +54,7 @@ fun HeadlineMetricCard(
             Text(
                 text = unit,
                 style = MaterialTheme.typography.titleMedium,
-                color = color,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 12.dp)
             )
         }

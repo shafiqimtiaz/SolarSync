@@ -25,12 +25,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 val SolarOrange = Color(0xFFFF8C42)
 val SolarOrangeLight = Color(0xFFFFB74D)
 val SolarAmber = Color(0xFFFFC107)
-val DeepSpace = Color(0xFF110D0B)
-val DarkSurface = Color(0xFF1A1512)
-val DarkSurfaceVariant = Color(0xFF241D19)
-val CardBorder = Color(0xFF2E2621)
-val TextPrimary = Color(0xFFF3ECE6)
-val TextSecondary = Color(0xFFA89C93)
+val DeepSpace = Color(0xFF121110)
+val DarkSurface = Color(0xFF1B1A18)
+val DarkSurfaceVariant = Color(0xFF252321)
+val CardBorder = Color(0xFF2C2A27)
+val TextPrimary = Color(0xFFF2EFEC)
+val TextSecondary = Color(0xFFA19D98)
 
 val HeartColor = Color(0xFFFF5A5F)
 val StepsColor = SolarOrange
@@ -55,7 +55,7 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = TextSecondary,
     surfaceContainer = DarkSurface,
     surfaceContainerHigh = DarkSurfaceVariant,
-    outline = Color(0xFF3D332D),
+    outline = Color(0xFF3A3734),
     outlineVariant = CardBorder,
     error = Color(0xFFF85149),
     onError = Color.White
@@ -81,7 +81,7 @@ private fun instrument(weight: FontWeight) = Font(
 )
 
 private val Display = FontFamily(fraunces(FontWeight.Normal), fraunces(FontWeight.Medium), fraunces(FontWeight.SemiBold))
-private val Body = FontFamily(instrument(FontWeight.Normal), instrument(FontWeight.Medium), instrument(FontWeight.SemiBold), instrument(FontWeight.Bold))
+private val Body = FontFamily(instrument(FontWeight.Normal), instrument(FontWeight.Medium), instrument(FontWeight.SemiBold))
 
 /** Lining, tabular figures: numbers that update in place don't jitter sideways. */
 private const val FIGURES = "lnum, tnum"
@@ -90,12 +90,12 @@ private val SolarTypography = Typography(
     displayLarge = TextStyle(fontFamily = Display, fontSize = 68.sp, lineHeight = 70.sp, fontWeight = FontWeight.Medium, letterSpacing = (-2).sp, fontFeatureSettings = FIGURES),
     displayMedium = TextStyle(fontFamily = Display, fontSize = 52.sp, lineHeight = 54.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1.5).sp, fontFeatureSettings = FIGURES),
     displaySmall = TextStyle(fontFamily = Display, fontSize = 36.sp, lineHeight = 40.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.8).sp, fontFeatureSettings = FIGURES),
-    headlineLarge = TextStyle(fontFamily = Display, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp),
-    headlineMedium = TextStyle(fontFamily = Display, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
+    headlineLarge = TextStyle(fontFamily = Display, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.6).sp),
+    headlineMedium = TextStyle(fontFamily = Display, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.4).sp),
     headlineSmall = TextStyle(fontFamily = Display, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp, fontFeatureSettings = FIGURES),
     titleLarge = TextStyle(fontFamily = Display, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp, fontFeatureSettings = FIGURES),
-    titleMedium = TextStyle(fontFamily = Body, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = TextStyle(fontFamily = Body, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontFamily = Body, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
+    titleSmall = TextStyle(fontFamily = Body, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
     bodyLarge = TextStyle(fontFamily = Body, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
     bodyMedium = TextStyle(fontFamily = Body, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
     bodySmall = TextStyle(fontFamily = Body, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal),

@@ -49,7 +49,7 @@ fun AlarmsContent(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Alarms", subtitle = "LS05 WATCH", accent = MaterialTheme.colorScheme.secondary, onBack = onBack)
+        ScreenHeader(title = "Alarms", subtitle = "LS05 watch", onBack = onBack)
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),

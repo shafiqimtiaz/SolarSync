@@ -53,8 +53,7 @@ fun BatteryContent(
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Battery",
-            subtitle = "HAYLOU SOLAR LS05",
-            accent = BatteryColor,
+            subtitle = "Haylou Solar LS05",
             onBack = onBack,
             actions = { SyncButton(isSyncing = false, onClick = onSyncClick, compact = true) }
         )

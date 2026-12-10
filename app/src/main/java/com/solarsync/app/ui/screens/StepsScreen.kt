@@ -71,8 +71,7 @@ fun StepsContent(
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Steps",
-            subtitle = if (state.range == StatsRange.DAY) "TODAY" else "LAST ${state.range.days} DAYS",
-            accent = StepsColor,
+            subtitle = if (state.range == StatsRange.DAY) "Today" else "Last ${state.range.days} days",
             onBack = onBack
         )
         SyncRefreshBox(isSyncing = isSyncing, enabled = canSync, onSync = onSyncClick, modifier = Modifier.weight(1f)) {

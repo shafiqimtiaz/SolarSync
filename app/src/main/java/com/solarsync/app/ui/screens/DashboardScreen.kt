@@ -113,7 +113,6 @@ fun DashboardScreen(
         stats = todayStats,
         activeMinutes = todaySummary?.activeMinutes ?: 0,
         restingHeartRate = todaySummary?.restingHeartRate ?: 0,
-        hrSpark = heartSeries.spark,
         hrHours = heartSeries.hours,
         hrCount = heartSeries.count,
         stepSpark = stepSpark,
@@ -162,7 +161,6 @@ fun DashboardContent(
     /** Null while today's numbers are still loading. */
     stats: TodayStats?,
     activeMinutes: Int,
-    hrSpark: List<Float>,
     hrHours: Int,
     hrCount: Int,
     stepSpark: List<Float>,
@@ -340,7 +338,6 @@ fun DashboardContent(
                                 TodayCard.HEART -> HeartCard(
                                     stats = shown,
                                     restingHeartRate = restingHeartRate,
-                                    hrSpark = hrSpark,
                                     onClick = if (editing) null else onNavigateToHeartRate
                                 )
                                 TodayCard.WORKOUTS -> WorkoutsToday(
@@ -545,7 +542,6 @@ private fun GoalBar(label: String, value: String, progress: Float, color: Color,
 private fun HeartCard(
     stats: TodayStats,
     restingHeartRate: Int,
-    hrSpark: List<Float>,
     onClick: (() -> Unit)?
 ) {
     StatTile(
@@ -556,7 +552,6 @@ private fun HeartCard(
         color = HeartColor,
         subtitle = if (restingHeartRate > 0) "Resting $restingHeartRate bpm" else "Resting --",
         secondSubtitle = "Max ${stats.maxHeartRate} · Min ${stats.minHeartRate}",
-        sparkline = hrSpark,
         onClick = onClick,
         modifier = Modifier.fillMaxWidth()
     )
@@ -570,13 +565,13 @@ private fun SleepCard(lastNightAsleepMin: Int?, onClick: (() -> Unit)?) {
         contentPadding = PaddingValues(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.Bedtime, SleepColor)
+            IconChip(Icons.Rounded.Bedtime)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("Sleep", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     lastNightAsleepMin?.let { "Last night: ${formatDuration(it)} asleep" }
-                        ?: "Sleep tracking isn't supported on this watch yet.",
+                        ?: "Sleep tracking isn't supported on this watch yet",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -619,7 +614,7 @@ private fun WorkoutsToday(
     SolarCard(modifier = modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(20.dp)) {
         if (workouts.isEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconChip(Icons.Rounded.FitnessCenter, ActiveColor)
+                IconChip(Icons.Rounded.FitnessCenter)
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Workouts", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)

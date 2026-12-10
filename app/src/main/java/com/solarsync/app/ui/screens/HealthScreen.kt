@@ -71,7 +71,7 @@ fun HealthContent(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Health", subtitle = "TODAY", accent = HeartColor)
+        ScreenHeader(title = "Health", subtitle = "Today")
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
@@ -136,9 +136,9 @@ private fun MetricEntry(
     detail: String,
     onClick: () -> Unit
 ) {
-    SolarCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, accent = color) {
+    SolarCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(icon, color, size = 44.dp)
+            IconChip(icon, size = 44.dp)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

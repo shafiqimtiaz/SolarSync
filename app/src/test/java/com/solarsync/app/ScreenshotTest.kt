@@ -230,7 +230,6 @@ class ScreenshotTest {
             lastSyncMs = millis(hour, 0) - 4 * 60_000L,
             nowProvider = { millis(hour, 0) },
             heightCm = 172, weightKg = 68,
-            hrSpark = if (withData) fakeHeartRates().map { it.bpm.toFloat() } else emptyList(),
             hrHours = if (withData) 12 else 0,
             hrCount = if (withData) 72 else 0,
             stepSpark = if (withData) fakeSteps().runningFold(0f) { acc, st -> acc + st.steps }.drop(1) else emptyList(),

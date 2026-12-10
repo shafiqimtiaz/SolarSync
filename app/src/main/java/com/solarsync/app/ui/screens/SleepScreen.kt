@@ -99,8 +99,7 @@ fun SleepContent(
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Sleep",
-            subtitle = "HAYLOU SOLAR LS05",
-            accent = SleepColor,
+            subtitle = "Haylou Solar LS05",
             onBack = onBack
         )
         LazyColumn(
@@ -196,7 +195,7 @@ private fun LastNightCard(night: SleepNight) {
     val clock = clockFormat()
     val bed = Instant.ofEpochMilli(night.startMs).atZone(zone).format(clock)
     val wake = Instant.ofEpochMilli(night.endMs).atZone(zone).format(clock)
-    SolarCard(modifier = Modifier.fillMaxWidth(), accent = SleepColor, contentPadding = PaddingValues(20.dp)) {
+    SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
         Text("Last night", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(8.dp))
         Text(

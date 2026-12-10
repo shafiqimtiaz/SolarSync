@@ -46,8 +46,7 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = state.date.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)),
-            subtitle = state.date.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH)).uppercase(Locale.ENGLISH),
-            accent = SleepColor,
+            subtitle = state.date.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH)),
             onBack = onBack
         )
         LazyColumn(

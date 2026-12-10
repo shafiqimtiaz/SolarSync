@@ -26,7 +26,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
@@ -41,15 +40,12 @@ val ScreenGutter = 16.dp
 fun SolarCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    accent: Color? = null,
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // Flat surfaces with no outline: depth comes from the step between background and surface, not from
-    // borders and gradients on every card. [accent] only tints the surface a touch, so a metric still owns its card.
+    // Flat neutral surfaces with no outline: depth comes from the step between background and surface.
     val shape = MaterialTheme.shapes.large
-    val base = MaterialTheme.colorScheme.surfaceContainer
-    val surface = accent?.let { lerp(base, it, 0.05f) } ?: base
+    val surface = MaterialTheme.colorScheme.surfaceContainer
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.padding(contentPadding), content = content)
     }
@@ -61,11 +57,10 @@ fun SolarCard(
 }
 
 @Composable
-fun IconChip(icon: ImageVector, color: Color, modifier: Modifier = Modifier, size: Dp = 36.dp) {
-    // A bare glyph in the metric's colour. The tinted rounded square behind every icon was the most
-    // template-looking thing in the app.
-    Box(modifier = modifier.size(size * 0.62f), contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.fillMaxSize())
+fun IconChip(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 36.dp) {
+    // One glyph style everywhere, in the secondary text colour: colour belongs to the data, not the chrome.
+    Box(modifier = modifier.size(size * 0.55f), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxSize())
     }
 }
 
@@ -104,7 +99,7 @@ fun StatTile(
 ) {
     SolarCard(modifier = modifier, onClick = onClick, contentPadding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(icon, color)
+            IconChip(icon)
             Spacer(Modifier.width(10.dp))
             Text(
                 text = label,
@@ -128,7 +123,7 @@ fun StatTile(
             Text(
                 text = unit,
                 style = MaterialTheme.typography.labelMedium,
-                color = color,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 6.dp)
             )
         }
@@ -200,13 +195,12 @@ fun BatteryGlyph(percent: Int?, color: Color, modifier: Modifier = Modifier) {
 @Composable
 fun ScreenHeader(
     title: String,
-    accent: Color,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    // No colour wash: the sunrise sky on Today is the app's one gradient. [accent] marks the screen with a short rule instead.
+    // No colour wash or accent rule: the sunrise sky on Today is the app's one coloured surface.
     Box(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -233,8 +227,6 @@ fun ScreenHeader(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() }
                 )
-                Spacer(Modifier.height(6.dp))
-                Box(modifier = Modifier.size(width = 28.dp, height = 3.dp).clip(CircleShape).background(accent))
             }
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                 actions()
@@ -258,7 +250,7 @@ fun EmptyStateCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            IconChip(icon, color, size = 64.dp)
+            IconChip(icon, size = 64.dp)
             Spacer(Modifier.height(16.dp))
             Text(
                 text = title,

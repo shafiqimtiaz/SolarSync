@@ -137,8 +137,7 @@ fun WatchContent(
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Watch",
-            subtitle = state.device?.name ?: "HAYLOU SOLAR LS05",
-            accent = BatteryColor,
+            subtitle = state.device?.name ?: "Haylou Solar LS05",
             onBack = onBack,
             actions = { SyncButton(isSyncing = state.isSyncing, onClick = onSync, compact = true) }
         )

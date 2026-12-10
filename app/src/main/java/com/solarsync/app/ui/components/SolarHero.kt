@@ -39,13 +39,6 @@ fun dayPhaseFor(hour: Int): DayPhase = when (hour) {
     else -> DayPhase.Night
 }
 
-fun greetingFor(hour: Int): String = when (hour) {
-    in 5..11 -> "Good morning"
-    in 12..16 -> "Good afternoon"
-    in 17..21 -> "Good evening"
-    else -> "Good night"
-}
-
 @Composable
 fun SolarHero(
     hour: Int,
@@ -80,12 +73,12 @@ fun SolarHero(
         Row(verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = greetingFor(hour),
+                    text = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)),
                     style = MaterialTheme.typography.headlineLarge,
                     color = Color.White
                 )
                 Text(
-                    text = date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH)),
+                    text = date.format(DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.9f)
                 )

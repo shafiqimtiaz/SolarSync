@@ -199,7 +199,6 @@ fun DebugContent(
         ScreenHeader(
             title = "Bluetooth log",
             subtitle = savedDevice?.name,
-            accent = SleepColor,
             onBack = onBack,
             actions = {
                 IconButton(onClick = { confirmClear = true }) {

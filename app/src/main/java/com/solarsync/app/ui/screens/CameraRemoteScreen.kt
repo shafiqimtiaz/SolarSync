@@ -154,7 +154,6 @@ fun CameraRemoteContent(
         ScreenHeader(
             title = "Camera remote",
             subtitle = "The watch shutter takes a photo while this screen is open",
-            accent = MaterialTheme.colorScheme.primary,
             onBack = onBack
         )
         Box(

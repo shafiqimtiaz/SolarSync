@@ -387,7 +387,7 @@ fun SettingsContent(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Settings", accent = MaterialTheme.colorScheme.onSurfaceVariant, onBack = onBack)
+        ScreenHeader(title = "Settings", onBack = onBack)
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f),

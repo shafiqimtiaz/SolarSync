@@ -169,7 +169,7 @@ fun ConnectionHealthContent(
     watchName: String? = null
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Connection health", accent = MaterialTheme.colorScheme.onSurfaceVariant, onBack = onBack)
+        ScreenHeader(title = "Connection health", onBack = onBack)
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 32.dp),
@@ -236,7 +236,7 @@ private fun HealthRow(item: HealthItem, brand: AutostartBrand?, onClick: () -> U
         .heightIn(min = 56.dp)
         .padding(horizontal = 20.dp, vertical = 12.dp)
     Row(modifier = rowModifier, verticalAlignment = Alignment.CenterVertically) {
-        IconChip(info.icon, MaterialTheme.colorScheme.onSurfaceVariant)
+        IconChip(info.icon)
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(info.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)

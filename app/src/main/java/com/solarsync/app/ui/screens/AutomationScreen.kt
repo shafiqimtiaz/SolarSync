@@ -115,7 +115,7 @@ fun AutomationContent(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Automation", subtitle = "ON THIS PHONE", accent = MaterialTheme.colorScheme.secondary, onBack = onBack)
+        ScreenHeader(title = "Automation", subtitle = "On this phone", onBack = onBack)
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
@@ -201,7 +201,7 @@ fun AutomationContent(
 private fun RuleCard(rule: Rule, onEdit: () -> Unit, onEnabledChange: (Boolean) -> Unit) {
     SolarCard(modifier = Modifier.fillMaxWidth(), onClick = onEdit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.Bolt, SolarAmber, size = 36.dp)
+            IconChip(Icons.Rounded.Bolt, size = 36.dp)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
