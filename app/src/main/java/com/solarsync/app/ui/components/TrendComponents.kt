@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -128,8 +129,9 @@ private fun DayRing(
     isFuture: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val track = SolarOrange.copy(alpha = if (isFuture) 0.06f else 0.16f)
-    val description = if (progress == null) "Day ${date.dayOfMonth}" else "Day ${date.dayOfMonth}, ${(progress.coerceAtLeast(0f) * 100).toInt()}% of step goal"
+    val track = SolarOrange.copy(alpha = 0.16f)
+    val noData = progress == null && !isFuture
+    val description = if (progress == null) "Day ${date.dayOfMonth}${if (noData) ", no data" else ""}" else "Day ${date.dayOfMonth}, ${(progress.coerceAtLeast(0f) * 100).toInt()}% of step goal"
     Box(
         modifier = modifier.size(42.dp).semantics(mergeDescendants = true) { contentDescription = description },
         contentAlignment = Alignment.Center
@@ -138,7 +140,15 @@ private fun DayRing(
             val stroke = 4.dp.toPx()
             val inset = stroke / 2f
             val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+            when {
+                isFuture -> Unit
+                // No row for this day: a thin dashed outline, so it reads differently from a day with 0 steps.
+                noData -> drawArc(
+                    track, 0f, 360f, false, Offset(inset, inset), arcSize,
+                    style = Stroke(stroke / 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
+                )
+                else -> drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+            }
             val p = progress?.coerceIn(0f, 1f) ?: 0f
             if (p > 0f) {
                 drawArc(
@@ -152,7 +162,8 @@ private fun DayRing(
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium),
             color = when {
                 isToday -> SolarOrange
-                isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                noData -> MaterialTheme.colorScheme.onSurfaceVariant
                 else -> MaterialTheme.colorScheme.onSurface
             }
         )

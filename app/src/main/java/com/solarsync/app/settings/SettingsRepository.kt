@@ -84,6 +84,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val useWallpaperColors: StateFlow<Boolean> = _useWallpaperColors.asStateFlow()
     fun setUseWallpaperColors(v: Boolean) = put(_useWallpaperColors, v) { putBoolean(USE_WALLPAPER_COLORS, v) }
 
+    /** Order and visibility of the cards on Today, as [com.solarsync.app.domain.TodayLayout.encode] writes it. */
+    private val _todayLayout = MutableStateFlow(prefs.getString(TODAY_LAYOUT, null) ?: "")
+    val todayLayout: StateFlow<String> = _todayLayout.asStateFlow()
+    fun setTodayLayout(v: String) = put(_todayLayout, v) { putString(TODAY_LAYOUT, v) }
+
     private val _liftWrist = MutableStateFlow(prefs.getBoolean(LIFT_WRIST, true))
     val liftWrist: StateFlow<Boolean> = _liftWrist.asStateFlow()
     fun setLiftWrist(v: Boolean) = put(_liftWrist, v) { putBoolean(LIFT_WRIST, v) }
@@ -288,6 +293,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val STEP_GOAL = "step_goal"
         const val METRIC = "metric"
         const val IS_24H = "is_24h"
+        const val TODAY_LAYOUT = "today_layout"
         const val USE_WALLPAPER_COLORS = "use_wallpaper_colors"
         const val LIFT_WRIST = "lift_wrist"
         const val SCREEN_TIMEOUT_SEC = "screen_timeout_sec"

@@ -7,12 +7,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -32,6 +29,8 @@ import com.solarsync.app.ui.theme.ActiveColor
 import com.solarsync.app.ui.theme.HeartColor
 import com.solarsync.app.ui.theme.SleepColor
 import com.solarsync.app.ui.theme.StepsColor
+import com.solarsync.app.viewmodel.InsightsUiState
+import com.solarsync.app.viewmodel.InsightsViewModel
 import com.solarsync.app.viewmodel.TrendsViewModel
 import java.time.LocalDate
 import java.time.YearMonth
@@ -41,10 +40,11 @@ import java.util.Locale
 @Composable
 fun TrendsScreen(
     onNavigateToDay: (LocalDate) -> Unit,
-    onNavigateToWorkouts: () -> Unit,
     onBack: (() -> Unit)? = null,
-    viewModel: TrendsViewModel = hiltViewModel()
+    viewModel: TrendsViewModel = hiltViewModel(),
+    insightsViewModel: InsightsViewModel = hiltViewModel()
 ) {
+    val insights by insightsViewModel.state.collectAsStateWithLifecycle()
     val dailySummaries by viewModel.dailySummaries.collectAsStateWithLifecycle()
     val allTimeStats by viewModel.allTimeStats.collectAsStateWithLifecycle()
     val month by viewModel.month.collectAsStateWithLifecycle()
@@ -58,9 +58,9 @@ fun TrendsScreen(
         goal = goal,
         onMonthChange = viewModel::setMonth,
         onDayClick = onNavigateToDay,
-        onWorkoutsClick = onNavigateToWorkouts,
         onBack = onBack,
-        today = today
+        today = today,
+        insights = insights
     )
 }
 
@@ -74,10 +74,10 @@ fun TrendsContent(
     goal: Int,
     onMonthChange: (YearMonth) -> Unit,
     onDayClick: (LocalDate) -> Unit,
-    onWorkoutsClick: () -> Unit,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    today: LocalDate = LocalDate.now()
+    today: LocalDate = LocalDate.now(),
+    insights: InsightsUiState = InsightsUiState()
 ) {
     val comparison = remember(dailySummaries, today) { compareWeeks(dailySummaries, today) }
     val recent = remember(dailySummaries) { dailySummaries.sortedBy { it.date }.takeLast(CHART_DAYS) }
@@ -86,12 +86,7 @@ fun TrendsContent(
             title = "Trends",
             subtitle = "HISTORY",
             accent = SleepColor,
-            onBack = onBack,
-            actions = {
-                IconButton(onClick = onWorkoutsClick) {
-                    Icon(Icons.Rounded.FitnessCenter, contentDescription = "Workouts")
-                }
-            }
+            onBack = onBack
         )
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -109,6 +104,11 @@ fun TrendsContent(
                 }
             } else {
                 item(key = "weekly", contentType = "card") { WeeklyReport(comparison) }
+                val week = insights.week
+                if (insights.hasData && week != null) {
+                    item(key = "highlights", contentType = "card") { HighlightsCard(insights, week) }
+                    item(key = "zones", contentType = "card") { WeekZonesCard(insights) }
+                }
                 item(key = "month", contentType = "card") {
                     MonthCard(
                         month = month,
@@ -171,15 +171,25 @@ fun TrendsContent(
 
 @Composable
 private fun WeeklyReport(comparison: WeekComparison) {
+    // Without a week before there is nothing to compare: say so once instead of on every row.
+    val canCompare = comparison.lastWeek.daysWithData > 0
     SolarCard(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle("Weekly report", trailing = "Last 7 days vs the 7 before")
+        SectionTitle("Weekly report", trailing = "Last 7 days")
+        if (!canCompare) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Comparisons with the week before start after 2 weeks of data.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Spacer(Modifier.height(16.dp))
         ReportRow(
             icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
             color = StepsColor,
             label = "Steps",
             value = formatCount(comparison.thisWeek.steps),
-            sentence = stepsSentence(comparison)
+            sentence = if (canCompare) stepsSentence(comparison) else null
         )
         ReportDivider()
         ReportRow(
@@ -187,7 +197,7 @@ private fun WeeklyReport(comparison: WeekComparison) {
             color = ActiveColor,
             label = "Active minutes",
             value = "${comparison.thisWeek.activeMinutes} min",
-            sentence = activeSentence(comparison)
+            sentence = if (canCompare) activeSentence(comparison) else null
         )
         ReportDivider()
         ReportRow(
@@ -195,7 +205,11 @@ private fun WeeklyReport(comparison: WeekComparison) {
             color = HeartColor,
             label = "Resting heart rate",
             value = comparison.thisWeek.avgResting?.let { "$it bpm" } ?: "--",
-            sentence = restingSentence(comparison) ?: "No resting heart rate recorded this week yet."
+            sentence = when {
+                comparison.thisWeek.avgResting == null -> "No resting heart rate recorded this week yet."
+                canCompare -> restingSentence(comparison)
+                else -> null
+            }
         )
     }
 }
@@ -209,8 +223,8 @@ private fun ReportDivider() {
 }
 
 @Composable
-private fun ReportRow(icon: ImageVector, color: Color, label: String, value: String, sentence: String) {
-    Row(verticalAlignment = Alignment.Top) {
+private fun ReportRow(icon: ImageVector, color: Color, label: String, value: String, sentence: String?) {
+    Row(verticalAlignment = if (sentence == null) Alignment.CenterVertically else Alignment.Top) {
         IconChip(icon, color)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -223,8 +237,10 @@ private fun ReportRow(icon: ImageVector, color: Color, label: String, value: Str
                 )
                 Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End)
             }
-            Spacer(Modifier.height(2.dp))
-            Text(sentence, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            if (sentence != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(sentence, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
         }
     }
 }
@@ -256,7 +272,7 @@ private fun MonthCard(
         MonthGrid(month = month, progressByDate = progress, today = today, onDayClick = onDayClick)
         Spacer(Modifier.height(12.dp))
         Text(
-            "Each ring fills towards your ${formatCount(goal)}-step goal. Tap a day for details.",
+            "Each ring fills towards your ${formatCount(goal)}-step goal. Dashed days have no data. Tap a day for details.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 8.dp)

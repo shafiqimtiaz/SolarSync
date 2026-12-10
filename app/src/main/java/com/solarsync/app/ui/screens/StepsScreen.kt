@@ -11,7 +11,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -27,6 +32,7 @@ import com.solarsync.app.ui.theme.StepsColor
 import com.solarsync.app.viewmodel.StepsUiState
 import com.solarsync.app.viewmodel.StepsViewModel
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -36,12 +42,16 @@ fun StepsScreen(
     viewModel: StepsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+    val canSync by viewModel.canSync.collectAsStateWithLifecycle()
 
     StepsContent(
         state = state,
         onRangeChange = viewModel::setRange,
         onBack = onBack,
-        onSyncClick = { viewModel.syncSteps() }
+        onSyncClick = { viewModel.syncSteps() },
+        isSyncing = isSyncing,
+        canSync = canSync
     )
 }
 
@@ -53,18 +63,21 @@ fun StepsContent(
     onRangeChange: (StatsRange) -> Unit,
     onBack: (() -> Unit)?,
     onSyncClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSyncing: Boolean = false,
+    canSync: Boolean = false,
+    currentHour: Int = LocalTime.now().hour
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Steps",
             subtitle = if (state.range == StatsRange.DAY) "TODAY" else "LAST ${state.range.days} DAYS",
             accent = StepsColor,
-            onBack = onBack,
-            actions = { SyncButton(isSyncing = false, onClick = onSyncClick, compact = true) }
+            onBack = onBack
         )
+        SyncRefreshBox(isSyncing = isSyncing, enabled = canSync, onSync = onSyncClick, modifier = Modifier.weight(1f)) {
         LazyColumn(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -76,12 +89,13 @@ fun StepsContent(
                     accent = StepsColor
                 )
             }
-            if (state.range == StatsRange.DAY) dayItems(state, onSyncClick) else periodItems(state)
+            if (state.range == StatsRange.DAY) dayItems(state, onSyncClick, currentHour) else periodItems(state)
+        }
         }
     }
 }
 
-private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit) {
+private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit, currentHour: Int) {
     val steps = state.hourly
     if (steps.isEmpty() && state.todayTotal == 0) {
         item(key = "empty", contentType = "card") {
@@ -104,11 +118,16 @@ private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit)
             value = formatCount(total),
             unit = "steps",
             color = StepsColor,
-            secondary = listOf(
-                "Walk" to formatCount(steps.sumOf { it.walkSteps }),
-                "Run" to formatCount(steps.sumOf { it.runSteps }),
-                "Avg / hour" to "${if (steps.isEmpty()) 0 else steps.sumOf { it.steps } / steps.size}"
-            ),
+            // Only the numbers the watch actually reported: an all-zero row next to a real total looks broken.
+            secondary = buildList {
+                val walk = steps.sumOf { it.walkSteps }
+                val run = steps.sumOf { it.runSteps }
+                if (walk > 0 || run > 0) {
+                    add("Walk" to formatCount(walk))
+                    add("Run" to formatCount(run))
+                }
+                if (steps.isNotEmpty()) add("Avg / hour" to formatCount(steps.sumOf { it.steps } / steps.size))
+            },
             extra = {
                 Spacer(Modifier.height(12.dp))
                 LinearProgressIndicator(
@@ -131,20 +150,29 @@ private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit)
             }
         )
     }
-    item(key = "distance", contentType = "card") { DistanceCaloriesRow(total, state) }
-    if (steps.isNotEmpty()) {
-        item(key = "chart", contentType = "card") {
-            val values = remember(steps) { steps.map { it.steps.coerceIn(0, MAX_STEPS_PER_HOUR).toFloat() } }
-            ChartCard(title = "Steps per hour") {
+    item(key = "chart", contentType = "card") {
+        ChartCard(title = "Steps per hour") {
+            if (steps.isEmpty()) {
+                Text(
+                    "Hourly bars appear once the watch saves its hourly history. Today's total comes from the watch's live counter.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                val bars = remember(steps, currentHour) { hourlyStepBars(steps, currentHour) }
+                val values = remember(bars) { bars.map { it.coerceIn(0, MAX_STEPS_PER_HOUR).toFloat() } }
                 BarChart(
                     values = values,
-                    labels = LocalIs24Hour.current.let { is24h -> remember(steps, is24h) { steps.map { hourLabel(it.hour, is24h) } } },
+                    labels = LocalIs24Hour.current.let { is24h -> remember(bars, is24h) { bars.indices.map { hourLabel(it, is24h) } } },
                     color = StepsColor,
-                    labelEvery = if (steps.size > 12) 3 else 1,
+                    labelEvery = if (bars.size > 12) 3 else 1,
                     description = barChartDescription("Steps per hour today", values, "steps")
                 )
             }
         }
+    }
+    item(key = "distance", contentType = "card") { DistanceCaloriesRow(total, state) }
+    if (steps.isNotEmpty()) {
         listCardItems(
             title = "Hourly breakdown",
             items = steps.asReversed().take(HOURLY_ROWS),
@@ -230,7 +258,21 @@ private fun LazyListScope.periodItems(state: StepsUiState) {
 @Composable
 private fun DistanceCaloriesRow(steps: Int, state: StepsUiState) {
     val (distance, unit) = distanceText(steps, state.heightCm, state.metric)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    var showInfo by rememberSaveable { mutableStateOf(false) }
+    if (showInfo) {
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text("How these are estimated") },
+            text = {
+                Text(
+                    "Distance is steps × stride, with stride = height × 0.415 (${"%.0f".format(Locale.US, state.heightCm * 0.415)} cm for you). " +
+                        "Calories are steps × 0.04 × weight ÷ 70. Both are rough estimates."
+                )
+            },
+            confirmButton = { TextButton(onClick = { showInfo = false }) { Text("OK") } }
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(modifier = Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatTile(
                 icon = Icons.Rounded.Route,
@@ -251,12 +293,10 @@ private fun DistanceCaloriesRow(steps: Int, state: StepsUiState) {
                 modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
-        Text(
-            text = "Distance is steps × stride, with stride = height × 0.415 (${"%.0f".format(Locale.US, state.heightCm * 0.415)} cm for you). " +
-                "Calories are steps × 0.04 × weight ÷ 70. Both are rough estimates.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        TextButton(onClick = { showInfo = true }) {
+            Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("How are these estimated?", style = MaterialTheme.typography.labelLarge)
+        }
     }
 }

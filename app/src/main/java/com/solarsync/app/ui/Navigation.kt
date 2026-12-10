@@ -3,10 +3,9 @@ package com.solarsync.app.ui
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Timeline
+import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,9 +49,8 @@ object Routes {
     const val SETTINGS = "settings"
     const val DEBUG = "debug"
     const val CONNECTION_HEALTH = "connection_health"
-    const val MORE = "more"
+    const val HEALTH = "health"
     const val WATCH = "watch"
-    const val INSIGHTS = "insights"
     const val AUTOMATION = "automation"
     const val ALARMS = "alarms"
     const val CAMERA = "camera"
@@ -65,10 +63,9 @@ private data class TopLevelTab(val route: String, val label: String, val icon: I
 
 private val tabs = listOf(
     TopLevelTab(Routes.DASHBOARD, "Today", Icons.Rounded.WbSunny),
-    TopLevelTab(Routes.HEART_RATE, "Heart", Icons.Rounded.Favorite),
-    TopLevelTab(Routes.STEPS, "Steps", Icons.AutoMirrored.Rounded.DirectionsWalk),
+    TopLevelTab(Routes.HEALTH, "Health", Icons.Rounded.Favorite),
     TopLevelTab(Routes.TRENDS, "Trends", Icons.Rounded.Timeline),
-    TopLevelTab(Routes.MORE, "More", Icons.Rounded.MoreHoriz)
+    TopLevelTab(Routes.WATCH, "Watch", Icons.Rounded.Watch)
 )
 
 private val tabRoutes = tabs.map { it.route }.toSet()
@@ -174,9 +171,8 @@ fun SolarSyncNavGraph(navController: NavHostController) {
         ) {
             composable(Routes.DASHBOARD) { entry ->
                 DashboardScreen(
-                    onNavigateToHeartRate = { navController.selectTab(Routes.HEART_RATE, currentTab) },
-                    onNavigateToSteps = { navController.selectTab(Routes.STEPS, currentTab) },
-                    onNavigateToBattery = { navController.open(entry, Routes.BATTERY) },
+                    onNavigateToHeartRate = { navController.open(entry, Routes.HEART_RATE) },
+                    onNavigateToSteps = { navController.open(entry, Routes.STEPS) },
                     onNavigateToWorkouts = { navController.open(entry, Routes.WORKOUTS) },
                     onNavigateToSettings = { navController.open(entry, Routes.SETTINGS) },
                     onNavigateToDebug = { navController.open(entry, Routes.DEBUG) },
@@ -184,38 +180,32 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onNavigateToSleep = { navController.open(entry, Routes.SLEEP) }
                 )
             }
-            composable(Routes.MORE) { entry ->
-                MoreScreen(
-                    onOpenWatch = { navController.open(entry, Routes.WATCH) },
-                    onOpenInsights = { navController.open(entry, Routes.INSIGHTS) },
-                    onOpenWorkouts = { navController.open(entry, Routes.WORKOUTS) },
-                    onOpenBattery = { navController.open(entry, Routes.BATTERY) },
-                    onOpenSettings = { navController.open(entry, Routes.SETTINGS) },
-                    onOpenHealth = { navController.open(entry, Routes.CONNECTION_HEALTH) },
-                    onOpenDebug = { navController.open(entry, Routes.DEBUG) },
-                    onOpenAutomation = { navController.open(entry, Routes.AUTOMATION) },
-                    onOpenAlarms = { navController.open(entry, Routes.ALARMS) }
+            composable(Routes.HEALTH) { entry ->
+                HealthScreen(
+                    onOpenHeart = { navController.open(entry, Routes.HEART_RATE) },
+                    onOpenSteps = { navController.open(entry, Routes.STEPS) },
+                    onOpenSleep = { navController.open(entry, Routes.SLEEP) },
+                    onOpenWorkouts = { navController.open(entry, Routes.WORKOUTS) }
                 )
             }
             composable(Routes.ALARMS) { entry -> AlarmsScreen(onBack = { navController.back(entry) }) }
             composable(Routes.AUTOMATION) { entry -> AutomationScreen(onBack = { navController.back(entry) }) }
             composable(Routes.WATCH) { entry ->
                 WatchScreen(
-                    onBack = { navController.back(entry) },
                     onOpenHealth = { navController.open(entry, Routes.CONNECTION_HEALTH) },
-                    onOpenCamera = { navController.open(entry, Routes.CAMERA) }
+                    onOpenCamera = { navController.open(entry, Routes.CAMERA) },
+                    onOpenAlarms = { navController.open(entry, Routes.ALARMS) },
+                    onOpenAutomation = { navController.open(entry, Routes.AUTOMATION) },
+                    onOpenBattery = { navController.open(entry, Routes.BATTERY) },
+                    onOpenSettings = { navController.open(entry, Routes.SETTINGS) }
                 )
             }
             composable(Routes.CAMERA) { entry -> CameraRemoteScreen(onBack = { navController.back(entry) }) }
-            composable(Routes.INSIGHTS) { entry -> InsightsScreen(onBack = { navController.back(entry) }) }
-            composable(Routes.HEART_RATE) { HeartRateScreen() }
-            composable(Routes.STEPS) { StepsScreen() }
+            composable(Routes.HEART_RATE) { entry -> HeartRateScreen(onBack = { navController.back(entry) }) }
+            composable(Routes.STEPS) { entry -> StepsScreen(onBack = { navController.back(entry) }) }
             composable(Routes.BATTERY) { entry -> BatteryScreen(onBack = { navController.back(entry) }) }
             composable(Routes.TRENDS) { entry ->
-                TrendsScreen(
-                    onNavigateToDay = { navController.open(entry, Routes.dayDetail(it)) },
-                    onNavigateToWorkouts = { navController.open(entry, Routes.WORKOUTS) }
-                )
+                TrendsScreen(onNavigateToDay = { navController.open(entry, Routes.dayDetail(it)) })
             }
             composable(Routes.WORKOUTS) { entry -> WorkoutsScreen(onBack = { navController.back(entry) }) }
             composable(Routes.SLEEP) { entry -> SleepScreen(onBack = { navController.back(entry) }) }

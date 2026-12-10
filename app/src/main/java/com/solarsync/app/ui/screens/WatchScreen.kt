@@ -53,15 +53,19 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
+import kotlin.math.roundToInt
 
 const val WATCHFACEBOOK_URL = "http://www.watchfacebook.com/haylou-solar-ls05/"
 const val AMAZFIT_FACES_URL = "https://amazfitwatchfaces.com/haylou/fresh?compatible=Solar_LS05"
 
 @Composable
 fun WatchScreen(
-    onBack: () -> Unit,
     onOpenHealth: () -> Unit,
     onOpenCamera: () -> Unit = {},
+    onOpenAlarms: () -> Unit = {},
+    onOpenAutomation: () -> Unit = {},
+    onOpenBattery: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     viewModel: WatchViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -77,7 +81,7 @@ fun WatchScreen(
     }
     WatchContent(
         state = state,
-        onBack = onBack,
+        onBack = null,
         onOpenHealth = onOpenHealth,
         onSync = viewModel::syncNow,
         onReadWatchFace = viewModel::readWatchFace,
@@ -96,14 +100,18 @@ fun WatchScreen(
         onForget = viewModel::forget,
         onFindWatch = viewModel::findWatch,
         onStopFindWatch = viewModel::stopFindWatch,
-        onOpenCamera = onOpenCamera
+        onOpenCamera = onOpenCamera,
+        onOpenAlarms = onOpenAlarms,
+        onOpenAutomation = onOpenAutomation,
+        onOpenBattery = onOpenBattery,
+        onOpenSettings = onOpenSettings
     )
 }
 
 @Composable
 fun WatchContent(
     state: WatchUiState,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onOpenHealth: () -> Unit,
     onSync: () -> Unit,
     onReadWatchFace: () -> Unit,
@@ -118,6 +126,10 @@ fun WatchContent(
     onFindWatch: () -> Unit = {},
     onStopFindWatch: () -> Unit = {},
     onOpenCamera: () -> Unit = {},
+    onOpenAlarms: () -> Unit = {},
+    onOpenAutomation: () -> Unit = {},
+    onOpenBattery: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     nowProvider: () -> Long = System::currentTimeMillis
 ) {
     val connected = state.connection is ConnectionState.Connected || state.connection is ConnectionState.ConnectedUnknownProtocol
@@ -143,7 +155,7 @@ fun WatchContent(
                     unit = "%",
                     color = tint,
                     secondary = listOf(
-                        "Time left" to (state.timeLeft ?: "--"),
+                        "Charged today" to "+${state.gainedToday}%",
                         "Last reading" to (state.batteryAt?.let { relativeTimeText(nowProvider(), it) } ?: "--")
                     ),
                     extra = {
@@ -159,22 +171,14 @@ fun WatchContent(
                             gapSize = 0.dp,
                             drawStopIndicator = {}
                         )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            batteryEstimateText(state.timeLeft, state.drainPerHour),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 )
-            }
-            item(key = "estimate", contentType = "card") {
-                SolarCard(modifier = Modifier.fillMaxWidth()) {
-                    val drain = state.drainPerHour
-                    Text(
-                        if (drain != null) {
-                            String.format(Locale.US, "Draining %.1f%% per hour, from the last 14 days of readings.", drain)
-                        } else {
-                            "The time-left estimate needs at least two battery readings that show a drop."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
             item(key = "connection", contentType = "card") {
                 SettingsCard("Connection") {
@@ -217,6 +221,17 @@ fun WatchContent(
                             showChevron = false
                         )
                     }
+                }
+            }
+            item(key = "watch-app", contentType = "card") {
+                SettingsCard("Watch and app") {
+                    ActionRow("Alarms", onClick = onOpenAlarms, subtitle = "Three alarms on the watch")
+                    SettingsDivider()
+                    ActionRow("Battery history", onClick = onOpenBattery, subtitle = "Charge level over the last days")
+                    SettingsDivider()
+                    ActionRow("Automation", onClick = onOpenAutomation, subtitle = "Rules, webhook and macro pad")
+                    SettingsDivider()
+                    ActionRow("Settings", onClick = onOpenSettings, subtitle = "Profile, watch settings, notifications, data")
                 }
             }
             item(key = "details", contentType = "card") {
@@ -277,6 +292,17 @@ fun WatchContent(
             }
         }
     }
+}
+
+/**
+ * "About 14 days left, using about 6% a day…". The rate is per day so it matches the days-left figure
+ * (0.25%/h rounds to "0.3% per hour", which made 85% look like 12 days).
+ */
+internal fun batteryEstimateText(timeLeft: String?, drainPerHour: Float?): String {
+    if (timeLeft == null || drainPerHour == null) return "The time-left estimate needs at least two battery readings that show a drop."
+    val perDay = drainPerHour * 24f
+    val rate = if (perDay < 1f) String.format(Locale.US, "%.1f", perDay) else perDay.roundToInt().toString()
+    return "$timeLeft, using about $rate% a day over the last 14 days. That is after solar charging."
 }
 
 private fun formatDuration(ms: Long): String {

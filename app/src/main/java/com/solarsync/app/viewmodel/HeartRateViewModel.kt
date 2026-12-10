@@ -74,6 +74,10 @@ class HeartRateViewModel @Inject constructor(
     fun setRange(value: StatsRange) { savedHandle[KEY_RANGE] = value.name }
     fun setDay(value: LocalDate) { savedHandle[KEY_DAY] = if (value >= today.value) null else value.toString() }
     fun syncHeartRate() = repository.syncHeartRate()
+    val isSyncing: StateFlow<Boolean> = repository.isSyncing
+    val canSync: StateFlow<Boolean> = repository.connectionState
+        .map { it is com.solarsync.app.ble.HaylouConnectionManager.ConnectionState.Connected }
+        .stateIn(viewModelScope, WhileUiSubscribed, false)
 
     private companion object {
         const val SUMMARY_DAYS = 400

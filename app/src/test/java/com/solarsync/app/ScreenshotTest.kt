@@ -197,9 +197,9 @@ class ScreenshotTest {
     }
 
     private fun owningTab(route: String): String = when (route) {
-        Routes.BATTERY -> Routes.DASHBOARD
         Routes.DAY_DETAIL -> Routes.TRENDS
-        Routes.ALARMS, Routes.INSIGHTS, Routes.WATCH, Routes.WORKOUTS -> Routes.MORE
+        Routes.HEART_RATE, Routes.STEPS, Routes.SLEEP, Routes.WORKOUTS -> Routes.HEALTH
+        Routes.ALARMS, Routes.BATTERY -> Routes.WATCH
         else -> route
     }
 
@@ -212,7 +212,9 @@ class ScreenshotTest {
         saved: Boolean = true,
         workouts: List<WorkoutEntity> = emptyList(),
         healthBanner: Boolean = false,
-        alarms: List<AlarmSlot> = emptyList()
+        alarms: List<AlarmSlot> = emptyList(),
+        todayStats: TodayStats = stats,
+        active: Int = 24
     ) {
         DashboardContent(
             connectionState = state,
@@ -220,8 +222,8 @@ class ScreenshotTest {
             hasSavedDevice = saved,
             batteryLevel = battery,
             isSyncing = false,
-            stats = if (withData) stats else TodayStats(0, 0f, 0, 0, 0, 0),
-            activeMinutes = if (withData) 24 else 0,
+            stats = if (withData) todayStats else TodayStats(0, 0f, 0, 0, 0, 0),
+            activeMinutes = if (withData) active else 0,
             restingHeartRate = if (withData) 58 else 0,
             workouts = workouts,
             streakDays = if (withData) 3 else 0,
@@ -233,7 +235,7 @@ class ScreenshotTest {
             hrCount = if (withData) 72 else 0,
             stepSpark = if (withData) fakeSteps().runningFold(0f) { acc, st -> acc + st.steps }.drop(1) else emptyList(),
             onConnectClick = {}, onDisconnectClick = {}, onForgetClick = {}, onSyncClick = {},
-            onNavigateToHeartRate = {}, onNavigateToSteps = {}, onNavigateToBattery = {}, onNavigateToWorkouts = {}, onNavigateToSettings = {}, onNavigateToDebug = {},
+            onNavigateToHeartRate = {}, onNavigateToSteps = {}, onNavigateToWorkouts = {}, onNavigateToSettings = {}, onNavigateToDebug = {},
             hour = hour,
             date = today,
             showHealthBanner = healthBanner,
@@ -370,10 +372,24 @@ class ScreenshotTest {
         }
     }
 
+    /** Late morning with almost no steps and no hourly rows yet, as on a real first day. */
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun dashboardQuietMorning() = capture("dashboard_quiet_morning") {
+        Framed(Routes.DASHBOARD) { Dashboard(hour = 11, todayStats = TodayStats(21, 87f, 99, 57, 0, 0), active = 0) }
+    }
+
+    @Test
+    fun stepsWithoutHourlyRows() = capture("steps_no_hourly") {
+        Framed(Routes.STEPS) {
+            StepsContent(stepsState(StatsRange.DAY).copy(hourly = emptyList(), todayTotal = 21), onRangeChange = {}, onBack = {}, onSyncClick = {})
+        }
+    }
+
     @Test
     fun steps() = capture("steps") {
         Framed(Routes.STEPS) {
-            StepsContent(stepsState(StatsRange.DAY), onRangeChange = {}, onBack = null, onSyncClick = {})
+            StepsContent(stepsState(StatsRange.DAY), onRangeChange = {}, onBack = null, onSyncClick = {}, currentHour = 14)
         }
     }
 
@@ -433,6 +449,7 @@ class ScreenshotTest {
         batteryAt = millis(14, 5),
         drainPerHour = 0.4f,
         timeLeft = "About 8 days left",
+        gainedToday = 3,
         firmware = "RH208DV000924",
         lastSyncMs = millis(14, 2),
         watchFace = SensorData.WatchFaceInfo(plateId = 3, width = 240, height = 240, type = 1, maxSizeBytes = 1_048_576),
@@ -459,26 +476,26 @@ class ScreenshotTest {
         )
     }
 
+    @Composable
+    private fun Health() = HealthContent(
+        stats = stats,
+        restingHeartRate = 58,
+        stepGoal = 8000,
+        lastNightAsleepMin = null,
+        workouts = emptyList(),
+        onOpenHeart = {}, onOpenSteps = {}, onOpenSleep = {}, onOpenWorkouts = {}
+    )
+
     @Test
-    fun moreTab() = capture("more") {
-        Framed(Routes.MORE) {
-            MoreContent(
-                watchState, {}, {}, {}, {}, {}, {}, {},
-                nowProvider = { millis(14, 10) }
-            )
-        }
+    fun healthTab() = capture("health") {
+        Framed(Routes.HEALTH) { Health() }
     }
 
-    /** Five tabs at the largest common font size: every label must stay readable, none may clip. */
+    /** All tabs at the largest common font size: every label must stay readable, none may clip. */
     @Test
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
-    fun moreTabFontScale15() = capture("more_font_1_5", fontScale = 1.5f) {
-        Framed(Routes.MORE) {
-            MoreContent(
-                watchState, {}, {}, {}, {}, {}, {}, {},
-                nowProvider = { millis(14, 10) }
-            )
-        }
+    fun healthTabFontScale15() = capture("health_font_1_5", fontScale = 1.5f) {
+        Framed(Routes.HEALTH) { Health() }
     }
 
     @Test
@@ -490,7 +507,7 @@ class ScreenshotTest {
                     upload = WatchFaceUploadState.FileChosen("aurora_240.bin", 183_296),
                     chosenFace = FaceFile("aurora_240.bin", 183_296)
                 ),
-                onBack = {}, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
+                onBack = null, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
                 onChooseFile = {}, onSendFace = {}, onFindFaces = { _ -> }, onCancelUpload = {},
                 onConnect = {}, onDisconnect = {}, onForget = {},
                 nowProvider = { millis(14, 10) }
@@ -507,7 +524,7 @@ class ScreenshotTest {
                     upload = WatchFaceUploadState.Done("1A 03 00"),
                     chosenFace = FaceFile("aurora_240.zip", 183_296)
                 ),
-                onBack = {}, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
+                onBack = null, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
                 onChooseFile = {}, onSendFace = {}, onFindFaces = { _ -> }, onCancelUpload = {},
                 onConnect = {}, onDisconnect = {}, onForget = {},
                 nowProvider = { millis(14, 10) }
@@ -541,12 +558,6 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
-    fun insights() = capture("insights") {
-        Framed(Routes.INSIGHTS) { InsightsContent(insightsState(), onBack = {}) }
-    }
-
-    @Test
-    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
     fun trends() = capture("trends") {
         Framed(Routes.TRENDS) {
             TrendsContent(
@@ -554,9 +565,10 @@ class ScreenshotTest {
                 allTimeStats = AllTimeStats(totalSteps = 336_430, daysTracked = 45),
                 month = YearMonth.of(2026, 12),
                 goal = 8000,
-                onMonthChange = {}, onDayClick = {}, onWorkoutsClick = {},
+                onMonthChange = {}, onDayClick = {},
                 onBack = null,
-                today = today
+                today = today,
+                insights = insightsState()
             )
         }
     }

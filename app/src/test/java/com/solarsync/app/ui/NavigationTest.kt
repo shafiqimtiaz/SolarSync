@@ -27,7 +27,7 @@ class NavigationTest {
             nav = rememberNavController()
             NavHost(nav, startDestination = Routes.DASHBOARD) {
                 listOf(
-                    Routes.DASHBOARD, Routes.HEART_RATE, Routes.STEPS, Routes.TRENDS, Routes.MORE,
+                    Routes.DASHBOARD, Routes.HEART_RATE, Routes.STEPS, Routes.TRENDS, Routes.HEALTH,
                     Routes.SLEEP, Routes.WATCH, Routes.CAMERA, Routes.BATTERY
                 ).forEach { route -> composable(route) { Text(route) } }
             }
@@ -52,9 +52,9 @@ class NavigationTest {
 
     @Test fun todayFromAnotherTabAfterSleepGoesHome() {
         open(Routes.SLEEP)
-        act { nav.selectTab(Routes.HEART_RATE, Routes.DASHBOARD) }
-        assertEquals(Routes.HEART_RATE, route)
-        act { nav.selectTab(Routes.DASHBOARD, Routes.HEART_RATE) }
+        act { nav.selectTab(Routes.HEALTH, Routes.DASHBOARD) }
+        assertEquals(Routes.HEALTH, route)
+        act { nav.selectTab(Routes.DASHBOARD, Routes.HEALTH) }
         assertEquals(Routes.DASHBOARD, route)
     }
 
@@ -68,14 +68,14 @@ class NavigationTest {
     }
 
     @Test fun otherTabsKeepTheirScreensAndReselectReturnsToTheirRoot() {
-        act { nav.selectTab(Routes.MORE, Routes.DASHBOARD) }
-        open(Routes.WATCH)
-        act { nav.selectTab(Routes.STEPS, Routes.MORE) }
-        assertEquals(Routes.STEPS, route)
-        act { nav.selectTab(Routes.MORE, Routes.STEPS) }
+        act { nav.selectTab(Routes.HEALTH, Routes.DASHBOARD) }
+        open(Routes.HEART_RATE)
+        act { nav.selectTab(Routes.WATCH, Routes.HEALTH) }
         assertEquals(Routes.WATCH, route)
-        act { nav.selectTab(Routes.MORE, Routes.MORE) }
-        assertEquals(Routes.MORE, route)
+        act { nav.selectTab(Routes.HEALTH, Routes.WATCH) }
+        assertEquals(Routes.HEART_RATE, route)
+        act { nav.selectTab(Routes.HEALTH, Routes.HEALTH) }
+        assertEquals(Routes.HEALTH, route)
     }
 
     @Test fun doubleOpenPushesOnce() {

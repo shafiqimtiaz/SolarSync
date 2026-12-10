@@ -14,8 +14,8 @@ android {
         applicationId = "com.solarsync.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.11.0"
+        versionCode = 20
+        versionName = "1.12.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

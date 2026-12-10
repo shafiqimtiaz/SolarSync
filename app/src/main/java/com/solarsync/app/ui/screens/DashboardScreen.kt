@@ -2,12 +2,13 @@ package com.solarsync.app.ui.screens
 
 import com.solarsync.app.ui.clockFormat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -31,11 +32,13 @@ import com.solarsync.app.domain.caloriesKcal
 import com.solarsync.app.domain.distanceText
 import com.solarsync.app.domain.durationText
 import com.solarsync.app.domain.formatCount
-import com.solarsync.app.domain.goalPercent
 import com.solarsync.app.domain.goalProgress
 import com.solarsync.app.domain.nextAlarm
 import com.solarsync.app.domain.nextAlarmText
 import com.solarsync.app.domain.relativeTimeText
+import com.solarsync.app.domain.TodayCard
+import com.solarsync.app.domain.TodayLayout
+import com.solarsync.app.domain.todayInsight
 import com.solarsync.app.repository.SensorRepository.TodayStats
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.*
@@ -52,7 +55,6 @@ const val HR_HOURS_GOAL = 12
 fun DashboardScreen(
     onNavigateToHeartRate: () -> Unit,
     onNavigateToSteps: () -> Unit,
-    onNavigateToBattery: () -> Unit,
     onNavigateToWorkouts: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToDebug: () -> Unit,
@@ -79,6 +81,7 @@ fun DashboardScreen(
     val lastSyncMs by viewModel.lastSyncMs.collectAsStateWithLifecycle()
     val alarms by viewModel.alarms.collectAsStateWithLifecycle()
     val lastNightAsleepMin by viewModel.lastNightAsleepMin.collectAsStateWithLifecycle()
+    val layout by viewModel.todayLayout.collectAsStateWithLifecycle()
 
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
@@ -124,6 +127,8 @@ fun DashboardScreen(
         lastSyncMs = lastSyncMs,
         alarms = alarms,
         lastNightAsleepMin = lastNightAsleepMin,
+        layout = layout,
+        onLayoutChange = viewModel::setTodayLayout,
         onConnectClick = {
             if (savedDevice != null) {
                 viewModel.connectSaved()
@@ -137,7 +142,6 @@ fun DashboardScreen(
         onSyncClick = { viewModel.syncAllData() },
         onNavigateToHeartRate = onNavigateToHeartRate,
         onNavigateToSteps = onNavigateToSteps,
-        onNavigateToBattery = onNavigateToBattery,
         onNavigateToWorkouts = onNavigateToWorkouts,
         onNavigateToSleep = onNavigateToSleep,
         onNavigateToSettings = onNavigateToSettings,
@@ -168,7 +172,6 @@ fun DashboardContent(
     onSyncClick: () -> Unit,
     onNavigateToHeartRate: () -> Unit,
     onNavigateToSteps: () -> Unit,
-    onNavigateToBattery: () -> Unit,
     onNavigateToWorkouts: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToDebug: () -> Unit,
@@ -186,7 +189,9 @@ fun DashboardContent(
     lastSyncMs: Long = 0L,
     alarms: List<AlarmSlot> = emptyList(),
     lastNightAsleepMin: Int? = null,
-    /** The clock behind "Last synced"; tests pass a fixed one. */
+    layout: TodayLayout = TodayLayout.Default,
+    onLayoutChange: (TodayLayout) -> Unit = {},
+    /** The clock behind "Synced …"; tests pass a fixed one. */
     nowProvider: () -> Long = System::currentTimeMillis,
     showHealthBanner: Boolean = false,
     onFixHealth: () -> Unit = {},
@@ -201,6 +206,7 @@ fun DashboardContent(
     val hasData = !isLoading && (shown.totalSteps > 0 || shown.avgHeartRate > 0f || hrCount > 0 || stepSpark.isNotEmpty())
 
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
     val statusColor = when {
         isLinked -> BatteryColor
         isBusy -> SolarAmber
@@ -212,8 +218,9 @@ fun DashboardContent(
         else -> "Tap to connect"
     }
 
+    SyncRefreshBox(isSyncing = isSyncing, enabled = isConnected, onSync = onSyncClick, modifier = modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
@@ -249,6 +256,9 @@ fun DashboardContent(
                             StreakChip(streakDays)
                         }
                     }
+                    if (isConnected) {
+                        SyncStatusText(isSyncing, lastSyncMs, nowProvider, Modifier.padding(start = 4.dp, top = 2.dp))
+                    }
                 }
             ) {
                 if (hasData) {
@@ -257,7 +267,12 @@ fun DashboardContent(
                         steps = shown.totalSteps,
                         stepGoal = stepGoal,
                         activeMinutes = activeMinutes,
-                        hrHours = hrHours
+                        hrHours = hrHours,
+                        heightCm = heightCm,
+                        weightKg = weightKg,
+                        metric = metric,
+                        hour = hour,
+                        onClick = onNavigateToSteps
                     )
                     Spacer(Modifier.height(8.dp))
                 }
@@ -298,16 +313,6 @@ fun DashboardContent(
                         onDismiss = onDismissHealthBanner
                     )
                 }
-                if (isConnected) {
-                    SyncButton(
-                        isSyncing = isSyncing,
-                        onClick = onSyncClick,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (lastSyncMs > 0L) {
-                        LastSyncedText(lastSyncMs, Modifier.fillMaxWidth(), nowProvider)
-                    }
-                }
                 if (alarms.any { it.enabled }) {
                     NextAlarmText(alarms, Modifier.fillMaxWidth(), nowProvider)
                 }
@@ -315,51 +320,52 @@ fun DashboardContent(
         }
 
         if (hasData) {
-            item {
-                StatGrid(
-                    stats = shown,
-                    activeMinutes = activeMinutes,
-                    restingHeartRate = restingHeartRate,
-                    heightCm = heightCm,
-                    weightKg = weightKg,
-                    metric = metric,
-                    batteryLevel = batteryLevel,
-                    batteryCaption = if (isLinked) deviceLabel else "Last known",
-                    hrSpark = hrSpark,
-                    stepSpark = stepSpark,
-                    stepGoal = stepGoal,
-                    onHeartClick = onNavigateToHeartRate,
-                    onStepsClick = onNavigateToSteps,
-                    onBatteryClick = onNavigateToBattery,
-                    modifier = Modifier.padding(horizontal = ScreenGutter).padding(top = 16.dp)
-                )
-            }
-            item {
-                WorkoutsToday(
-                    workouts = workouts,
-                    onClick = onNavigateToWorkouts,
-                    modifier = Modifier.padding(horizontal = ScreenGutter, vertical = 16.dp)
-                )
-            }
-            item {
-                SolarCard(
-                    modifier = Modifier.padding(horizontal = ScreenGutter).fillMaxWidth(),
-                    onClick = onNavigateToSleep,
-                    contentPadding = PaddingValues(20.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconChip(Icons.Rounded.Bedtime, SleepColor)
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Sleep", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                lastNightAsleepMin?.let { "Last night: ${formatDuration(it)} asleep" }
-                                    ?: "No sleep decoded yet. Tap to see captured frames.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+            val cards = if (editing) layout.order else layout.visible
+            cards.forEach { card ->
+                item(key = card.name) {
+                    Column(modifier = Modifier.padding(horizontal = ScreenGutter).padding(top = 12.dp)) {
+                        if (editing) {
+                            CardEditBar(
+                                card = card,
+                                hidden = card in layout.hidden,
+                                canMoveUp = layout.order.first() != card,
+                                canMoveDown = layout.order.last() != card,
+                                onMove = { by -> onLayoutChange(layout.move(card, by)) },
+                                onToggle = { onLayoutChange(layout.toggle(card)) }
                             )
                         }
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val dim = if (editing && card in layout.hidden) Modifier.alpha(0.4f) else Modifier
+                        Box(modifier = dim) {
+                            when (card) {
+                                TodayCard.HEART -> HeartCard(
+                                    stats = shown,
+                                    restingHeartRate = restingHeartRate,
+                                    hrSpark = hrSpark,
+                                    onClick = if (editing) null else onNavigateToHeartRate
+                                )
+                                TodayCard.WORKOUTS -> WorkoutsToday(
+                                    workouts = workouts,
+                                    onClick = if (editing) null else onNavigateToWorkouts
+                                )
+                                TodayCard.SLEEP -> SleepCard(
+                                    lastNightAsleepMin = lastNightAsleepMin,
+                                    onClick = if (editing) null else onNavigateToSleep
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            item(key = "edit") {
+                Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                    TextButton(onClick = { editing = !editing }) {
+                        Icon(
+                            if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (editing) "Done" else "Edit cards")
                     }
                 }
             }
@@ -377,14 +383,12 @@ fun DashboardContent(
             }
         }
     }
+    }
 }
 
-/**
- * "Last synced 5 min ago". Owns its clock, so the 30 s tick recomposes only this Text and not the whole dashboard.
- * [nowProvider] is injectable so screenshot tests can use a fixed clock.
- */
+/** "Synced 5 min ago · pull to sync" under the watch chip; "Syncing…" while a sync runs. */
 @Composable
-internal fun LastSyncedText(lastSyncMs: Long, modifier: Modifier = Modifier, nowProvider: () -> Long = System::currentTimeMillis) {
+private fun SyncStatusText(isSyncing: Boolean, lastSyncMs: Long, nowProvider: () -> Long, modifier: Modifier = Modifier) {
     val nowMs by produceState(nowProvider()) {
         while (true) {
             kotlinx.coroutines.delay(30_000)
@@ -392,12 +396,46 @@ internal fun LastSyncedText(lastSyncMs: Long, modifier: Modifier = Modifier, now
         }
     }
     Text(
-        text = "Last synced ${relativeTimeText(nowMs, lastSyncMs)}",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
+        text = when {
+            isSyncing -> "Syncing…"
+            lastSyncMs > 0L -> "Synced ${relativeTimeText(nowMs, lastSyncMs)} · pull to sync"
+            else -> "Pull down to sync"
+        },
+        style = MaterialTheme.typography.labelMedium,
+        color = Color.White.copy(alpha = 0.75f),
         modifier = modifier
     )
+}
+
+@Composable
+private fun CardEditBar(
+    card: TodayCard,
+    hidden: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMove: (Int) -> Unit,
+    onToggle: () -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            card.label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).padding(start = 4.dp)
+        )
+        IconButton(onClick = { onMove(-1) }, enabled = canMoveUp) {
+            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move ${card.label} up")
+        }
+        IconButton(onClick = { onMove(1) }, enabled = canMoveDown) {
+            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move ${card.label} down")
+        }
+        IconButton(onClick = onToggle) {
+            Icon(
+                if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                contentDescription = if (hidden) "Show ${card.label}" else "Hide ${card.label}"
+            )
+        }
+    }
 }
 
 /** "Next alarm Tue 07:30", or nothing when no enabled alarm has a day chosen. */
@@ -422,25 +460,35 @@ internal fun NextAlarmText(alarms: List<AlarmSlot>, modifier: Modifier = Modifie
 private val EMPTY_STATS = TodayStats(0, 0f, 0, 0, 0, 0)
 
 @Composable
-private fun RingsSection(steps: Int, stepGoal: Int, activeMinutes: Int, hrHours: Int) {
+private fun RingsSection(
+    steps: Int,
+    stepGoal: Int,
+    activeMinutes: Int,
+    hrHours: Int,
+    heightCm: Int,
+    weightKg: Int,
+    metric: Boolean,
+    hour: Int,
+    onClick: () -> Unit
+) {
+    val (distance, distanceUnit) = distanceText(steps, heightCm, metric)
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         ActivityRings(
-            rings = listOf(
-                RingSpec(goalProgress(steps, stepGoal), StepsColor),
-                RingSpec(goalProgress(activeMinutes, ACTIVE_MINUTES_GOAL), ActiveColor),
-                RingSpec(goalProgress(hrHours, HR_HOURS_GOAL), HeartColor)
-            ),
-            description = "Activity rings: ${formatCount(steps)} of ${formatCount(stepGoal)} steps, " +
-                "$activeMinutes of $ACTIVE_MINUTES_GOAL active minutes, $hrHours of $HR_HOURS_GOAL heart rate hours",
-            modifier = Modifier.widthIn(max = 272.dp).fillMaxWidth(0.8f)
+            rings = listOf(RingSpec(goalProgress(steps, stepGoal), StepsColor)),
+            description = "${formatCount(steps)} of ${formatCount(stepGoal)} steps",
+            modifier = Modifier
+                .widthIn(max = 240.dp)
+                .fillMaxWidth(0.7f)
+                .clip(CircleShape)
+                .clickable(onClickLabel = "Open steps", onClick = onClick)
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(0.62f)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(0.7f)) {
                 FitText(
                     text = formatCount(steps),
-                    style = MaterialTheme.typography.displayMedium.copy(fontSize = 42.sp),
+                    style = MaterialTheme.typography.displayMedium.copy(fontSize = 44.sp),
                     color = Color.White
                 )
                 Text(
@@ -451,141 +499,89 @@ private fun RingsSection(steps: Int, stepGoal: Int, activeMinutes: Int, hrHours:
                 )
             }
         }
-        Spacer(Modifier.height(20.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            RingLegend("Steps", formatCount(steps), StepsColor)
-            RingLegend("Active", "$activeMinutes / $ACTIVE_MINUTES_GOAL min", ActiveColor)
-            RingLegend("HR hours", "$hrHours / $HR_HOURS_GOAL h", HeartColor)
-        }
-    }
-}
-
-@Composable
-private fun RingLegend(label: String, value: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape).background(color)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.9f)
-            )
-        }
+        Spacer(Modifier.height(12.dp))
         Text(
-            text = value,
-            style = MaterialTheme.typography.titleSmall,
-            color = Color.White
+            text = "$distance $distanceUnit · ${formatCount(caloriesKcal(steps, weightKg))} kcal",
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White.copy(alpha = 0.85f)
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            GoalBar("Active", "$activeMinutes of $ACTIVE_MINUTES_GOAL min", goalProgress(activeMinutes, ACTIVE_MINUTES_GOAL), ActiveColor, Modifier.weight(1f))
+            GoalBar("Worn", "$hrHours of $HR_HOURS_GOAL h", goalProgress(hrHours, HR_HOURS_GOAL), HeartColor, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = todayInsight(steps, stepGoal, activeMinutes, ACTIVE_MINUTES_GOAL, hour),
+            style = MaterialTheme.typography.bodyLarge,
+            color = Color.White,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
 
 @Composable
-private fun StatGrid(
+private fun GoalBar(label: String, value: String, progress: Float, color: Color, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.9f), modifier = Modifier.weight(1f))
+            Text(value, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1)
+        }
+        Spacer(Modifier.height(6.dp))
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+            color = color,
+            trackColor = color.copy(alpha = 0.22f),
+            gapSize = 0.dp,
+            drawStopIndicator = {}
+        )
+    }
+}
+
+@Composable
+private fun HeartCard(
     stats: TodayStats,
-    activeMinutes: Int,
     restingHeartRate: Int,
-    heightCm: Int,
-    weightKg: Int,
-    metric: Boolean,
-    batteryLevel: Int?,
-    batteryCaption: String,
     hrSpark: List<Float>,
-    stepSpark: List<Float>,
-    stepGoal: Int,
-    onHeartClick: () -> Unit,
-    onStepsClick: () -> Unit,
-    onBatteryClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: (() -> Unit)?
 ) {
-    val batteryTint = if ((batteryLevel ?: 100) < 20) MaterialTheme.colorScheme.error else BatteryColor
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            modifier = Modifier.height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            StatTile(
-                icon = Icons.Rounded.Favorite,
-                label = "Heart rate",
-                value = if (stats.avgHeartRate > 0f) "${stats.avgHeartRate.toInt()}" else "--",
-                unit = "bpm avg",
-                color = HeartColor,
-                subtitle = if (restingHeartRate > 0) "Resting $restingHeartRate bpm" else "Resting --",
-                secondSubtitle = "Max ${stats.maxHeartRate} · Min ${stats.minHeartRate}",
-                sparkline = hrSpark,
-                onClick = onHeartClick,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            StatTile(
-                icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
-                label = "Steps",
-                value = formatCount(stats.totalSteps),
-                unit = "steps",
-                color = StepsColor,
-                subtitle = "${goalPercent(stats.totalSteps, stepGoal)}% of goal",
-                sparkline = stepSpark,
-                onClick = onStepsClick,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-        }
-        Row(
-            modifier = Modifier.height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            StatTile(
-                icon = Icons.Rounded.Bolt,
-                label = "Active time",
-                value = "$activeMinutes",
-                unit = "min",
-                color = ActiveColor,
-                subtitle = "Goal $ACTIVE_MINUTES_GOAL min",
-                onClick = onStepsClick,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            StatTile(
-                icon = Icons.Rounded.BatteryChargingFull,
-                label = "Battery",
-                value = batteryLevel?.toString() ?: "--",
-                unit = "%",
-                color = batteryTint,
-                subtitle = batteryCaption,
-                onClick = onBatteryClick,
-                glyph = { BatteryGlyph(percent = batteryLevel, color = batteryTint) },
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-        }
-        val (distance, distanceUnit) = distanceText(stats.totalSteps, heightCm, metric)
-        Row(
-            modifier = Modifier.height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            StatTile(
-                icon = Icons.Rounded.Route,
-                label = "Distance",
-                value = distance,
-                unit = distanceUnit,
-                color = StepsColor,
-                subtitle = "Estimate from steps",
-                onClick = onStepsClick,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            StatTile(
-                icon = Icons.Rounded.LocalFireDepartment,
-                label = "Calories",
-                value = formatCount(caloriesKcal(stats.totalSteps, weightKg)),
-                unit = "kcal",
-                color = HeartColor,
-                subtitle = "Estimate from steps",
-                onClick = onStepsClick,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
+    StatTile(
+        icon = Icons.Rounded.Favorite,
+        label = "Heart rate",
+        value = if (stats.avgHeartRate > 0f) "${stats.avgHeartRate.toInt()}" else "--",
+        unit = "bpm avg",
+        color = HeartColor,
+        subtitle = if (restingHeartRate > 0) "Resting $restingHeartRate bpm" else "Resting --",
+        secondSubtitle = "Max ${stats.maxHeartRate} · Min ${stats.minHeartRate}",
+        sparkline = hrSpark,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun SleepCard(lastNightAsleepMin: Int?, onClick: (() -> Unit)?) {
+    SolarCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        contentPadding = PaddingValues(20.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconChip(Icons.Rounded.Bedtime, SleepColor)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Sleep", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    lastNightAsleepMin?.let { "Last night: ${formatDuration(it)} asleep" }
+                        ?: "Sleep tracking isn't supported on this watch yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -617,7 +613,7 @@ private fun StreakChip(days: Int, modifier: Modifier = Modifier) {
 @Composable
 private fun WorkoutsToday(
     workouts: List<WorkoutEntity>,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     SolarCard(modifier = modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(20.dp)) {
@@ -628,7 +624,7 @@ private fun WorkoutsToday(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Workouts", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        "None today. See all workouts from your watch.",
+                        "None today",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

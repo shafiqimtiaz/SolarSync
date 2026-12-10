@@ -1,6 +1,15 @@
 package com.solarsync.app.ui.components
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +50,7 @@ import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 // Charts are drawn with drawWithCache: paths, brushes, strokes and measured text are built once per
 // (data, size) and the draw lambda only replays them. Nothing is allocated per frame.
@@ -95,20 +105,52 @@ fun LineAreaChart(
     minSpan: Float = 10f,
     xLabels: List<String> = emptyList(),
     /** What a screen reader says; defaults to the range and average of [data]. */
-    description: String? = null
+    description: String? = null,
+    /** Shaded value ranges behind the line (from, to, colour), e.g. heart-rate zones. Clipped to the plot. */
+    bands: List<Triple<Float, Float, Color>> = emptyList(),
+    /** Indices into [data] to circle, e.g. readings that look like sensor glitches. */
+    markers: List<Int> = emptyList(),
+    /** When set, tapping or dragging on the chart picks a point and this text for it shows above the chart. */
+    pointLabel: ((Int) -> String)? = null
 ) {
     val axisStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+    val markerColor = MaterialTheme.colorScheme.onSurface
     val measurer = rememberTextMeasurer()
     val chartDensity = rememberChartDensity()
     val points = remember(data) { downsample(data.map(::finite), MAX_CHART_POINTS) }
     val summary = description ?: remember(data) { lineChartDescription("Chart", data, "") }
+    var selected by remember(data) { mutableStateOf<Int?>(null) }
+    // Width of the plot area, written while drawing and read by the touch handler.
+    val plotWidth = remember { floatArrayOf(0f) }
+    val pick: (Float) -> Unit = { x ->
+        val w = plotWidth[0]
+        if (w > 0f && data.size > 1) selected = ((x / w).coerceIn(0f, 1f) * (data.size - 1)).roundToInt()
+    }
 
+    Column(modifier = modifier.fillMaxWidth()) {
+    if (pointLabel != null) {
+        Text(
+            text = selected?.let { pointLabel(it) } ?: "Tap or drag on the chart to see a reading",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected != null) color else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+    }
     Box(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .height(height)
             .semantics { contentDescription = summary }
+            .then(
+                if (pointLabel != null) {
+                    Modifier
+                        .pointerInput(data) { detectTapGestures { pick(it.x) } }
+                        .pointerInput(data) { detectHorizontalDragGestures { change, _ -> pick(change.position.x) } }
+                } else {
+                    Modifier
+                }
+            )
             .drawWithCache {
                 if (points.size < 2) return@drawWithCache onDrawBehind {}
                 val (lo, hi) = niceBounds(points.min(), points.max(), minSpan)
@@ -126,6 +168,14 @@ fun LineAreaChart(
                 fun yOf(v: Float) = bottom - (v - lo) / (hi - lo) * (bottom - top)
 
                 val levelYs = levels.map(::yOf)
+                plotWidth[0] = plotRight
+                fun xOfIndex(i: Int) = if (data.size > 1) plotRight * i / (data.size - 1) else 0f
+                val bandRects = bands.mapNotNull { (from, to, c) ->
+                    val a = from.coerceIn(lo, hi)
+                    val b = to.coerceIn(lo, hi)
+                    if (b <= a) null else Triple(yOf(b), yOf(a), c)
+                }
+                val markerPoints = markers.filter { it in data.indices }.map { Offset(xOfIndex(it), yOf(finite(data[it]))) }
                 val stepX = plotRight / (points.size - 1)
                 val offsets = points.mapIndexed { i, v -> Offset(i * stepX, yOf(v)) }
                 val line = smoothPath(offsets)
@@ -157,20 +207,33 @@ fun LineAreaChart(
                 val whiteRadius = 5.5.dp.toPx()
                 val dotRadius = 3.5.dp.toPx()
 
+                val markerStroke = Stroke(width = 1.5.dp.toPx())
+
                 onDrawBehind {
+                    bandRects.forEach { (yTop, yBottom, c) ->
+                        drawRect(c.copy(alpha = 0.10f), topLeft = Offset(0f, yTop), size = androidx.compose.ui.geometry.Size(plotRight, yBottom - yTop))
+                    }
                     levelYs.forEachIndexed { i, y ->
                         drawLine(gridColor, Offset(0f, y), Offset(plotRight, y), strokeWidth = gridStroke)
                         drawAxisLabel(levelLayouts[i], size.width, y)
                     }
                     drawPath(area, areaBrush)
                     drawPath(line, color, style = lineStroke)
+                    markerPoints.forEach { drawCircle(markerColor, radius = whiteRadius, center = it, style = markerStroke) }
                     drawCircle(haloColor, radius = haloRadius, center = end)
                     drawCircle(Color.White, radius = whiteRadius, center = end)
                     drawCircle(color, radius = dotRadius, center = end)
+                    selected?.takeIf { it in data.indices }?.let { i ->
+                        val p = Offset(xOfIndex(i), yOf(finite(data[i])))
+                        drawLine(markerColor.copy(alpha = 0.4f), Offset(p.x, top), Offset(p.x, bottom), strokeWidth = gridStroke)
+                        drawCircle(Color.White, radius = whiteRadius, center = p)
+                        drawCircle(color, radius = dotRadius, center = p)
+                    }
                     xLabelLayouts.forEachIndexed { i, layout -> drawText(layout, topLeft = xLabelPositions[i]) }
                 }
             }
     )
+    }
 }
 
 @Composable

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.WorkoutEntity
 import com.solarsync.app.domain.HeartSeries
+import com.solarsync.app.domain.TodayLayout
 import com.solarsync.app.health.ConnectionHealthMonitor
 import com.solarsync.app.health.needsHealthBanner
 import com.solarsync.app.domain.cumulativeSteps
@@ -26,7 +27,7 @@ import javax.inject.Inject
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val repository: SensorRepository,
-    settings: SettingsRepository,
+    private val settings: SettingsRepository,
     private val health: ConnectionHealthMonitor
 ) : ViewModel() {
 
@@ -60,6 +61,12 @@ class DashboardViewModel @Inject constructor(
     val weightKg = settings.weightKg
     val metric = settings.metric
     val alarms = settings.alarms
+
+    val todayLayout: StateFlow<TodayLayout> = settings.todayLayout
+        .map { TodayLayout.decode(it) }
+        .stateIn(viewModelScope, WhileUiSubscribed, TodayLayout.decode(settings.todayLayout.value))
+
+    fun setTodayLayout(layout: TodayLayout) = settings.setTodayLayout(layout.encode())
 
     /** Today's date; changes at midnight while the app is open. */
     val today: StateFlow<LocalDate> = todayFlow()

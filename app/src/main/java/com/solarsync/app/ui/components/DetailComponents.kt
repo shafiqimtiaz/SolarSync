@@ -63,7 +63,7 @@ fun HeadlineMetricCard(
             Spacer(Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 secondary.forEach { (title, v) ->
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = title,
                             style = MaterialTheme.typography.labelMedium,

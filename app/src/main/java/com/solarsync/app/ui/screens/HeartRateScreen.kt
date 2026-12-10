@@ -42,13 +42,17 @@ fun HeartRateScreen(
     viewModel: HeartRateViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+    val canSync by viewModel.canSync.collectAsStateWithLifecycle()
 
     HeartRateContent(
         state = state,
         onRangeChange = viewModel::setRange,
         onDayChange = viewModel::setDay,
         onBack = onBack,
-        onSyncClick = { viewModel.syncHeartRate() }
+        onSyncClick = { viewModel.syncHeartRate() },
+        isSyncing = isSyncing,
+        canSync = canSync
     )
 }
 
@@ -74,7 +78,9 @@ fun HeartRateContent(
     onBack: (() -> Unit)?,
     onSyncClick: () -> Unit,
     modifier: Modifier = Modifier,
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    isSyncing: Boolean = false,
+    canSync: Boolean = false
 ) {
     val isDay = state.range == StatsRange.DAY
     val subtitle = when {
@@ -87,12 +93,12 @@ fun HeartRateContent(
             title = "Heart rate",
             subtitle = subtitle,
             accent = HeartColor,
-            onBack = onBack,
-            actions = { SyncButton(isSyncing = false, onClick = onSyncClick, compact = true) }
+            onBack = onBack
         )
+        SyncRefreshBox(isSyncing = isSyncing, enabled = canSync, onSync = onSyncClick, modifier = Modifier.weight(1f)) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -105,6 +111,7 @@ fun HeartRateContent(
                 )
             }
             if (isDay) dayItems(state, onDayChange, onSyncClick) else periodItems(state)
+        }
         }
     }
 }
@@ -148,9 +155,23 @@ private fun LazyListScope.dayItems(state: HeartUiState, onDayChange: (LocalDate)
         item(key = "trend", contentType = "card") {
             ChartCard(title = "Trend", trailing = "${readings.size} readings") {
                 val values = remember(readings) { bpm.map { it.toFloat() } }
+                val outliers = remember(readings) { heartOutliers(bpm) }
+                val maxHr = maxHeartRate(state.age)
+                val bands = remember(maxHr) {
+                    HrZone.entries.map { zone ->
+                        val (from, to) = zoneBpmRange(zone, maxHr)
+                        Triple(from.toFloat(), (to ?: maxHr).toFloat() + 1f, zoneColor(zone))
+                    }
+                }
+                val timeFormat = clockFormat()
                 LineAreaChart(
                     data = values,
                     color = HeartColor,
+                    // A wide floor for the scale, so one low reading doesn't look like a crash.
+                    minSpan = 60f,
+                    bands = bands,
+                    markers = outliers,
+                    pointLabel = { i -> "${bpm[i]} bpm at ${formatTime(readings[i].timestamp, timeFormat)}" },
                     description = lineChartDescription(
                         if (state.day == state.today) "Heart rate today" else "Heart rate",
                         values, "bpm"
@@ -160,6 +181,12 @@ private fun LazyListScope.dayItems(state: HeartUiState, onDayChange: (LocalDate)
                         formatTime(readings[readings.size / 2].timestamp, clockFormat()),
                         formatTime(readings.last().timestamp, clockFormat())
                     )
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    if (outliers.isEmpty()) "Shading shows your heart-rate zones." else "Shading shows your heart-rate zones. Circled readings jump away from both neighbours and may be sensor glitches.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

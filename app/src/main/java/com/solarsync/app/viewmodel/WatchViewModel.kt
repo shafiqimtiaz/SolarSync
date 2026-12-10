@@ -11,6 +11,8 @@ import com.solarsync.app.ble.SensorData
 import com.solarsync.app.ble.WatchFaceUploadState
 import com.solarsync.app.ble.WatchModel
 import com.solarsync.app.domain.batteryDrainPerHour
+import com.solarsync.app.domain.batteryGainedSince
+import com.solarsync.app.domain.startMillis
 import com.solarsync.app.domain.batteryTimeLeftText
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
@@ -27,9 +29,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 
-/** Everything the Watch screen and the More tab show about the saved watch. */
+/** Everything the Watch tab shows about the saved watch. */
 data class WatchUiState(
     val connection: ConnectionState = ConnectionState.Disconnected,
     val device: SavedDevice? = null,
@@ -37,6 +40,8 @@ data class WatchUiState(
     /** When the latest battery level arrived. */
     val batteryAt: Long? = null,
     val drainPerHour: Float? = null,
+    /** Percentage points the battery rose today, from solar or the cable. */
+    val gainedToday: Int = 0,
     /** \"About 9 days left\" from the 14-day battery history; null until there is a drain. */
     val timeLeft: String? = null,
     val firmware: String? = null,
@@ -75,7 +80,8 @@ class WatchViewModel @Inject constructor(
         // After a restart the live level is null until the watch answers; the stored reading fills the gap.
         val percent = level ?: latest?.percent
         val drain = batteryDrainPerHour(history)
-        BatteryInfo(percent, latest?.timestamp, drain, batteryTimeLeftText(percent, drain))
+        val gained = batteryGainedSince(history, LocalDate.now().startMillis())
+        BatteryInfo(percent, latest?.timestamp, drain, batteryTimeLeftText(percent, drain), gained)
     }.flowOn(Dispatchers.Default)
 
     private val details = combine(
@@ -109,6 +115,7 @@ class WatchViewModel @Inject constructor(
             battery = b.percent,
             batteryAt = b.at,
             drainPerHour = b.drain,
+            gainedToday = b.gained,
             timeLeft = b.timeLeft,
             firmware = d.firmware,
             lastSyncMs = d.lastSyncMs,
@@ -173,7 +180,7 @@ class WatchViewModel @Inject constructor(
         val chosen: FaceFile?,
         val mtu: Int
     )
-    private data class BatteryInfo(val percent: Int?, val at: Long?, val drain: Float?, val timeLeft: String?)
+    private data class BatteryInfo(val percent: Int?, val at: Long?, val drain: Float?, val timeLeft: String?, val gained: Int)
 
     private companion object {
         /** Two weeks of readings is enough to average the drain without the first days dominating. */
