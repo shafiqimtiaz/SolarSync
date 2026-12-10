@@ -13,4 +13,4 @@ sealed class WatchFaceUploadState {
 }
 
 /** The face file the app is holding for upload. */
-data class FaceFile(val name: String, val sizeBytes: Long)
+data class FaceFile(val name: String, val sizeBytes: Long, val looksLikeFace: Boolean = true)

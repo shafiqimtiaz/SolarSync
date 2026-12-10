@@ -75,11 +75,61 @@ class Ls05ProtocolTest {
     }
 
     @Test
-    fun `time frame trailing byte carries the 12-hour flag`() {
+    fun `time frame trailing byte is the signed UTC offset in hours`() {
         assertArrayEquals(
-            b(0x04, 0x07, 0xEA, 12, 9, 14, 30, 5, 1),
-            Ls05Protocol.buildTime(2026, 12, 9, 14, 30, 5, is24h = false)
+            b(0x04, 0x07, 0xEA, 12, 9, 14, 30, 5, 0xFB),
+            Ls05Protocol.buildTime(2026, 12, 9, 14, 30, 5, utcOffsetHours = -5)
         )
+        assertArrayEquals(
+            b(0x04, 0x07, 0xEA, 12, 9, 14, 30, 5, 0x03),
+            Ls05Protocol.buildTime(2026, 12, 9, 14, 30, 5, utcOffsetHours = 3)
+        )
+    }
+
+    @Test fun displayFormat() {
+        assertArrayEquals(b(0x01, 0x01, 0x01), Ls05Protocol.buildDisplayFormat(metric = true, is24h = true))
+        assertArrayEquals(b(0x01, 0x02, 0x02), Ls05Protocol.buildDisplayFormat(metric = false, is24h = false))
+    }
+
+    @Test fun heartRateAuto() {
+        assertArrayEquals(b(0x18, 0x01), Ls05Protocol.buildHeartRateAuto(true))
+        assertArrayEquals(b(0x18, 0x02), Ls05Protocol.buildHeartRateAuto(false))
+    }
+
+    @Test fun heartRateAutoAckParsesAsEmpty() {
+        assertEquals(emptyList<SensorData>(), Ls05Protocol.parse6002(b(0x18, 0x01)))
+        assertEquals(emptyList<SensorData>(), Ls05Protocol.parse6002(b(0x18, 0x02, 0x00)))
+    }
+
+    @Test fun userProfile() {
+        assertArrayEquals(
+            b(0x05, 0x00, 175, 0x00, 70, 10, 0x00, 0x00, 0x27, 0x10, 1, 255, 0, 30, 1, 0, 2, 1, 0),
+            Ls05Protocol.buildUserProfile(175, 70, 10, 10_000, true, 30, male = true, languageId = 2, metric = true)
+        )
+    }
+
+    @Test fun userProfileCoercesRanges() {
+        val p = Ls05Protocol.buildUserProfile(175, 70, 0, 20_000, false, 30, male = false, languageId = 5, metric = false, hrHigh = 180, hrLow = 40, lostWarning = true)
+        assertEquals(19, p.size)
+        assertEquals(1, p[5].toInt())
+        assertEquals(0, p[10].toInt())
+        assertEquals(180, p[11].toInt() and 0xFF)
+        assertEquals(1, p[15].toInt())
+        assertEquals(5, p[16].toInt())
+        assertEquals(2, p[17].toInt())
+        assertEquals(40, p[18].toInt())
+        assertEquals(255, Ls05Protocol.buildUserProfile(175, 70, 999, 1, true, 30, true, 2, true)[5].toInt() and 0xFF)
+    }
+
+    @Test fun watchFaceFileMagic() {
+        assertEquals(true, Ls05Protocol.isWatchFaceFile("HSWT".toByteArray() + byteArrayOf(1, 2)))
+        assertEquals(false, Ls05Protocol.isWatchFaceFile("PK\u0003\u0004".toByteArray()))
+        assertEquals(false, Ls05Protocol.isWatchFaceFile("HSW".toByteArray()))
+    }
+
+    @Test fun languageFromPhoneLocale() {
+        assertEquals(Ls05Language.GERMAN, Ls05Protocol.languageIdFor("de"))
+        assertEquals(Ls05Language.ENGLISH, Ls05Protocol.languageIdFor("xx"))
     }
 
     // ---- Live steps (0x09) ----

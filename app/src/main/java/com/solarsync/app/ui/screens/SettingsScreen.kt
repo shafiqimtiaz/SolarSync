@@ -94,7 +94,7 @@ data class SettingsState(
     /** "All set" / "2 things to fix"; null while the first check runs. */
     val healthSummary: String? = null,
     val healthConnect: HealthConnectUi = HealthConnectUi(),
-    /** The saved or connected watch is an LS05-1, which has no published command for the LS02-only settings. */
+    /** The saved or connected watch is an LS05-1. */
     val watchIsLs05: Boolean = false,
     val watchLanguage: Int? = null,
     val quietHoursEnabled: Boolean = false,
@@ -288,7 +288,6 @@ private enum class Confirm { FORGET, DELETE }
 
 private enum class QuietEdge { START, END }
 
-private const val LS05_UNSUPPORTED_NOTE = "Your watch (LS05) has no published command for these settings."
 private const val LANGUAGE_NOTE = "Experimental: no change on the watch has been confirmed yet."
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -428,11 +427,10 @@ private fun GoalsCard(state: SettingsState, actions: SettingsActions) {
 
 @Composable
 private fun WatchCard(state: SettingsState, actions: SettingsActions, onPickLanguage: () -> Unit) {
-    val ls02Only = !state.watchIsLs05
     SettingsCard("Watch") {
         ChoiceRow(
             title = "Units",
-            subtitle = "For distance in this app",
+            subtitle = "For distance and on the watch",
             options = listOf(true to "Metric", false to "Imperial"),
             selected = state.metric,
             onSelect = actions::setMetric
@@ -440,17 +438,17 @@ private fun WatchCard(state: SettingsState, actions: SettingsActions, onPickLang
         SettingsDivider()
         SwitchRow(
             "24-hour time", state.is24h, actions::setIs24h,
-            subtitle = "Times in the app. Sending it to the watch is experimental."
+            subtitle = "Times in the app and on the watch"
         )
         SettingsDivider()
         ActionRow(
             "Watch language", onClick = onPickLanguage,
-            subtitle = (Ls05Language.NAMES.firstOrNull { it.first == state.watchLanguage }?.second ?: "Not set. Nothing is sent.") +
+            subtitle = (Ls05Language.NAMES.firstOrNull { it.first == state.watchLanguage }?.second ?: "Not set. The phone's language is used in the profile.") +
                 "\n$LANGUAGE_NOTE"
         )
         SettingsDivider()
         SwitchRow(
-            "Raise to wake", state.liftWrist, actions::setLiftWrist, enabled = ls02Only,
+            "Raise to wake", state.liftWrist, actions::setLiftWrist,
             subtitle = "Turns the screen on when you lift your wrist"
         )
         SettingsDivider()
@@ -458,28 +456,19 @@ private fun WatchCard(state: SettingsState, actions: SettingsActions, onPickLang
             title = "Screen on time",
             options = listOf(5 to "5 s", 10 to "10 s", 15 to "15 s"),
             selected = state.screenTimeoutSec,
-            onSelect = actions::setScreenTimeout,
-            enabled = ls02Only
+            onSelect = actions::setScreenTimeout
         )
         SettingsDivider()
         SwitchRow(
-            "Continuous heart-rate monitoring", state.hrMonitoring, actions::setHrMonitoring, enabled = ls02Only,
+            "Continuous heart-rate monitoring", state.hrMonitoring, actions::setHrMonitoring,
             subtitle = "Lets the watch measure heart rate by itself through the day"
         )
-        if (state.watchIsLs05) {
-            Text(
-                LS05_UNSUPPORTED_NOTE,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)
-            )
-        }
     }
 }
 
 @Composable
 private fun LanguageDialog(selected: Int?, onSelect: (Int?) -> Unit, onDismiss: () -> Unit) {
-    val options = listOf<Pair<Int?, String>>(null to "Not set (send nothing)") + Ls05Language.NAMES
+    val options = listOf<Pair<Int?, String>>(null to "Not set (use the phone's language)") + Ls05Language.NAMES
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Watch language") },

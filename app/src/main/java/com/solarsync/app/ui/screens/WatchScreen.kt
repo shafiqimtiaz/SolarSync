@@ -204,7 +204,7 @@ fun WatchContent(
                 val face = state.watchFace
                 SettingsCard(
                     "Watch face",
-                    note = "Use the Haylou app to change the face reliably. Uploading from SolarSync is experimental."
+                    note = "Use the Haylou app to change the face reliably."
                 ) {
                     if (face != null) {
                         InfoRow("Face ID", face.plateId.toString())
@@ -290,7 +290,7 @@ private fun FaceUploadCard(
     }
 
     SettingsCard(
-        "Upload a face (experimental)",
+        "Upload a face",
         note = "Sends a face file to the watch exactly as it is. $caution"
     ) {
         if (chosen != null && !busy) {
@@ -302,6 +302,14 @@ private fun FaceUploadCard(
             if (!chosen.name.endsWith(".bin", ignoreCase = true)) {
                 Text(
                     "This is not a .bin file. The watch may reject it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SolarAmber,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                )
+            }
+            if (!chosen.looksLikeFace) {
+                Text(
+                    "This file does not look like an LS05 face (it should start with HSWT).",
                     style = MaterialTheme.typography.bodySmall,
                     color = SolarAmber,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)

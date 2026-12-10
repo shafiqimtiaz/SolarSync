@@ -879,9 +879,6 @@ class HaylouConnectionManager(private val context: Context) {
         writeToData(Ls05Protocol.buildBind(ls05UserId()), "bind", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
     }
 
-    /** Clock format sent with the LS05-1 time frame (see [Ls05Protocol.buildTime]). */
-    @Volatile var use24HourClock: Boolean = true
-
     fun syncTime() {
         val cal = java.util.Calendar.getInstance()
         val year = cal.get(java.util.Calendar.YEAR)
@@ -890,10 +887,11 @@ class HaylouConnectionManager(private val context: Context) {
         val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
         val min = cal.get(java.util.Calendar.MINUTE)
         val sec = cal.get(java.util.Calendar.SECOND)
+        val utcOffsetHours = java.time.ZoneId.systemDefault().rules.getOffset(java.time.Instant.now()).totalSeconds / 3600
 
         when (_watchModel.value) {
             WatchModel.LS05_1 -> writeToData(
-                Ls05Protocol.buildTime(year, month, day, hour, min, sec, use24HourClock), "time sync",
+                Ls05Protocol.buildTime(year, month, day, hour, min, sec, utcOffsetHours), "time sync",
                 Ls05Protocol.maxPayloadBytes(negotiatedMtu)
             )
             WatchModel.LS02 -> {
@@ -995,34 +993,51 @@ class HaylouConnectionManager(private val context: Context) {
         writeToData(payload, "heart-rate history")
     }
 
-    /** LS02-only (`18 01`/`18 02`). No LS05-1 equivalent is published. */
+    /** Auto heart-rate monitoring (`18 01`/`18 02`): on 6001 for both models. */
     fun setHeartRateMonitoring(enabled: Boolean) {
-        if (_watchModel.value != WatchModel.LS02) {
-            debugLog.info("setHeartRateMonitoring() ignored - no LS05-1 command for it")
-            return
+        when (_watchModel.value) {
+            WatchModel.LS05_1 -> writeToData(
+                Ls05Protocol.buildHeartRateAuto(enabled), "heart-rate monitoring",
+                Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+            )
+            WatchModel.LS02 -> writeToData(LsProtocol.buildHeartRateMonitoring(enabled), "heart-rate monitoring")
+            WatchModel.UNKNOWN -> debugLog.info("setHeartRateMonitoring() refused - watch model unknown")
         }
-        writeToData(LsProtocol.buildHeartRateMonitoring(enabled), "heart-rate monitoring")
     }
 
-    /** LS02-only (0x01). No LS05-1 display-format command is published. */
+    /** Display format (0x01): units and 12/24 h. Sent to 6001 on LS05-1, to the general characteristic on LS02. */
     fun setDisplayFormat(metric: Boolean, is24h: Boolean) {
-        if (_watchModel.value != WatchModel.LS02) {
-            debugLog.info("setDisplayFormat() ignored - no LS05-1 command for it")
-            return
+        when (_watchModel.value) {
+            WatchModel.LS05_1 -> writeToData(
+                Ls05Protocol.buildDisplayFormat(metric, is24h), "display format",
+                Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+            )
+            WatchModel.LS02 -> writeToGeneral(LsProtocol.buildDisplayFormat(metric, is24h), "display format")
+            WatchModel.UNKNOWN -> debugLog.info("setDisplayFormat() refused - watch model unknown")
         }
-        writeToGeneral(LsProtocol.buildDisplayFormat(metric, is24h), "display format")
     }
 
-    /** LS02-only (0x05). No LS05-1 user-info command is published. */
+    /**
+     * User profile (0x05). LS02 takes the short user-info frame; LS05-1 takes the 19-byte profile,
+     * which also carries [languageId] and [metric].
+     */
     fun setUserInfo(
         heightCm: Int, weightKg: Int, screenTimeoutSec: Int, stepGoal: Int,
-        liftWrist: Boolean, age: Int, gender: Gender
+        liftWrist: Boolean, age: Int, gender: Gender, languageId: Int = Ls05Language.ENGLISH, metric: Boolean = true
     ) {
-        if (_watchModel.value != WatchModel.LS02) {
-            debugLog.info("setUserInfo() ignored - no LS05-1 command for it")
-            return
+        when (_watchModel.value) {
+            WatchModel.LS05_1 -> writeToData(
+                Ls05Protocol.buildUserProfile(
+                    heightCm, weightKg, screenTimeoutSec, stepGoal, liftWrist, age,
+                    gender == Gender.MALE, languageId, metric
+                ),
+                "user profile", Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+            )
+            WatchModel.LS02 -> writeToGeneral(
+                LsProtocol.buildUserInfo(heightCm, weightKg, screenTimeoutSec, stepGoal, liftWrist, age, gender), "user info"
+            )
+            WatchModel.UNKNOWN -> debugLog.info("setUserInfo() refused - watch model unknown")
         }
-        writeToGeneral(LsProtocol.buildUserInfo(heightCm, weightKg, screenTimeoutSec, stepGoal, liftWrist, age, gender), "user info")
     }
 
     /** LS02 weather (current + 3 days, LS02 layout). See [setWeather7Day] for LS05-1. */
@@ -1099,23 +1114,60 @@ class HaylouConnectionManager(private val context: Context) {
     /** The 6002 frame the upload is waiting for: (matches, reply). */
     @Volatile private var uploadReplyWait: Pair<(ByteArray) -> Boolean, CompletableDeferred<ByteArray>>? = null
 
-    /** Accepts [bytes] for upload if they fit the watch's limit; the contents are never inspected. */
-    fun chooseWatchFaceFile(name: String, bytes: ByteArray) {
+    /**
+     * Accepts [rawBytes] for upload if they fit the watch's limit. A .zip is opened and its
+     * largest "HSWT" entry is used; other files are sent as they are (flagged if they do not look like a face).
+     */
+    fun chooseWatchFaceFile(rawName: String, rawBytes: ByteArray) {
         if (uploadJob?.isActive == true) return
+        var name = rawName
+        var bytes = rawBytes
+        var noFaceInZip = false
+        if (bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() &&
+            bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()
+        ) {
+            val entry = extractFaceFromZip(bytes)
+            if (entry != null) {
+                name = entry.first
+                bytes = entry.second
+            } else {
+                noFaceInZip = true
+            }
+        }
         val max = _watchFaceInfo.value?.maxSizeBytes
         pendingFace = null
         _chosenFace.value = null
         _uploadFrames.value = emptyList()
         _uploadState.value = when {
+            noFaceInZip -> WatchFaceUploadState.Failed("This .zip has no LS05 face file inside.")
             bytes.isEmpty() -> WatchFaceUploadState.Failed("The file is empty.")
             max != null && bytes.size > max ->
                 WatchFaceUploadState.Failed("The file is ${bytes.size} bytes; the watch accepts at most $max.")
             else -> {
                 pendingFace = bytes
-                _chosenFace.value = FaceFile(name, bytes.size.toLong())
+                _chosenFace.value = FaceFile(name, bytes.size.toLong(), Ls05Protocol.isWatchFaceFile(bytes))
                 WatchFaceUploadState.FileChosen(name, bytes.size.toLong())
             }
         }
+    }
+
+    private fun extractFaceFromZip(zip: ByteArray): Pair<String, ByteArray>? {
+        var best: Pair<String, ByteArray>? = null
+        try {
+            java.util.zip.ZipInputStream(zip.inputStream()).use { zin ->
+                while (true) {
+                    val entry = zin.nextEntry ?: break
+                    if (entry.isDirectory) continue
+                    val data = zin.readBytes()
+                    if (Ls05Protocol.isWatchFaceFile(data) && data.size > (best?.second?.size ?: -1)) {
+                        best = entry.name.substringAfterLast('/') to data
+                    }
+                }
+            }
+        } catch (e: java.io.IOException) {
+            debugLog.info("Could not read the .zip: ${e.message}")
+        }
+        return best
     }
 
     fun clearWatchFaceUpload() {
@@ -1256,7 +1308,10 @@ class HaylouConnectionManager(private val context: Context) {
         val endReply = awaitUploadReply(result, 20_000) ?: return fail("The watch did not report the result.")
         debugLog.info("Watch-face upload result: ${endReply.toSpacedHex()}")
         return when (endReply[2].toInt() and 0xFF) {
-            0 -> WatchFaceUploadState.Done(endReply.toSpacedHex())
+            0 -> {
+                queryWatchFace()
+                WatchFaceUploadState.Done(endReply.toSpacedHex())
+            }
             1 -> fail("The watch rejected the file: checksum (file check) failed.")
             else -> fail("The watch rejected the file: it is too big.")
         }
@@ -1291,7 +1346,12 @@ class HaylouConnectionManager(private val context: Context) {
                 inBlock = 0
                 idx++
             } else if (ack != null && ack.size >= 5 && ack[1] == 0x03.toByte() && ack[2] == 0x03.toByte()) {
-                idx = ((ack[3].toInt() and 0xFF) shl 8) or (ack[4].toInt() and 0xFF)
+                val resend = ((ack[3].toInt() and 0xFF) shl 8) or (ack[4].toInt() and 0xFF)
+                if (resend >= n) {
+                    onReason(ack.toSpacedHex())
+                    return FaceSendOutcome.RETRY
+                }
+                idx = resend
                 inBlock = 0
             } else {
                 onReason(ack?.toSpacedHex() ?: "no answer")

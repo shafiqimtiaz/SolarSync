@@ -6,6 +6,7 @@ import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.BindCode
 import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
+import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.ble.RangeWakeup
 import com.solarsync.app.ble.RangeWakeupPolicy
 import com.solarsync.app.ble.SensorData
@@ -122,7 +123,6 @@ class SensorRepository @Inject constructor(
     private val widgetTrigger = Channel<Unit>(Channel.CONFLATED)
 
     init {
-        connectionManager.use24HourClock = settings.is24h.value
         scope.launch {
             rawPacketDao.deleteOlderThan(System.currentTimeMillis() - RAW_PACKET_RETENTION_MS)
             rawPacketDao.trimToNewest(RAW_PACKET_MAX_ROWS)
@@ -221,16 +221,18 @@ class SensorRepository @Inject constructor(
             }
         }
 
-        // Push profile/display/HR settings on connect and whenever one changes.
-        scope.launch {
-            combine(connected, settings.watchSettings.debounce(SETTINGS_DEBOUNCE_MS)) { c, w -> c to w }
-                .collectLatest { (isConnected, w) -> if (isConnected) pushSettings(w) }
-        }
-
-        // LS05-1 alarms and language: sent once the bind is accepted on each connection, and again on every change.
         val bound = connectionManager.bindState
             .map { it == BindCode.ALREADY_BOUND || it == BindCode.CONFIRMED }
             .distinctUntilChanged()
+
+        // Push profile/display/HR settings on connect (LS05-1: once bound) and whenever one changes.
+        scope.launch {
+            combine(connected, bound, settings.watchSettings.debounce(SETTINGS_DEBOUNCE_MS), settings.watchLanguage) { c, b, w, language ->
+                if (c && (b || connectionManager.watchModel.value != WatchModel.LS05_1)) w to language else null
+            }.collectLatest { pending -> if (pending != null) pushSettings(pending.first, pending.second) }
+        }
+
+        // LS05-1 alarms and language: sent once the bind is accepted on each connection, and again on every change.
         scope.launch {
             combine(connected, bound, settings.alarms.debounce(SETTINGS_DEBOUNCE_MS)) { c, b, alarms -> (c && b) to alarms }
                 .collectLatest { (ready, alarms) -> if (ready) pushAlarms(alarms) }
@@ -257,15 +259,11 @@ class SensorRepository @Inject constructor(
         }
     }
 
-    private fun pushSettings(w: WatchSettings) {
-        if (connectionManager.watchModel.value == WatchModel.LS05_1 && connectionManager.use24HourClock != w.is24h) {
-            connectionManager.use24HourClock = w.is24h
-            connectionManager.syncTime()
-        }
-        // LS02-only commands (user info 0x05, display format 0x01, HR monitoring 0x18).
-        // No LS05-1 equivalents are published, so nothing is pushed to an LS05-1.
-        if (connectionManager.watchModel.value != WatchModel.LS02) return
-        connectionManager.setUserInfo(w.heightCm, w.weightKg, w.screenTimeoutSec, w.stepGoal, w.liftWrist, w.age, w.gender)
+    private fun pushSettings(w: WatchSettings, chosenLanguage: Int?) {
+        val languageId = chosenLanguage ?: Ls05Protocol.languageIdFor(Locale.getDefault().language)
+        connectionManager.setUserInfo(
+            w.heightCm, w.weightKg, w.screenTimeoutSec, w.stepGoal, w.liftWrist, w.age, w.gender, languageId, w.metric
+        )
         connectionManager.setDisplayFormat(w.metric, w.is24h)
         connectionManager.setHeartRateMonitoring(w.hrMonitoring)
     }

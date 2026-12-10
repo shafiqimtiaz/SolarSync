@@ -301,16 +301,83 @@ object Ls05Protocol {
         return listOf(SensorData.Battery(d.u(1)))
     }
 
-    /** `04 YY YY MM DD hh mm ss 00` (year u16 BE, trailing 0x00). The LS02 time frame has no trailing byte. */
-    /** The trailing byte is 0x00 in every published capture. Using it as the 12/24-hour flag
-     *  (0x01 = 12-hour) is a GUESS: no LS05-1 clock-format command is published. */
-    fun buildTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, is24h: Boolean = true): ByteArray =
+    /** `04 YY YY MM DD hh mm ss <utcOffsetHours>` (year u16 BE, last byte the zone's whole-hour UTC offset as a signed byte). */
+    fun buildTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, utcOffsetHours: Int = 0): ByteArray =
         byteArrayOf(
             CMD_SET_TIME.toByte(),
             (year shr 8).toByte(), year.toByte(),
             month.toByte(), day.toByte(), hour.toByte(), minute.toByte(), second.toByte(),
-            if (is24h) 0x00 else 0x01
+            utcOffsetHours.coerceIn(-12, 14).toByte()
         )
+
+    /** `01 <metric ? 1 : 2> <24h ? 1 : 2>` */
+    fun buildDisplayFormat(metric: Boolean, is24h: Boolean): ByteArray =
+        byteArrayOf(0x01, if (metric) 0x01 else 0x02, if (is24h) 0x01 else 0x02)
+
+    /** `18 <on ? 1 : 2>`. The watch acks with the same two bytes. */
+    fun buildHeartRateAuto(enabled: Boolean): ByteArray =
+        byteArrayOf(CMD_HR_PUSH.toByte(), if (enabled) 0x01 else 0x02)
+
+    /**
+     * 19-byte user profile: `05 height u16 weight u16 screenOnSec stepGoal u32 raiseToWake
+     * hrHigh 00 age male lostWarning language metric hrLow`. [hrHigh] 255 and [hrLow] 0 mean "off".
+     */
+    fun buildUserProfile(
+        heightCm: Int, weightKg: Int, screenOnSec: Int, stepGoal: Int, raiseToWake: Boolean,
+        age: Int, male: Boolean, languageId: Int, metric: Boolean,
+        hrHigh: Int = 255, hrLow: Int = 0, lostWarning: Boolean = false
+    ): ByteArray {
+        val height = heightCm.coerceIn(0, 0xFFFF)
+        val weight = weightKg.coerceIn(0, 0xFFFF)
+        val goal = stepGoal.coerceAtLeast(0)
+        return byteArrayOf(
+            0x05,
+            (height shr 8).toByte(), height.toByte(),
+            (weight shr 8).toByte(), weight.toByte(),
+            screenOnSec.coerceIn(1, 255).toByte(),
+            (goal ushr 24).toByte(), (goal ushr 16).toByte(), (goal ushr 8).toByte(), goal.toByte(),
+            if (raiseToWake) 0x01 else 0x00,
+            hrHigh.coerceIn(0, 255).toByte(),
+            0x00,
+            age.coerceIn(0, 255).toByte(),
+            if (male) 0x01 else 0x00,
+            if (lostWarning) 0x01 else 0x00,
+            languageId.coerceIn(0, 255).toByte(),
+            if (metric) 0x01 else 0x02,
+            hrLow.coerceIn(0, 255).toByte()
+        )
+    }
+
+    /** `"HSWT"` marks an LS05 watch-face file. */
+    fun isWatchFaceFile(bytes: ByteArray): Boolean =
+        bytes.size >= 4 && bytes[0] == 'H'.code.toByte() && bytes[1] == 'S'.code.toByte() &&
+            bytes[2] == 'W'.code.toByte() && bytes[3] == 'T'.code.toByte()
+
+    /** The LS05 language id for a phone language tag such as "de"; [Ls05Language.ENGLISH] when unknown. */
+    fun languageIdFor(languageTag: String): Int = when (languageTag.lowercase()) {
+        "zh" -> Ls05Language.CHINESE
+        "ko" -> Ls05Language.KOREAN
+        "ja" -> Ls05Language.JAPANESE
+        "de" -> Ls05Language.GERMAN
+        "fr" -> Ls05Language.FRENCH
+        "it" -> Ls05Language.ITALIAN
+        "pt" -> Ls05Language.PORTUGUESE
+        "ar" -> Ls05Language.ARABIC
+        "hi" -> Ls05Language.HINDI
+        "pl" -> Ls05Language.POLISH
+        "ru" -> Ls05Language.RUSSIAN
+        "nl" -> Ls05Language.DUTCH
+        "tr" -> Ls05Language.TURKISH
+        "bn" -> Ls05Language.BENGALI
+        "ur" -> Ls05Language.URDU
+        "id", "in" -> Ls05Language.INDONESIAN
+        "pa" -> Ls05Language.PUNJABI
+        "th" -> Ls05Language.THAI
+        "cs" -> Ls05Language.CZECH
+        "be" -> Ls05Language.BELARUSIAN
+        "uk" -> Ls05Language.UKRAINIAN
+        else -> Ls05Language.ENGLISH
+    }
 
     // ---- Live steps (0x09) ----
 
@@ -361,6 +428,7 @@ object Ls05Protocol {
     fun parseHrPush(d: ByteArray): List<SensorData>? {
         if (d.u(0) != CMD_HR_PUSH || d.size < 2) return null
         val sub = d.u(1)
+        if (sub == 0x01 || sub == 0x02) return emptyList() // ack of the auto-monitoring command
         if (sub >= 0x07) return null // LS02-only history block layout; not decoded for LS05-1
         return when (sub) {
             0x04 -> {
