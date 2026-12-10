@@ -734,13 +734,17 @@ class ScreenshotTest {
             LogEntry(3, millis(9, 41), LogEntry.Direction.TX, "33f1", "A2 01"),
             LogEntry(4, millis(9, 41), LogEntry.Direction.RX, "33f2", "A2 01 54"),
             LogEntry(5, millis(9, 42), LogEntry.Direction.TX, "33f1", "04 07 E8 0C 09"),
-            LogEntry(6, millis(9, 42), LogEntry.Direction.RX, "33f2", "04 07 E8 0C 09 00 01 CE")
+            LogEntry(6, millis(9, 42), LogEntry.Direction.RX, "33f2", "04 07 E8 0C 09 00 01 CE"),
+            LogEntry(7, millis(9, 43), LogEntry.Direction.TX, "6001", "A2 01 00 11 22 33 44 55 66 77 88 99 AA BB CC DD EE FF 10 20 30 40 50 60", serviceUuid = "60ff", action = "sync"),
+            LogEntry(8, millis(9, 43), LogEntry.Direction.RX, "6002", "A2 01 54", serviceUuid = "60ff")
         )
         DebugContent(
             entries = log,
             connectionState = ConnectionState.Connected,
             savedDevice = SavedDevice("C4:7C:8D:12:AB:34", "Haylou Solar LS05"),
             writable = listOf(char),
+            unknownPackets = 16,
+            packetCount = log.size,
             onBack = null,
             onClear = {},
             onShare = {},
