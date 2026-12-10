@@ -183,13 +183,28 @@ class Ls05ProtocolTest {
         assertNull(Ls05Protocol.parse6002(d))
     }
 
-    // ---- Step history (0x0A) / sleep (0x1D/0x1E): NOT decoded ----
+    // ---- Step history (0x0A) / sleep (0x1D/0x1E) ----
 
     @Test fun stepHistoryRequest() {
         assertArrayEquals(
             b(0x0A, 0x07, 0xEA, 12, 9, 0, 0),
             Ls05Protocol.buildStepHistoryRequest(2026, 12, 9)
         )
+    }
+
+    @Test fun stepHistoryHourIsDecoded() {
+        val d = b(0x0A, 0x07, 0xEA, 12, 9, 14, 0x01, 0x2C, 0x0E, 0x10, 0, 0x00, 0x64, 0x00, 0x30, 0, 0x00, 0xC8)
+        val h = Ls05Protocol.parse6002(d)!!.single() as StepHistory
+        assertEquals(LsProtocol.timestamp(2026, 12, 9, 14, 0), h.hourTimestamp)
+        assertEquals(300, h.totalSteps)
+        assertEquals(100, h.runSteps)
+        assertEquals(200, h.walkSteps)
+    }
+
+    @Test fun stepHistoryFrameWhoseTotalIsNotRunPlusWalkStaysRaw() {
+        val d = b(0x0A, 0x07, 0xEA, 12, 9, 14, 0x01, 0x2D, 0x0E, 0x10, 0, 0x00, 0x64, 0x00, 0x30, 0, 0x00, 0xC8)
+        assertTrue(Ls05Protocol.parse6002(d)!!.single() is UndecodedHistory)
+        assertTrue(Ls05Protocol.parse6002(b(0x0A, 0x07, 0xEA, 12, 9, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))!!.single() is UndecodedHistory)
     }
 
     @Test fun stepHistoryFramesAreUndecoded() {

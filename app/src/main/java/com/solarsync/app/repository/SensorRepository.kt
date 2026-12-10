@@ -302,8 +302,7 @@ class SensorRepository @Inject constructor(
     private fun requestWatchData() {
         when (connectionManager.watchModel.value) {
             WatchModel.LS05_1 -> {
-                // LS05-1: battery 0x03, live steps 0x09, step history 0x0A (frames recorded
-                // undecoded), sleep 0x1D. No HR-history pull exists on LS05-1; HR arrives as
+                // LS05-1: battery 0x03, live steps 0x09, hourly step history 0x0A, sleep 0x1D. No HR-history pull exists on LS05-1; HR arrives as
                 // live 0x16 readings and 0x18 pushes during a measurement.
                 connectionManager.requestBattery()
                 connectionManager.requestLiveSteps()

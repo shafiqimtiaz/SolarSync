@@ -17,9 +17,9 @@ import java.time.LocalDate
  * - Sensors: optical PPG heart rate + accelerometer ONLY. No SpO2, GPS, gyro, barometer,
  *   compass. Steps/distance/calories/sleep/workouts are software-derived. Do NOT build
  *   SpO2 or stress for LS05-1 (LS04 is the SpO2 model).
- * - Step history (0x0A) frames are observed but NOT decoded in the public doc. This code
- *   requests step history (so frames land in the raw-packet log for future decoding) but
- *   never invents a decoding: those frames surface as [SensorData.UndecodedHistory].
+ * - Step history (0x0A): hourly 18-byte frames decoded with the layout the live-steps frame,
+ *   the LS02 and GloryFit share; only frames whose total equals run + walk are taken, the
+ *   rest stay raw as [SensorData.UndecodedHistory].
  * - Sleep (seen on a real LS05-1): `1d 01` is answered with `1d 01 YY YY MM DD <count>`, then
  *   `1e` records (`hh mm stage 01 <minutes u16>`, the GloryFit layout; they only reached the
  *   app once 6102 was read, so they likely come on 6102), then `1d 02`.
@@ -455,10 +455,9 @@ object Ls05Protocol {
         }
     }
 
-    // ---- Step history (0x0A) and sleep history (0x1D/0x1E): NOT decoded ----
+    // ---- Step history (0x0A) and sleep history (0x1D/0x1E) ----
 
-    /** `0a YY YY MM DD 00 00`. Reply is multi-frame and NOT decoded; request it so the
-     *  frames land in the raw-packet log for future offline decoding. */
+    /** `0a YY YY MM DD 00 00`: that day's hourly step frames, then `0a fd`. */
     fun buildStepHistoryRequest(date: LocalDate): ByteArray = byteArrayOf(
         CMD_STEP_HISTORY.toByte(),
         (date.year shr 8).toByte(), date.year.toByte(),
@@ -468,10 +467,21 @@ object Ls05Protocol {
     fun buildStepHistoryRequest(year: Int, month: Int, day: Int): ByteArray =
         buildStepHistoryRequest(LocalDate.of(year, month, day))
 
-    /** Any 0x0A frame: recorded as undecoded (except a 0xFD end marker, which is an ack). */
+    /**
+     * `0a YY YY MM DD hh <total u16> <run start> <run end> ? <run u16> <walk start> <walk end> ? <walk u16>`,
+     * one frame per hour (the live-steps layout). A frame that does not fit, or whose total is not
+     * run + walk, is kept raw as undecoded. `0a fd` ends the list.
+     */
     fun parseStepHistoryFrame(d: ByteArray): List<SensorData>? {
         if (d.u(0) != CMD_STEP_HISTORY || d.size < 2) return null
         if (d.u(1) == 0xFD) return emptyList()
+        if (d.size == 18 && d.u(5) in 0..23) {
+            val ts = LsProtocol.timestamp(d.u16(1), d.u(3), d.u(4), d.u(5), 0)
+            val total = d.u16(6)
+            val run = d.u16(11)
+            val walk = d.u16(16)
+            if (ts != null && total == run + walk) return listOf(SensorData.StepHistory(ts, total, run, walk))
+        }
         return listOf(SensorData.UndecodedHistory(SensorData.UndecodedHistory.Kind.STEP_HISTORY, d.toSpacedHex()))
     }
 
