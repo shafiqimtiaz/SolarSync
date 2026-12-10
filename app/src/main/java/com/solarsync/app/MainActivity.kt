@@ -98,6 +98,13 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Weather with no city set uses the phone's location.
+        if (settings.weatherEnabled.value && settings.weatherCity.value.isBlank() &&
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissions.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {

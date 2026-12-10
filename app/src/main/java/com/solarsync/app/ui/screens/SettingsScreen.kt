@@ -800,7 +800,7 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
     SettingsCard(
         "Weather on watch",
         note = "Forecast from Open-Meteo, refreshed every 2 hours while the watch is connected and on every pull to refresh. " +
-            "Your city name, or your phone's last known location when no city is set, is sent to Open-Meteo."
+            "Your city name, or your phone's approximate location when no city is set, is sent to Open-Meteo."
     ) {
         SwitchRow("Send weather to watch", state.weatherEnabled, { on ->
             actions.setWeatherEnabled(on)

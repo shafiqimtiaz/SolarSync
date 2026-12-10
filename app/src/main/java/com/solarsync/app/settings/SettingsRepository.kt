@@ -217,7 +217,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val inactivityReminder: StateFlow<Boolean> = _inactivityReminder.asStateFlow()
     fun setInactivityReminder(v: Boolean) = put(_inactivityReminder, v) { putBoolean(INACTIVITY_REMINDER, v) }
 
-    private val _weatherEnabled = MutableStateFlow(prefs.getBoolean(WEATHER_ENABLED, false))
+    private val _weatherEnabled = MutableStateFlow(prefs.getBoolean(WEATHER_ENABLED, true))
     val weatherEnabled: StateFlow<Boolean> = _weatherEnabled.asStateFlow()
     fun setWeatherEnabled(v: Boolean) = put(_weatherEnabled, v) { putBoolean(WEATHER_ENABLED, v) }
 
