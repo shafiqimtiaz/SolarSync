@@ -27,6 +27,7 @@ import com.solarsync.app.automation.RuleRunner
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.SensorData.WatchAction
 import com.solarsync.app.ble.hasBluetoothConnectPermission
+import com.solarsync.app.health.HealthSyncManager
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -47,6 +48,7 @@ class WatchConnectionService : Service() {
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var macroPad: MacroPad
     @Inject lateinit var ruleRunner: RuleRunner
+    @Inject lateinit var healthSync: HealthSyncManager
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate +
@@ -95,6 +97,7 @@ class WatchConnectionService : Service() {
             }
         }
         scope.launch { runWeatherUpdates() }
+        scope.launch { runHealthConnectSync() }
         scope.launch { runRules() }
     }
 
@@ -366,12 +369,29 @@ class WatchConnectionService : Service() {
             repository.connectionState.map { it is ConnectionState.Connected }.distinctUntilChanged(),
             settings.weatherEnabled,
             settings.weatherCity
-        ) { connected, enabled, city -> if (connected && enabled && city.isNotBlank()) city else null }
+        ) { connected, enabled, city -> if (connected && enabled) city else null }
         inputs.collectLatest { city ->
             if (city == null) return@collectLatest
             while (true) {
                 val sent = repository.updateWeather(city)
                 delay(if (sent) WEATHER_INTERVAL_MS else WEATHER_RETRY_MS)
+            }
+        }
+    }
+
+    // ---- Health Connect ----
+
+    /** Writes to Health Connect shortly after each watch sync, once it is turned on and allowed. */
+    @OptIn(FlowPreview::class)
+    private suspend fun runHealthConnectSync() {
+        settings.lastSyncMs.filter { it > 0 }.debounce(HEALTH_SYNC_DEBOUNCE_MS).collect {
+            try {
+                val status = healthSync.status()
+                if (status.enabled && status.granted) healthSync.sync()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Health Connect sync failed", e)
             }
         }
     }
@@ -395,6 +415,7 @@ class WatchConnectionService : Service() {
         private const val FIND_PHONE_MAX_MS = 30_000L
         private const val WEATHER_INTERVAL_MS = 2L * HOUR_MS
         private const val WEATHER_RETRY_MS = 15L * 60 * 1000
+        private const val HEALTH_SYNC_DEBOUNCE_MS = 30_000L
 
         /**
          * Start the keep-alive service (no-op without Bluetooth permission).

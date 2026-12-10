@@ -844,13 +844,14 @@ class HaylouConnectionManager(private val context: Context) {
         }
     }
 
-    /** Runs after a successful LS05-1 bind: version, battery, time, live steps, step history. */
+    /** Runs after a successful LS05-1 bind: version, battery, time, live steps, step and sleep history. */
     private fun postBindSync() {
         requestFirmware()
         requestBattery()
         syncTime()
         requestLiveSteps()
         requestStepHistory()
+        requestSleepHistory()
     }
 
     // ---- Public command API ----
@@ -961,7 +962,7 @@ class HaylouConnectionManager(private val context: Context) {
         )
     }
 
-    /** LS05-1 sleep history (`1d 01`, an unconfirmed guess). Never sent automatically. */
+    /** LS05-1 sleep history (`1d 01`): the watch answers with the last night's header, records and `1d 02`. */
     fun requestSleepHistory() {
         if (_watchModel.value != WatchModel.LS05_1) {
             debugLog.info("requestSleepHistory() ignored - watch is not LS05-1 (${_watchModel.value})")

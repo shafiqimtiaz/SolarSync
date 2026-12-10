@@ -630,7 +630,7 @@ private fun SleepCard(lastNightAsleepMin: Int?, onClick: (() -> Unit)?) {
                 Text("Sleep", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     lastNightAsleepMin?.let { "Last night: ${formatDuration(it)} asleep" }
-                        ?: "Sleep tracking isn't supported on this watch yet",
+                        ?: "No sleep recorded yet. Wear the watch overnight",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

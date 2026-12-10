@@ -75,7 +75,7 @@ class StepsViewModel @Inject constructor(
         )
 
     fun setRange(value: StatsRange) { savedState[KEY_RANGE] = value.name }
-    fun syncSteps() = repository.syncSteps()
+    fun syncSteps() = repository.syncAllData()
     val isSyncing: StateFlow<Boolean> = repository.isSyncing
     val canSync: StateFlow<Boolean> = repository.connectionState
         .map { it is com.solarsync.app.ble.HaylouConnectionManager.ConnectionState.Connected }

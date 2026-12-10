@@ -29,6 +29,7 @@ import com.solarsync.app.domain.workoutStats
 import com.solarsync.app.health.CompanionAssociations
 import com.solarsync.app.service.SyncAlarm
 import com.solarsync.app.service.WatchConnectionService
+import com.solarsync.app.weather.PhoneLocation
 import com.solarsync.app.weather.WeatherClient
 import com.solarsync.app.widget.SolarWidget
 import com.solarsync.app.settings.SettingsRepository
@@ -302,11 +303,12 @@ class SensorRepository @Inject constructor(
         when (connectionManager.watchModel.value) {
             WatchModel.LS05_1 -> {
                 // LS05-1: battery 0x03, live steps 0x09, step history 0x0A (frames recorded
-                // undecoded). No HR-history pull exists on LS05-1; HR arrives as live
-                // 0x16 readings and 0x18 pushes during a measurement.
+                // undecoded), sleep 0x1D. No HR-history pull exists on LS05-1; HR arrives as
+                // live 0x16 readings and 0x18 pushes during a measurement.
                 connectionManager.requestBattery()
                 connectionManager.requestLiveSteps()
                 connectionManager.requestStepHistory()
+                connectionManager.requestSleepHistory()
             }
             WatchModel.LS02 -> {
                 connectionManager.requestBattery()
@@ -552,38 +554,16 @@ class SensorRepository @Inject constructor(
     fun setWeather(forecast: WeatherForecast) = connectionManager.setWeather(forecast)
     fun setWeather7Day(forecast: WeatherForecast7Day) = connectionManager.setWeather7Day(forecast)
 
+    /** Pull to refresh: time, battery, steps, sleep, a heart rate measurement and weather. */
     fun syncAllData() {
         scope.launch {
             _isSyncing.value = true
             connectionManager.syncTime()
             requestWatchData()
+            // LS05-1 has no HR history pull: start a measurement; readings stream in as 0x16/0x18.
+            if (connectionManager.watchModel.value == WatchModel.LS05_1) connectionManager.requestLiveHeartRate()
+            if (settings.weatherEnabled.value) updateWeather(settings.weatherCity.value)
             delay(1000)
-            _isSyncing.value = false
-        }
-    }
-
-    fun syncSteps() {
-        scope.launch {
-            _isSyncing.value = true
-            if (connectionManager.watchModel.value == WatchModel.LS05_1) {
-                connectionManager.requestLiveSteps()
-            }
-            connectionManager.requestStepHistory()
-            delay(500)
-            _isSyncing.value = false
-        }
-    }
-
-    fun syncHeartRate() {
-        scope.launch {
-            _isSyncing.value = true
-            // LS05-1 has no history pull: start the live 0x16 stream instead.
-            if (connectionManager.watchModel.value == WatchModel.LS05_1) {
-                connectionManager.requestLiveHeartRate()
-            } else {
-                connectionManager.requestHrHistory()
-            }
-            delay(500)
             _isSyncing.value = false
         }
     }
@@ -603,26 +583,36 @@ class SensorRepository @Inject constructor(
 
     // ---- Weather ----
 
-    /** Fetches the forecast for [city] and sends it to the watch. Returns true if it was sent. */
+    /**
+     * Fetches the forecast for [city], or for the phone's last known location when [city] is
+     * blank, and sends it to the watch. Returns true if it was sent.
+     */
     suspend fun updateWeather(city: String): Boolean {
         val time = java.time.LocalTime.now().let { String.format(Locale.US, "%02d:%02d", it.hour, it.minute) }
         if (connectionState.value !is ConnectionState.Connected) {
             _weatherStatus.value = "Not sent at $time: the watch isn't connected."
             return false
         }
+        val place = if (city.isBlank()) {
+            PhoneLocation.lastKnown(context) ?: run {
+                _weatherStatus.value = "Not sent at $time: no phone location yet. Allow location or type a city."
+                return false
+            }
+        } else null
+        val where = place?.let { "your location" } ?: "\"${city.trim()}\""
         if (connectionManager.watchModel.value == WatchModel.LS05_1) {
-            val forecast7 = WeatherClient.fetch7Day(city)
+            val forecast7 = place?.let { WeatherClient.fetch7DayAt(it.latitude, it.longitude, it.name) } ?: WeatherClient.fetch7Day(city)
             if (forecast7 == null) {
-                _weatherStatus.value = "Not sent at $time: couldn't find \"${city.trim()}\" or reach the weather service."
+                _weatherStatus.value = "Not sent at $time: couldn't find $where or reach the weather service."
                 return false
             }
             setWeather7Day(forecast7)
             _weatherStatus.value = "Sent at $time: ${forecast7.currentTemp}°, high ${forecast7.maxTemp}°, low ${forecast7.minTemp}° (7-day)."
             return true
         }
-        val forecast = WeatherClient.fetch(city)
+        val forecast = place?.let { WeatherClient.fetchAt(it.latitude, it.longitude) } ?: WeatherClient.fetch(city)
         if (forecast == null) {
-            _weatherStatus.value = "Not sent at $time: couldn't find \"${city.trim()}\" or reach the weather service."
+            _weatherStatus.value = "Not sent at $time: couldn't find $where or reach the weather service."
             return false
         }
         setWeather(forecast)

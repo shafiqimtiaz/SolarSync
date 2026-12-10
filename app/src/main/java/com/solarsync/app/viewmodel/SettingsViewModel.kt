@@ -110,7 +110,7 @@ class SettingsViewModel @Inject constructor(
 
     fun sendWeatherNow() {
         val city = settings.weatherCity.value
-        if (city.isBlank() || _sendingWeather.value) return
+        if (_sendingWeather.value) return
         viewModelScope.launch {
             _sendingWeather.value = true
             repository.updateWeather(city)

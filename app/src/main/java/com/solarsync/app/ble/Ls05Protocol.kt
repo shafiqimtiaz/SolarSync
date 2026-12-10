@@ -17,10 +17,13 @@ import java.time.LocalDate
  * - Sensors: optical PPG heart rate + accelerometer ONLY. No SpO2, GPS, gyro, barometer,
  *   compass. Steps/distance/calories/sleep/workouts are software-derived. Do NOT build
  *   SpO2 or stress for LS05-1 (LS04 is the SpO2 model).
- * - Step history (0x0A) and sleep history (0x1D/0x1E) frames are observed but NOT decoded
- *   in the public doc, and no sleep request command is published. This code requests
- *   step history (so frames land in the raw-packet log for future decoding) but never
- *   invents a decoding: those frames surface as [SensorData.UndecodedHistory].
+ * - Step history (0x0A) frames are observed but NOT decoded in the public doc. This code
+ *   requests step history (so frames land in the raw-packet log for future decoding) but
+ *   never invents a decoding: those frames surface as [SensorData.UndecodedHistory].
+ * - Sleep (seen on a real LS05-1): `1d 01` is answered with `1d 01 YY YY MM DD <count>`, then
+ *   `1e` records (`hh mm stage 01 <minutes u16>`, the GloryFit layout; they only reached the
+ *   app once 6102 was read, so they likely come on 6102), then `1d 02`.
+ *   Frames are stored raw and decoded by SleepDecoder.
  * - Dangerous commands 0x07 0x00 (factory reset) and 0x17 0x11 (power off) have NO
  *   builders here on purpose. Never send them except deliberately.
  * - MTU: default 23 -> 20-byte payload suffices (LS05-1 frames are <= 16/18 B). Call
@@ -472,11 +475,7 @@ object Ls05Protocol {
         return listOf(SensorData.UndecodedHistory(SensorData.UndecodedHistory.Kind.STEP_HISTORY, d.toSpacedHex()))
     }
 
-    /**
-     * Sleep frames: `1d` header + `1e` 6-byte records (4 time bytes + u16 minutes), observed
-     * but NOT decoded, and NO request command is published for sleep. Recorded as
-     * undecoded so a future capture/decode can use them; never invent stages from them.
-     */
+    /** Sleep frames (`1d` header/end, `1e` records), stored raw for SleepDecoder. */
     fun parseSleepFrame(d: ByteArray): List<SensorData>? {
         if (d.size < 1) return null
         val kind = when (d.u(0)) {
@@ -493,7 +492,7 @@ object Ls05Protocol {
      */
     fun parse6102(d: ByteArray): List<SensorData>? = parseSleepFrame(d)
 
-    /** `1d 01`: GUESS mirroring GloryFit's sleep fetch; not confirmed on an LS05-1. */
+    /** `1d 01`: answered on an LS05-1 with the last night's sleep (see the file header). */
     fun buildSleepHistoryRequest(): ByteArray = byteArrayOf(CMD_SLEEP_HEADER.toByte(), 0x01)
 
     // ---- Notifications (0x0F) ----

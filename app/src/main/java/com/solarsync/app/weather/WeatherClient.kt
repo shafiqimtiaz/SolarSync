@@ -60,18 +60,26 @@ object WeatherClient {
     private const val MAX_RESPONSE_CHARS = 256 * 1024
 
     /** Null on any failure (offline, unknown city, non-200, malformed payload). */
-    suspend fun fetch(city: String, http: (String) -> String = ::get): WeatherForecast? = withContext(Dispatchers.IO) {
-        if (city.isBlank()) return@withContext null
+    suspend fun fetch(city: String, http: (String) -> String = ::get): WeatherForecast? =
+        geocode(city, http)?.let { (lat, lon) -> fetchAt(lat, lon, http) }
+
+    /** The 4-day forecast at a position. Null on any failure. */
+    suspend fun fetchAt(lat: Double, lon: Double, http: (String) -> String = ::get): WeatherForecast? =
+        safely { parseForecast(http(forecastUrl(lat, lon, days = 4))) }
+
+    private suspend fun geocode(city: String, http: (String) -> String): Pair<Double, Double>? =
+        if (city.isBlank()) null else safely {
+            parseLocation(http("https://geocoding-api.open-meteo.com/v1/search?name=${URLEncoder.encode(city.trim(), "UTF-8")}&count=1"))
+        }
+
+    private fun forecastUrl(lat: Double, lon: Double, days: Int) =
+        "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+            "&current=temperature_2m,weather_code,is_day" +
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=$days&timezone=auto"
+
+    private suspend fun <T> safely(block: () -> T?): T? = withContext(Dispatchers.IO) {
         try {
-            val geocoding = http("https://geocoding-api.open-meteo.com/v1/search?name=${URLEncoder.encode(city.trim(), "UTF-8")}&count=1")
-            val (lat, lon) = parseLocation(geocoding) ?: return@withContext null
-            parseForecast(
-                http(
-                    "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                        "&current=temperature_2m,weather_code,is_day" +
-                        "&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto"
-                )
-            )
+            block()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -91,25 +99,11 @@ object WeatherClient {
     /** Today plus the next six days (LS05-1 7-day weather). pm25/air quality are not
      *  fetched (separate Open-Meteo API) and stay 0. Null on any failure. */
     suspend fun fetch7Day(city: String, http: (String) -> String = ::get): WeatherForecast7Day? =
-        withContext(Dispatchers.IO) {
-            if (city.isBlank()) return@withContext null
-            try {
-                val geocoding = http("https://geocoding-api.open-meteo.com/v1/search?name=${URLEncoder.encode(city.trim(), "UTF-8")}&count=1")
-                val (lat, lon) = parseLocation(geocoding) ?: return@withContext null
-                parseForecast7Day(
-                    city.trim(),
-                    http(
-                        "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                            "&current=temperature_2m,weather_code,is_day" +
-                            "&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&timezone=auto"
-                    )
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }
-        }
+        geocode(city, http)?.let { (lat, lon) -> fetch7DayAt(lat, lon, city.trim(), http) }
+
+    /** The 7-day forecast at a position, labelled [name] on the watch. Null on any failure. */
+    suspend fun fetch7DayAt(lat: Double, lon: Double, name: String, http: (String) -> String = ::get): WeatherForecast7Day? =
+        safely { parseForecast7Day(name, http(forecastUrl(lat, lon, days = 7))) }
 
     /** Today plus the next six days from a 7-day forecast response; null if malformed. */
     fun parseForecast7Day(city: String, json: String): WeatherForecast7Day? = try {

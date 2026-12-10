@@ -24,8 +24,8 @@ data class SleepNight(
 
 /**
  * Decodes stored LS05-1 sleep frames (0x1D header, 0x1E records) using the layout of the related
- * GloryFit/UTE watches (Gadgetbridge's GloryFit driver, Blerivo's YC/UTE driver). NOT confirmed on
- * an LS05. A night's record frames are joined before being cut into 6-byte records, because a record
+ * GloryFit/UTE watches (Gadgetbridge's GloryFit driver, Blerivo's YC/UTE driver). Header and record
+ * layout are confirmed on an LS05-1; the stage codes beyond 2 (light) come from GloryFit. A night's record frames are joined before being cut into 6-byte records, because a record
  * can straddle two BLE frames; if the joined night does not fit, frames that fit on their own are kept.
  */
 object SleepDecoder {

@@ -174,4 +174,17 @@ class SleepDecoderTest {
         val s = spans(header(2025, 3, 15), records(rec(1, 0, 2, 30)), frame(0, 0x1E, 1, 2, 3))
         assertEquals(listOf(SleepStageSpan(ms(2025, 3, 15, 1, 0), ms(2025, 3, 15, 1, 30), SleepStage.LIGHT)), s)
     }
+
+    @Test fun ls05CaptureShapeDecodes() {
+        val night = arrayOf(
+            frame(0, 0x1D, 0x01, 0x07, 0xE9, 0x03, 0x0F, 0x01),
+            frame(0, 0x1E, 0x01, 0x20, 0x02, 0x01, 0x00, 0x10),
+            frame(0, 0x1D, 0x02)
+        )
+        val nights = SleepDecoder.decodeNights(listOf(frame(0, 0x1D, 0x01, 0x07, 0xE9, 0x03, 0x0E, 0x02), frame(0, 0x1D, 0x02), *night, *night), zone)
+        val n = nights.single()
+        assertEquals(ms(2025, 3, 15, 1, 32), n.startMs)
+        assertEquals(16, n.lightMin)
+        assertEquals(16, n.asleepMin)
+    }
 }

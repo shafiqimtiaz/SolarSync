@@ -42,7 +42,7 @@ before sending anything model-specific, and LS02 code runs only for an LS02 watc
 | `0x16` | W/R | Live heart rate (`16 11 00 <bpm>`, ~1/s while measuring) |
 | `0x18` | R (pushed) | HR summary (`18 04 … <max> <min> <avg>`) and per-minute samples (`18 03 … <bpm>`). No history-pull command exists. |
 | `0x0A` | W/R | Step history request (`0a YY YY MM DD 00 00`); reply is multi-frame and **not decoded** — frames are stored raw. |
-| `0x1D` / `0x1E` | R (pushed) | Sleep history frames, observed but **not decoded**; no sleep request command is published. Stored raw, never invented into stages. |
+| `0x1D` / `0x1E` | W `1d 01` / R | Sleep history. Reply: `1d 01 YY YY MM DD <count>`, `1e` records `hh mm stage 01 <minutes u16>` (seen once 6102 was read), `1d 02`. Requested on every sync; stored raw and decoded by `SleepDecoder`. |
 | `0x0F` | W | Notification (UTF-16BE, first frame <= 16 B, next <= 18 B, end `0F FD`) |
 | `0x11` | W | Weather, 7 days in 3 frames (temps are sign-magnitude) |
 | `0x06` | W | Alarm (3 slots, set / disable) and find-my-watch (ring / stop) |
@@ -72,7 +72,7 @@ published LS05-1 command and are not sent.
 - **HeartRateEntity** — timestamp, bpm, source (live/history)
 - **StepEntity** — timestamp, total steps, run steps, walk steps
 - **LiveStepsEntity** — LS05-1 cumulative steps for a date (walk/run/total, from 0x09)
-- **SleepFrameEntity** — raw, undecoded LS05-1 sleep frames (0x1D/0x1E hex)
+- **SleepFrameEntity** — raw LS05-1 sleep frames (0x1D/0x1E hex), decoded on read
 - **BatteryEntity** — timestamp, percent
 - **DailySummaryEntity** — date, total steps, avg/max/min HR, active minutes
 

@@ -1,7 +1,9 @@
 package com.solarsync.app.ui.screens
 
+import android.Manifest
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.alpha
+import com.solarsync.app.weather.PhoneLocation
 import com.solarsync.app.ui.theme.Ink
 import com.solarsync.app.ui.theme.ThemeMode
 import com.solarsync.app.ui.theme.Accent
@@ -16,6 +18,7 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -786,8 +789,23 @@ private fun RemindersCard(state: SettingsState, actions: SettingsActions) {
 
 @Composable
 private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Weather on watch", note = "Forecast from Open-Meteo, refreshed every 2 hours while the watch is connected. Your city name is sent to Open-Meteo to find it.") {
-        SwitchRow("Send weather to watch", state.weatherEnabled, actions::setWeatherEnabled)
+    val context = LocalContext.current
+    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        actions.sendWeatherNow()
+    }
+    fun sendWithLocation() {
+        if (PhoneLocation.hasPermission(context)) actions.sendWeatherNow()
+        else locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+    }
+    SettingsCard(
+        "Weather on watch",
+        note = "Forecast from Open-Meteo, refreshed every 2 hours while the watch is connected and on every pull to refresh. " +
+            "Your city name, or your phone's last known location when no city is set, is sent to Open-Meteo."
+    ) {
+        SwitchRow("Send weather to watch", state.weatherEnabled, { on ->
+            actions.setWeatherEnabled(on)
+            if (on && state.weatherCity.isBlank()) sendWithLocation()
+        })
         if (state.weatherEnabled) {
             var city by rememberSaveable(state.weatherCity) { mutableStateOf(state.weatherCity) }
             // Save after a short pause so each keystroke doesn't trigger a new lookup.
@@ -801,7 +819,7 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
                 OutlinedTextField(
                     value = city,
                     onValueChange = { city = it },
-                    label = { Text("City") },
+                    label = { Text("City (empty: phone location)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -810,9 +828,9 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
                     Button(
                         onClick = {
                             actions.setWeatherCity(city)
-                            actions.sendWeatherNow()
+                            if (city.isBlank()) sendWithLocation() else actions.sendWeatherNow()
                         },
-                        enabled = city.isNotBlank() && !state.sendingWeather,
+                        enabled = !state.sendingWeather,
                         shape = CircleShape
                     ) { Text(if (state.sendingWeather) "Sending..." else "Send now") }
                 }

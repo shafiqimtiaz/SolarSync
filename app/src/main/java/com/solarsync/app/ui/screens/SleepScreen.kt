@@ -119,8 +119,7 @@ fun SleepContent(
                 item(key = "note", contentType = "card") {
                     SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
                         Text(
-                            "No sleep decoded yet. Wear the watch overnight, then sync or tap Fetch from watch. " +
-                                "SolarSync's sleep decoding is based on a related watch and has not been confirmed on the LS05 yet.",
+                            "No sleep recorded yet. Wear the watch overnight; sleep comes in with every sync.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
