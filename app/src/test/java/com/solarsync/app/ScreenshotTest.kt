@@ -193,7 +193,14 @@ class ScreenshotTest {
     @Composable
     private fun ColumnScope.Framed(route: String, body: @Composable () -> Unit) {
         Box(modifier = Modifier.weight(1f)) { body() }
-        SolarBottomBar(selectedRoute = route, onTabClick = {})
+        SolarBottomBar(selectedTab = owningTab(route), onTabClick = {})
+    }
+
+    private fun owningTab(route: String): String = when (route) {
+        Routes.BATTERY -> Routes.DASHBOARD
+        Routes.DAY_DETAIL -> Routes.TRENDS
+        Routes.ALARMS, Routes.INSIGHTS, Routes.WATCH, Routes.WORKOUTS -> Routes.MORE
+        else -> route
     }
 
     @Composable
