@@ -25,8 +25,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
@@ -45,46 +45,27 @@ fun SolarCard(
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // Flat surfaces with no outline: depth comes from the step between background and surface, not from
+    // borders and gradients on every card. [accent] only tints the surface a touch, so a metric still owns its card.
     val shape = MaterialTheme.shapes.large
-    val surface = MaterialTheme.colorScheme.surfaceContainer
-    val border = MaterialTheme.colorScheme.outlineVariant
-    val brush = remember(accent) {
-        accent?.let { Brush.linearGradient(listOf(it.copy(alpha = 0.20f), Color.Transparent)) }
-    }
-    val background = if (brush == null) Modifier else Modifier.background(brush)
+    val base = MaterialTheme.colorScheme.surfaceContainer
+    val surface = accent?.let { lerp(base, it, 0.05f) } ?: base
     val body: @Composable () -> Unit = {
-        Column(modifier = background.padding(contentPadding), content = content)
+        Column(modifier = Modifier.padding(contentPadding), content = content)
     }
     if (onClick != null) {
-        Surface(
-            onClick = onClick,
-            modifier = modifier,
-            shape = shape,
-            color = surface,
-            border = BorderStroke(1.dp, border),
-            content = body
-        )
+        Surface(onClick = onClick, modifier = modifier, shape = shape, color = surface, content = body)
     } else {
-        Surface(
-            modifier = modifier,
-            shape = shape,
-            color = surface,
-            border = BorderStroke(1.dp, border),
-            content = body
-        )
+        Surface(modifier = modifier, shape = shape, color = surface, content = body)
     }
 }
 
 @Composable
 fun IconChip(icon: ImageVector, color: Color, modifier: Modifier = Modifier, size: Dp = 36.dp) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * 0.34f))
-            .background(color.copy(alpha = 0.16f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(size * 0.55f))
+    // A bare glyph in the metric's colour. The tinted rounded square behind every icon was the most
+    // template-looking thing in the app.
+    Box(modifier = modifier.size(size * 0.62f), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.fillMaxSize())
     }
 }
 
@@ -225,12 +206,8 @@ fun ScreenHeader(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    val headerBrush = remember(accent) { Brush.verticalGradient(listOf(accent.copy(alpha = 0.30f), Color.Transparent)) }
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(headerBrush)
-    ) {
+    // No colour wash: the sunrise sky on Today is the app's one gradient. [accent] marks the screen with a short rule instead.
+    Box(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .statusBarsPadding()
@@ -256,6 +233,8 @@ fun ScreenHeader(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() }
                 )
+                Spacer(Modifier.height(6.dp))
+                Box(modifier = Modifier.size(width = 28.dp, height = 3.dp).clip(CircleShape).background(accent))
             }
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                 actions()
