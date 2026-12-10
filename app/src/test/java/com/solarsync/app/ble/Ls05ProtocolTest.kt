@@ -74,6 +74,14 @@ class Ls05ProtocolTest {
         assertEquals(emptyList<SensorData>(), Ls05Protocol.parse6002(b(0x04, 0x07, 0xEA, 12, 9, 14, 30, 5, 0)))
     }
 
+    @Test
+    fun `time frame trailing byte carries the 12-hour flag`() {
+        assertArrayEquals(
+            b(0x04, 0x07, 0xEA, 12, 9, 14, 30, 5, 1),
+            Ls05Protocol.buildTime(2026, 12, 9, 14, 30, 5, is24h = false)
+        )
+    }
+
     // ---- Live steps (0x09) ----
 
     @Test fun liveStepsRequest() {

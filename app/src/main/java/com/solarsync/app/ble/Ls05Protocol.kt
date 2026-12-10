@@ -286,11 +286,14 @@ object Ls05Protocol {
     }
 
     /** `04 YY YY MM DD hh mm ss 00` (year u16 BE, trailing 0x00). The LS02 time frame has no trailing byte. */
-    fun buildTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int): ByteArray =
+    /** The trailing byte is 0x00 in every published capture. Using it as the 12/24-hour flag
+     *  (0x01 = 12-hour) is a GUESS: no LS05-1 clock-format command is published. */
+    fun buildTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, is24h: Boolean = true): ByteArray =
         byteArrayOf(
             CMD_SET_TIME.toByte(),
             (year shr 8).toByte(), year.toByte(),
-            month.toByte(), day.toByte(), hour.toByte(), minute.toByte(), second.toByte(), 0x00
+            month.toByte(), day.toByte(), hour.toByte(), minute.toByte(), second.toByte(),
+            if (is24h) 0x00 else 0x01
         )
 
     // ---- Live steps (0x09) ----

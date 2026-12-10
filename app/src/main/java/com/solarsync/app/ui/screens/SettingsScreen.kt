@@ -1,5 +1,7 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.ui.LocalIs24Hour
+import com.solarsync.app.ui.clockFormat
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -394,7 +396,10 @@ private fun WatchCard(state: SettingsState, actions: SettingsActions) {
             onSelect = actions::setMetric
         )
         SettingsDivider()
-        SwitchRow("24-hour time", state.is24h, actions::setIs24h)
+        SwitchRow(
+            "24-hour time", state.is24h, actions::setIs24h,
+            subtitle = "Times in the app. Sending it to the watch is experimental."
+        )
         SettingsDivider()
         SwitchRow("Raise to wake", state.liftWrist, actions::setLiftWrist, subtitle = "Turns the screen on when you lift your wrist")
         SettingsDivider()
@@ -459,7 +464,7 @@ private fun RemindersCard(state: SettingsState, actions: SettingsActions) {
     SettingsCard("Reminders") {
         SwitchRow(
             "Move reminder", state.inactivityReminder, actions::setInactivityReminder,
-            subtitle = "09:00–21:00, after an hour with no steps"
+            subtitle = if (LocalIs24Hour.current) "09:00–21:00, after an hour with no steps" else "9 AM–9 PM, after an hour with no steps"
         )
     }
 }
@@ -534,7 +539,7 @@ private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
             } else {
                 ActionRow(
                     "Sync now", onClick = actions::syncHealthNow,
-                    subtitle = healthSyncText(ui.lastSyncAt)
+                    subtitle = healthSyncText(ui.lastSyncAt, clockFormat())
                 )
             }
         }
@@ -552,11 +557,11 @@ private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
     }
 }
 
-private val HEALTH_SYNC_CLOCK = DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.ENGLISH)
+private val HEALTH_SYNC_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 
-private fun healthSyncText(lastSyncAt: Long?): String =
+private fun healthSyncText(lastSyncAt: Long?, clock: DateTimeFormatter): String =
     if (lastSyncAt == null) "Never synced yet"
-    else "Last sync ${HEALTH_SYNC_CLOCK.format(Instant.ofEpochMilli(lastSyncAt).atZone(ZoneId.systemDefault()))}"
+    else Instant.ofEpochMilli(lastSyncAt).atZone(ZoneId.systemDefault()).let { "Last sync ${HEALTH_SYNC_DAY.format(it)}, ${clock.format(it)}" }
 
 @Composable
 private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onForget: () -> Unit) {

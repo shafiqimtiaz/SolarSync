@@ -119,6 +119,7 @@ class SensorRepository @Inject constructor(
     private val widgetTrigger = Channel<Unit>(Channel.CONFLATED)
 
     init {
+        connectionManager.use24HourClock = settings.is24h.value
         scope.launch {
             rawPacketDao.deleteOlderThan(System.currentTimeMillis() - RAW_PACKET_RETENTION_MS)
             rawPacketDao.trimToNewest(RAW_PACKET_MAX_ROWS)
@@ -241,6 +242,10 @@ class SensorRepository @Inject constructor(
     }
 
     private fun pushSettings(w: WatchSettings) {
+        if (connectionManager.watchModel.value == WatchModel.LS05_1 && connectionManager.use24HourClock != w.is24h) {
+            connectionManager.use24HourClock = w.is24h
+            connectionManager.syncTime()
+        }
         // LS02-only commands (user info 0x05, display format 0x01, HR monitoring 0x18).
         // No LS05-1 equivalents are published, so nothing is pushed to an LS05-1.
         if (connectionManager.watchModel.value != WatchModel.LS02) return

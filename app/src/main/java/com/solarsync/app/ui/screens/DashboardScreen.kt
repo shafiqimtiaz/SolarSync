@@ -1,5 +1,6 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.ui.clockFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -607,7 +608,7 @@ private fun WorkoutsToday(
                 val end = w.endTime
                 ValueRow(
                     primary = w.sportName,
-                    secondary = "Started ${formatTime(w.startTime, WORKOUT_TIME)}",
+                    secondary = "Started ${formatTime(w.startTime, clockFormat())}",
                     value = if (end == null) "In progress" else durationText(((end - w.startTime) / 60_000L).toInt().coerceAtLeast(0))
                 )
             }
@@ -672,4 +673,3 @@ private fun EmptyDashboard(
     }
 }
 
-private val WORKOUT_TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm")

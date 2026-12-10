@@ -1,5 +1,7 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.ui.clockSecondsFormat
+import com.solarsync.app.ui.clockFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -114,8 +116,8 @@ fun BatteryContent(
                                 color = BatteryColor,
                                 minSpan = 10f,
                                 xLabels = listOf(
-                                    formatTime(ordered.first().timestamp, CHART_TIME),
-                                    formatTime(ordered.last().timestamp, CHART_TIME)
+                                    formatTime(ordered.first().timestamp, clockFormat()),
+                                    formatTime(ordered.last().timestamp, clockFormat())
                                 )
                             )
                         }
@@ -128,7 +130,7 @@ fun BatteryContent(
                     rowContentType = "reading"
                 ) { battery ->
                     ValueRow(
-                        primary = formatTime(battery.timestamp),
+                        primary = formatTime(battery.timestamp, clockSecondsFormat()),
                         value = "${battery.percent}%",
                         valueColor = if (battery.percent < 20) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                     )
@@ -141,4 +143,3 @@ fun BatteryContent(
 private fun formatHours(hours: Float): String =
     if (hours >= 48f) "${(hours / 24f).toInt()} d" else "${hours.toInt()} h"
 
-private val CHART_TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm")

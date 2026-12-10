@@ -857,6 +857,9 @@ class HaylouConnectionManager(private val context: Context) {
         writeToData(Ls05Protocol.buildBind(ls05UserId()), "bind", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
     }
 
+    /** Clock format sent with the LS05-1 time frame (see [Ls05Protocol.buildTime]). */
+    @Volatile var use24HourClock: Boolean = true
+
     fun syncTime() {
         val cal = java.util.Calendar.getInstance()
         val year = cal.get(java.util.Calendar.YEAR)
@@ -868,7 +871,7 @@ class HaylouConnectionManager(private val context: Context) {
 
         when (_watchModel.value) {
             WatchModel.LS05_1 -> writeToData(
-                Ls05Protocol.buildTime(year, month, day, hour, min, sec), "time sync",
+                Ls05Protocol.buildTime(year, month, day, hour, min, sec, use24HourClock), "time sync",
                 Ls05Protocol.maxPayloadBytes(negotiatedMtu)
             )
             WatchModel.LS02 -> {

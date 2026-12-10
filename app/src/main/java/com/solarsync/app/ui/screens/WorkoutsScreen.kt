@@ -1,5 +1,6 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.ui.clockFormat
 import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -263,9 +264,9 @@ internal fun elapsedText(seconds: Long): String {
     else String.format(Locale.ENGLISH, "%d:%02d", m, s)
 }
 
-internal fun workoutWhen(startMs: Long, today: LocalDate): String {
+internal fun workoutWhen(startMs: Long, today: LocalDate, clock: DateTimeFormatter): String {
     val start = Instant.ofEpochMilli(startMs).atZone(ZoneId.systemDefault())
-    val time = start.format(WORKOUT_CLOCK)
+    val time = start.format(clock)
     val day = start.toLocalDate()
     return when (day) {
         today -> "Today, $time"
@@ -289,7 +290,7 @@ internal fun WorkoutCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(summary.workout.sportName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    workoutWhen(summary.workout.startTime, today),
+                    workoutWhen(summary.workout.startTime, today, clockFormat()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -332,7 +333,7 @@ fun WorkoutDetailContent(
         Column {
             Text(summary.workout.sportName, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                workoutWhen(summary.workout.startTime, today),
+                workoutWhen(summary.workout.startTime, today, clockFormat()),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -358,8 +359,8 @@ fun WorkoutDetailContent(
                 color = HeartColor,
                 height = 160.dp,
                 xLabels = listOf(
-                    formatTime(hr.first().timestamp, WORKOUT_CLOCK),
-                    formatTime(end, WORKOUT_CLOCK)
+                    formatTime(hr.first().timestamp, clockFormat()),
+                    formatTime(end, clockFormat())
                 )
             )
         } else {
@@ -384,4 +385,3 @@ fun WorkoutDetailContent(
     }
 }
 
-private val WORKOUT_CLOCK = DateTimeFormatter.ofPattern("HH:mm")
