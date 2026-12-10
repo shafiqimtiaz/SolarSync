@@ -772,6 +772,10 @@ class HaylouConnectionManager(private val context: Context) {
                 data[0] == wait.first.toByte() && data[1] == wait.second.toByte()
             ) {
                 wait.third.complete(data)
+            } else if (wait == null && charUuid == CHAR_DATA_NOTIFY && data.size >= 2 &&
+                data[0] == Ls05Protocol.CMD_WATCH_FACE.toByte() && data[1] == 0x03.toByte()
+            ) {
+                watchStoppedUpload = data
             }
         }
 
@@ -1078,6 +1082,8 @@ class HaylouConnectionManager(private val context: Context) {
 
     private var pendingFace: ByteArray? = null
     @Volatile private var uploadJob: Job? = null
+    /** A `1a 03 ..` the watch sent on its own while chunks were still going out. */
+    @Volatile private var watchStoppedUpload: ByteArray? = null
     /** (command byte, sub-command byte, reply) the upload is waiting for on 6002. */
     @Volatile private var uploadReplyWait: Triple<Int, Int, CompletableDeferred<ByteArray>>? = null
 
@@ -1113,13 +1119,13 @@ class HaylouConnectionManager(private val context: Context) {
         uploadJob?.cancel()
     }
 
-    fun startWatchFaceUpload() {
+    fun startWatchFaceUpload(header: Ls05Protocol.FaceChunkHeader, sendSize: Boolean, slow: Boolean) {
         val file = pendingFace ?: return
         if (uploadJob?.isActive == true) return
         uploadJob = scope.launch {
             try {
                 _uploadFrames.value = emptyList()
-                _uploadState.value = runWatchFaceUpload(file)
+                _uploadState.value = runWatchFaceUpload(file, header, sendSize, slow)
             } catch (e: CancellationException) {
                 _uploadState.value = WatchFaceUploadState.Failed("Cancelled. No further data was sent.")
                 throw e
@@ -1128,6 +1134,8 @@ class HaylouConnectionManager(private val context: Context) {
             }
         }
     }
+
+    private val SLOW_FACE_CHUNK_PACING_MS = 150L
 
     private fun uploadConnected() = gatt != null && _connectionState.value == ConnectionState.Connected
 
@@ -1144,7 +1152,12 @@ class HaylouConnectionManager(private val context: Context) {
         }
     }
 
-    private suspend fun runWatchFaceUpload(file: ByteArray): WatchFaceUploadState {
+    private suspend fun runWatchFaceUpload(
+        file: ByteArray,
+        header: Ls05Protocol.FaceChunkHeader,
+        sendSize: Boolean,
+        slow: Boolean
+    ): WatchFaceUploadState {
         fun fail(reason: String): WatchFaceUploadState {
             debugLog.info("Watch-face upload failed: $reason")
             return WatchFaceUploadState.Failed(reason)
@@ -1161,21 +1174,29 @@ class HaylouConnectionManager(private val context: Context) {
         val max = _watchFaceInfo.value?.maxSizeBytes ?: return fail("The watch did not report its face size limit.")
         if (file.size > max) return fail("The file is ${file.size} bytes; the watch accepts at most $max.")
         val chunks = Ls05Protocol.buildWatchFaceChunks(
-            file, Ls05Protocol.watchFaceChunkPayload(negotiatedMtu)
+            file, Ls05Protocol.watchFaceChunkPayload(negotiatedMtu), header
         )
+        debugLog.info("Watch-face upload: ${file.size} bytes, ${chunks.size} chunks, header ${header.name}, size in start: $sendSize, slow: $slow")
         if (chunks.size > 0xFFFF) return fail("The file needs more chunks than the 2-byte index can count.")
 
         val startReply = awaitReply(Ls05Protocol.CMD_WATCH_FACE, 0x02, 5_000) {
-            writeToData(Ls05Protocol.buildWatchFaceUploadStart(), "watch-face upload start", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+            writeToData(
+                Ls05Protocol.buildWatchFaceUploadStart(if (sendSize) file.size else null),
+                "watch-face upload start", Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+            )
         } ?: return fail("The watch did not accept the upload start.")
         debugLog.info("Watch-face upload start reply: ${startReply.toSpacedHex()}")
 
+        watchStoppedUpload = null
         chunks.forEachIndexed { i, chunk ->
+            watchStoppedUpload?.let {
+                return fail("The watch stopped the transfer after $i of ${chunks.size} chunks with ${it.toSpacedHex()}.")
+            }
             if (!uploadConnected()) return fail("The connection dropped after $i of ${chunks.size} chunks.")
             _uploadState.value = WatchFaceUploadState.Sending(i, chunks.size)
             enqueue(GattOp.Write(writer, chunk, "watch-face chunk ${i + 1}/${chunks.size}"))
             awaitQueueIdle()
-            delay(20)
+            delay(if (slow) SLOW_FACE_CHUNK_PACING_MS else Ls05Protocol.FACE_CHUNK_PACING_MS)
         }
         if (!uploadConnected()) return fail("The connection dropped before the last step.")
 
