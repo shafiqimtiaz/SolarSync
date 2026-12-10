@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,11 +18,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import android.content.Intent
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.data.entity.SleepFrameEntity
@@ -74,12 +78,14 @@ fun SleepScreen(
     val frameCount by viewModel.frameCount.collectAsStateWithLifecycle()
     val nights by viewModel.nights.collectAsStateWithLifecycle()
     val canFetch by viewModel.canFetch.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     SleepContent(
         nights = nights,
         frames = frames,
         frameCount = frameCount,
         canFetch = canFetch,
         onFetch = viewModel::fetchFromWatch,
+        onShare = { shareFrames(context, frames) },
         onBack = onBack
     )
 }
@@ -91,6 +97,7 @@ fun SleepContent(
     frameCount: Int,
     canFetch: Boolean,
     onFetch: () -> Unit,
+    onShare: () -> Unit,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now()
@@ -130,8 +137,15 @@ fun SleepContent(
             }
             item(key = "week", contentType = "card") { WeekCard(nights, today) }
             item(key = "fetch", contentType = "action") {
-                Button(onClick = onFetch, enabled = canFetch, modifier = Modifier.fillMaxWidth()) {
-                    Text("Fetch from watch")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onFetch, enabled = canFetch, modifier = Modifier.fillMaxWidth()) {
+                        Text("Fetch from watch")
+                    }
+                    if (frames.isNotEmpty()) {
+                        OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) {
+                            Text("Share raw frames")
+                        }
+                    }
                 }
             }
             item(key = "raw", contentType = "card") {
@@ -282,4 +296,17 @@ private fun WeekCard(nights: List<SleepNight>, today: LocalDate) {
             }
         }
     }
+}
+
+private fun shareFrames(context: Context, frames: List<SleepFrameEntity>) {
+    val zone = ZoneId.systemDefault()
+    val text = frames.asReversed().joinToString("\n") {
+        "${Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDateTime()} ${it.hex}"
+    }
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "SolarSync sleep frames")
+        putExtra(Intent.EXTRA_TEXT, "Time zone: $zone\n$text")
+    }
+    context.startActivity(Intent.createChooser(intent, "Share sleep frames"))
 }
