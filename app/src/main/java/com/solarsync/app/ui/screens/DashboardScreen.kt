@@ -20,6 +20,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -227,7 +239,7 @@ fun DashboardContent(
                 date = date,
                 topActions = {
                     IconButton(onClick = onNavigateToSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Color.White.copy(alpha = 0.85f))
+                        Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = LocalHeroInk.current)
                     }
                 },
                 chip = {
@@ -399,7 +411,7 @@ private fun SyncStatusText(isSyncing: Boolean, lastSyncMs: Long, nowProvider: ()
             else -> "Pull down to sync"
         },
         style = MaterialTheme.typography.labelMedium,
-        color = Color.White.copy(alpha = 0.75f),
+        color = LocalHeroInk.current.copy(alpha = 0.75f),
         modifier = modifier
     )
 }
@@ -473,12 +485,20 @@ private fun RingsSection(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        val rays = LocalHeroRays.current
+        val spin by rememberInfiniteTransition(label = "sun").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 90_000, easing = LinearEasing)),
+            label = "rays"
+        )
         ActivityRings(
             rings = listOf(RingSpec(goalProgress(steps, stepGoal), StepsColor)),
             description = "${formatCount(steps)} of ${formatCount(stepGoal)} steps",
             modifier = Modifier
                 .widthIn(max = 240.dp)
                 .fillMaxWidth(0.7f)
+                .drawBehind { drawSun(rays, spin) }
                 .clip(CircleShape)
                 .clickable(onClickLabel = "Open steps", onClick = onClick)
         ) {
@@ -486,12 +506,12 @@ private fun RingsSection(
                 FitText(
                     text = formatCount(steps),
                     style = MaterialTheme.typography.displayMedium.copy(fontSize = 44.sp),
-                    color = Color.White
+                    color = Ink
                 )
                 Text(
                     text = "of ${formatCount(stepGoal)} steps",
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = InkSoft,
                     textAlign = TextAlign.Center
                 )
             }
@@ -499,8 +519,8 @@ private fun RingsSection(
         Spacer(Modifier.height(12.dp))
         Text(
             text = "$distance $distanceUnit · ${formatCount(caloriesKcal(steps, weightKg))} kcal",
-            style = MaterialTheme.typography.labelLarge,
-            color = Color.White.copy(alpha = 0.85f)
+            style = MaterialTheme.typography.titleMedium,
+            color = LocalHeroInk.current
         )
         Spacer(Modifier.height(16.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -510,8 +530,8 @@ private fun RingsSection(
         Spacer(Modifier.height(16.dp))
         Text(
             text = todayInsight(steps, stepGoal, activeMinutes, ACTIVE_MINUTES_GOAL, hour),
-            style = MaterialTheme.typography.bodyLarge,
-            color = Color.White,
+            style = MaterialTheme.typography.headlineSmall,
+            color = LocalHeroInk.current,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -521,17 +541,20 @@ private fun RingsSection(
 private fun GoalBar(label: String, value: String, progress: Float, color: Color, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.9f), modifier = Modifier.weight(1f))
-            Text(value, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1)
+
+            Text(label, style = MaterialTheme.typography.labelMedium, color = LocalHeroInk.current, modifier = Modifier.weight(1f))
+            Text(value, style = MaterialTheme.typography.labelMedium, color = LocalHeroInk.current, maxLines = 1)
         }
         Spacer(Modifier.height(6.dp))
         LinearProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(12.dp)
+                .clip(CircleShape)
+                .border(PopBorder, Ink, CircleShape),
             color = color,
-            trackColor = color.copy(alpha = 0.22f),
+            trackColor = CardPaper,
             gapSize = 0.dp,
             drawStopIndicator = {}
         )
@@ -546,7 +569,7 @@ private fun HeartCard(
 ) {
     SolarCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.Favorite)
+            IconChip(Icons.Rounded.Favorite, color = HeartColor)
             Spacer(Modifier.width(10.dp))
             Text(
                 "Heart rate",
@@ -601,7 +624,7 @@ private fun SleepCard(lastNightAsleepMin: Int?, onClick: (() -> Unit)?) {
         contentPadding = PaddingValues(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.Bedtime)
+            IconChip(Icons.Rounded.Bedtime, color = SleepColor)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("Sleep", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -621,20 +644,20 @@ private fun SleepCard(lastNightAsleepMin: Int?, onClick: (() -> Unit)?) {
 private fun StreakChip(days: Int, modifier: Modifier = Modifier) {
     Surface(
         shape = CircleShape,
-        color = Color.Black.copy(alpha = 0.28f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-        modifier = modifier
+        color = SolarAmber,
+        border = androidx.compose.foundation.BorderStroke(PopBorder, Ink),
+        modifier = modifier.popShadow(CircleShape, 3.dp, Ink)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = Ink, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(5.dp))
             Text(
                 text = "$days-day streak",
                 style = MaterialTheme.typography.labelLarge,
-                color = Color.White,
+                color = Ink,
                 maxLines = 1
             )
         }
@@ -650,7 +673,7 @@ private fun WorkoutsToday(
     SolarCard(modifier = modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(20.dp)) {
         if (workouts.isEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconChip(Icons.Rounded.FitnessCenter)
+                IconChip(Icons.Rounded.FitnessCenter, color = ActiveColor)
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Workouts", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -734,3 +757,26 @@ private fun EmptyDashboard(
     }
 }
 
+private const val SUN_RAYS = 12
+
+/** Sunburst behind the steps ring, an inked ring band and a paper face for the numbers. */
+private fun DrawScope.drawSun(rays: Color, spin: Float) {
+    val r = size.minDimension / 2f
+    val band = size.minDimension * 0.066f
+    val line = PopBorder.toPx()
+    val c = center
+    rotate(spin, c) {
+        val reach = r * 1.26f
+        val wedge = 360f / (SUN_RAYS * 2)
+        for (i in 0 until SUN_RAYS) {
+            drawArc(
+                rays, startAngle = i * wedge * 2f, sweepAngle = wedge, useCenter = true,
+                topLeft = Offset(c.x - reach, c.y - reach), size = Size(reach * 2f, reach * 2f)
+            )
+        }
+    }
+    drawCircle(Paper, r, c)
+    drawCircle(Ink, r, c, style = Stroke(line))
+    drawCircle(CardPaper, r - band, c)
+    drawCircle(Ink, r - band, c, style = Stroke(line))
+}

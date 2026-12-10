@@ -189,7 +189,7 @@ private fun LiveWorkoutCard(startMs: Long, distanceMeters: Double, heartRate: In
     val elapsedSec = ((now - startMs) / 1000).coerceAtLeast(0)
     SolarCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.FitnessCenter, size = 40.dp)
+            IconChip(Icons.Rounded.FitnessCenter, size = 40.dp, color = ActiveColor)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -228,7 +228,7 @@ private fun LiveWorkoutCard(startMs: Long, distanceMeters: Double, heartRate: In
 private fun StartWorkoutCard(onStart: () -> Unit, permissionDenied: Boolean) {
     SolarCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.FitnessCenter, size = 40.dp)
+            IconChip(Icons.Rounded.FitnessCenter, size = 40.dp, color = ActiveColor)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -285,7 +285,7 @@ internal fun WorkoutCard(
     val stats = summary.stats
     SolarCard(modifier = modifier.fillMaxWidth(), onClick = onClick) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.FitnessCenter, size = 40.dp)
+            IconChip(Icons.Rounded.FitnessCenter, size = 40.dp, color = ActiveColor)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(summary.workout.sportName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)

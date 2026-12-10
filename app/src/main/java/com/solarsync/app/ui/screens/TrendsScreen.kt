@@ -228,7 +228,7 @@ private fun ReportDivider() {
 @Composable
 private fun ReportRow(icon: ImageVector, color: Color, label: String, value: String, sentence: String?) {
     Row(verticalAlignment = if (sentence == null) Alignment.CenterVertically else Alignment.Top) {
-        IconChip(icon)
+        IconChip(icon, color = color)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.Bottom) {

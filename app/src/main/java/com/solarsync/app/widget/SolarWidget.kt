@@ -43,10 +43,10 @@ import com.solarsync.app.domain.formatCount
 import com.solarsync.app.domain.goalProgress
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
-import com.solarsync.app.ui.theme.DarkSurface
+import com.solarsync.app.ui.theme.CardPaper
 import com.solarsync.app.ui.theme.SolarOrange
-import com.solarsync.app.ui.theme.TextPrimary
-import com.solarsync.app.ui.theme.TextSecondary
+import com.solarsync.app.ui.theme.Ink
+import com.solarsync.app.ui.theme.InkSoft
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -108,13 +108,13 @@ class SolarWidgetReceiver : GlanceAppWidgetReceiver() {
 
 @androidx.compose.runtime.Composable
 private fun WidgetContent(data: WidgetData) {
-    val primary = ColorProvider(TextPrimary)
-    val secondary = ColorProvider(TextSecondary)
+    val primary = ColorProvider(Ink)
+    val secondary = ColorProvider(InkSoft)
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .background(ColorProvider(DarkSurface))
+            .background(ColorProvider(CardPaper))
             .cornerRadius(24.dp)
             .padding(10.dp)
             .clickable(actionStartActivity(Intent(LocalContext.current, MainActivity::class.java))),

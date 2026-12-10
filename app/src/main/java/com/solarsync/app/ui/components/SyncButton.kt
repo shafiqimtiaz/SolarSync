@@ -1,5 +1,7 @@
 package com.solarsync.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -22,7 +24,11 @@ fun SyncButton(
         onClick = onClick,
         enabled = !isSyncing,
         shape = CircleShape,
-        modifier = modifier.minimumInteractiveComponentSize().heightIn(min = if (compact) 40.dp else 52.dp),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .popShadow(CircleShape, 3.dp, MaterialTheme.colorScheme.outline)
+            .heightIn(min = if (compact) 40.dp else 52.dp),
+        border = BorderStroke(PopBorder, MaterialTheme.colorScheme.outline),
         contentPadding = PaddingValues(horizontal = if (compact) 16.dp else 24.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,

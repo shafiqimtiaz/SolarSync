@@ -23,6 +23,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import com.solarsync.app.ui.components.PopBorder
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.fadeIn
@@ -108,9 +111,12 @@ fun SolarBottomBar(
     onTabClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ink = MaterialTheme.colorScheme.outline
     ShortNavigationBar(
-        modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer
+        modifier = modifier.drawBehind {
+            drawLine(ink, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = PopBorder.toPx())
+        },
+        containerColor = MaterialTheme.colorScheme.background
     ) {
         tabs.forEach { tab ->
             val selected = tab.route == selectedTab
@@ -120,9 +126,9 @@ fun SolarBottomBar(
                 icon = { Icon(tab.icon, contentDescription = null) },
                 label = { Text(tab.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 colors = ShortNavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColorTopIconPosition = MaterialTheme.colorScheme.primary,
-                    selectedIndicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
+                    selectedTextColorTopIconPosition = MaterialTheme.colorScheme.onSurface,
+                    selectedIndicatorColor = MaterialTheme.colorScheme.secondary,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )

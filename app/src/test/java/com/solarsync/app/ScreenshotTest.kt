@@ -55,7 +55,7 @@ import com.solarsync.app.repository.SensorRepository.TodayStats
 import com.solarsync.app.ui.Routes
 import com.solarsync.app.ui.SolarBottomBar
 import com.solarsync.app.ui.screens.*
-import com.solarsync.app.ui.theme.DeepSpace
+import com.solarsync.app.ui.theme.Paper
 import com.solarsync.app.ui.theme.SolarSyncTheme
 import org.junit.Rule
 import org.junit.Test
@@ -183,7 +183,7 @@ class ScreenshotTest {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
                 SolarSyncTheme(dynamicColor = false) {
-                    Column(modifier = Modifier.fillMaxSize().background(DeepSpace)) { content() }
+                    Column(modifier = Modifier.fillMaxSize().background(Paper)) { content() }
                 }
             }
         }
@@ -657,7 +657,7 @@ class ScreenshotTest {
         CameraRemoteContent(
             granted = true, message = "Photo saved in Pictures/SolarSync.", capturing = false,
             onTakePhoto = {}, onBack = {},
-            preview = { Box(modifier = Modifier.fillMaxSize().background(DeepSpace)) }
+            preview = { Box(modifier = Modifier.fillMaxSize().background(Paper)) }
         )
     }
 

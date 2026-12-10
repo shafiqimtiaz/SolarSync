@@ -1,6 +1,15 @@
 package com.solarsync.app.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.translate
+import com.solarsync.app.ui.theme.Ink
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -36,31 +45,66 @@ import androidx.compose.ui.unit.sp
 
 val ScreenGutter = 16.dp
 
+/** How far a card's hard shadow sits below and to the right of it. */
+val PopShadow = 4.dp
+val PopBorder = 2.dp
+
+/** A solid, offset copy of [shape] behind the element: the flat "sticker" shadow used across the app. */
+fun Modifier.popShadow(shape: Shape, offset: Dp, color: Color): Modifier = drawBehind {
+    if (offset <= 0.dp) return@drawBehind
+    val o = offset.toPx()
+    val outline = shape.createOutline(size, layoutDirection, this)
+    translate(o, o) { drawOutline(outline, color) }
+}
+
 @Composable
 fun SolarCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // Flat neutral surfaces with no outline: depth comes from the step between background and surface.
+    // Ink outline and a hard shadow. A tappable card sinks into its shadow while pressed.
     val shape = MaterialTheme.shapes.large
-    val surface = MaterialTheme.colorScheme.surfaceContainer
+    val ink = MaterialTheme.colorScheme.outline
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val lift by animateDpAsState(if (pressed) 0.dp else PopShadow, label = "lift")
+    val placed = modifier
+        .padding(end = PopShadow, bottom = PopShadow)
+        .offset(PopShadow - lift, PopShadow - lift)
+        .popShadow(shape, lift, ink)
+    val border = BorderStroke(PopBorder, ink)
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.padding(contentPadding), content = content)
     }
     if (onClick != null) {
-        Surface(onClick = onClick, modifier = modifier, shape = shape, color = surface, content = body)
+        Surface(
+            onClick = onClick, modifier = placed, shape = shape, color = containerColor, border = border,
+            interactionSource = interaction, content = body
+        )
     } else {
-        Surface(modifier = modifier, shape = shape, color = surface, content = body)
+        Surface(modifier = placed, shape = shape, color = containerColor, border = border, content = body)
     }
 }
 
 @Composable
-fun IconChip(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 36.dp) {
-    // One glyph style everywhere, in the secondary text colour: colour belongs to the data, not the chrome.
-    Box(modifier = modifier.size(size * 0.55f), contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxSize())
+fun IconChip(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    color: Color = MaterialTheme.colorScheme.primary
+) {
+    // A round sticker: the metric's colour, an ink rim and an ink glyph.
+    Box(
+        modifier = modifier
+            .size(size)
+            .background(color, CircleShape)
+            .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(size * 0.55f))
     }
 }
 
@@ -99,7 +143,7 @@ fun StatTile(
 ) {
     SolarCard(modifier = modifier, onClick = onClick, contentPadding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(icon)
+            IconChip(icon, color = color)
             Spacer(Modifier.width(10.dp))
             Text(
                 text = label,
@@ -250,7 +294,7 @@ fun EmptyStateCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            IconChip(icon, size = 64.dp)
+            IconChip(icon, size = 64.dp, color = color)
             Spacer(Modifier.height(16.dp))
             Text(
                 text = title,

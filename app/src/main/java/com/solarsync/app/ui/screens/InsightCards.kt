@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.solarsync.app.ui.theme.ActiveColor
 import com.solarsync.app.domain.WeekInsight
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.ui.components.*
@@ -47,7 +48,7 @@ internal fun WeekZonesCard(state: InsightsUiState) {
 internal fun HighlightsCard(state: InsightsUiState, week: WeekInsight) {
     SolarCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.EmojiEvents, size = 32.dp)
+            IconChip(Icons.Rounded.EmojiEvents, size = 32.dp, color = ActiveColor)
             Spacer(Modifier.width(10.dp))
             SectionTitle("Highlights")
         }

@@ -80,7 +80,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val is24h: StateFlow<Boolean> = _is24h.asStateFlow()
     fun setIs24h(v: Boolean) = put(_is24h, v) { putBoolean(IS_24H, v) }
 
-    private val _useWallpaperColors = MutableStateFlow(prefs.getBoolean(USE_WALLPAPER_COLORS, true))
+    private val _useWallpaperColors = MutableStateFlow(prefs.getBoolean(USE_WALLPAPER_COLORS, false))
     val useWallpaperColors: StateFlow<Boolean> = _useWallpaperColors.asStateFlow()
     fun setUseWallpaperColors(v: Boolean) = put(_useWallpaperColors, v) { putBoolean(USE_WALLPAPER_COLORS, v) }
 

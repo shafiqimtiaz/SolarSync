@@ -138,7 +138,7 @@ private fun MetricEntry(
 ) {
     SolarCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(icon, size = 44.dp)
+            IconChip(icon, size = 44.dp, color = color)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

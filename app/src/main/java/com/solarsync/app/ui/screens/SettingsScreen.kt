@@ -111,7 +111,7 @@ data class SettingsState(
     val hrLowAlert: Int = 0,
     /** The watch buzzes when it loses the phone. */
     val lostWarning: Boolean = false,
-    val useWallpaperColors: Boolean = true
+    val useWallpaperColors: Boolean = false
 )
 
 /** What the Settings screen can do. Every function defaults to doing nothing (previews, tests). */

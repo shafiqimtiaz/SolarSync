@@ -20,6 +20,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.solarsync.app.ui.theme.ActiveColor
 import com.solarsync.app.domain.MacroAction
 import com.solarsync.app.domain.Rule
 import com.solarsync.app.domain.RuleActionKind
@@ -201,7 +202,7 @@ fun AutomationContent(
 private fun RuleCard(rule: Rule, onEdit: () -> Unit, onEnabledChange: (Boolean) -> Unit) {
     SolarCard(modifier = Modifier.fillMaxWidth(), onClick = onEdit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.Bolt, size = 36.dp)
+            IconChip(Icons.Rounded.Bolt, size = 36.dp, color = ActiveColor)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

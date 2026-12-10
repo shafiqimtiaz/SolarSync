@@ -46,7 +46,7 @@ fun HeadlineMetricCard(
 ) {
     SolarCard(modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(icon, size = 40.dp)
+            IconChip(icon, size = 40.dp, color = color)
             Spacer(Modifier.width(12.dp))
             Text(
                 text = label,
@@ -127,7 +127,8 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
         CardSegment.Single -> RoundedCornerShape(radius)
     }
     val surface = MaterialTheme.colorScheme.surfaceContainer
-    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val borderColor = MaterialTheme.colorScheme.outline
+    val closesCard = segment == CardSegment.Last || segment == CardSegment.Single
     Column(
         modifier = modifier
             // The host list spaces its items by LIST_SPACING; give that gap back so slices touch inside one card.
@@ -137,9 +138,12 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
                 layout(placeable.width, (placeable.height - gap).coerceAtLeast(0)) { placeable.place(0, 0) }
             }
             .fillMaxWidth()
+            .padding(end = PopShadow, bottom = if (closesCard) PopShadow else 0.dp)
+            // Each slice casts its own copy of the hard shadow; the next slice's surface covers the overlap.
+            .popShadow(shape, PopShadow, borderColor)
             .background(surface, shape)
             .drawWithCache {
-                val stroke = 1.dp.toPx()
+                val stroke = PopBorder.toPx()
                 val half = stroke / 2f
                 val r = radius.toPx()
                 val w = size.width
