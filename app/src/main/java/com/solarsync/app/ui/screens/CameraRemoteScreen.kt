@@ -124,21 +124,25 @@ private fun CameraPreview(viewModel: CameraViewModel, modifier: Modifier = Modif
     val previewView = remember { PreviewView(context) }
     val imageCapture = remember(lensFacing) { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
 
-    DisposableEffect(lensFacing, lifecycleOwner) {
+    var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    LaunchedEffect(Unit) {
         val future = ProcessCameraProvider.getInstance(context)
-        future.addListener({
-            val provider = future.get()
+        future.addListener({ provider = future.get() }, ContextCompat.getMainExecutor(context))
+    }
+    DisposableEffect(provider, lensFacing, lifecycleOwner) {
+        val p = provider
+        if (p != null) {
             val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
             try {
-                provider.unbindAll()
-                provider.bindToLifecycle(
+                p.unbindAll()
+                p.bindToLifecycle(
                     lifecycleOwner, CameraSelector.Builder().requireLensFacing(lensFacing).build(), preview, imageCapture
                 )
             } catch (e: Exception) {
                 Toast.makeText(context, "Camera unavailable: ${e.message}", Toast.LENGTH_LONG).show()
             }
-        }, ContextCompat.getMainExecutor(context))
-        onDispose { if (future.isDone) future.get().unbindAll() }
+        }
+        onDispose { p?.unbindAll() }
     }
 
     val takePhoto by rememberUpdatedState { capture(context, imageCapture) }

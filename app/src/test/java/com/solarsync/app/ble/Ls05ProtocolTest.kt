@@ -350,8 +350,63 @@ class Ls05ProtocolTest {
             listOf(WatchAction(WatchAction.Kind.PREVIOUS)),
             Ls05Protocol.parse6002(b(0x12, 0x09))
         )
-        assertNull(Ls05Protocol.parse6002(b(0x12, 0x0A))) // probably volume: not guessed
+        assertEquals(listOf(WatchAction(WatchAction.Kind.VOLUME_UP)), Ls05Protocol.parse6002(b(0x12, 0x0D)))
+        assertEquals(listOf(WatchAction(WatchAction.Kind.VOLUME_DOWN)), Ls05Protocol.parse6002(b(0x12, 0x0E)))
         assertNull(Ls05Protocol.parse6002(b(0x12, 0x02))) // LS02 hang-up is not an LS05-1 key
+    }
+
+    @Test fun findPhoneState() {
+        val start = listOf(WatchAction(WatchAction.Kind.FIND_PHONE))
+        val stop = listOf(WatchAction(WatchAction.Kind.STOP_FIND_PHONE))
+        assertEquals(start, Ls05Protocol.parse6002(b(0x12, 0x0A)))
+        assertEquals(start, Ls05Protocol.parse6002(b(0x12, 0x0A, 0x01)))
+        assertEquals(stop, Ls05Protocol.parse6002(b(0x12, 0x0A, 0x00)))
+        assertEquals(start, Ls05Protocol.parse6002(b(0x12, 0x0A, 0x00, 0x01)))
+        assertEquals(stop, Ls05Protocol.parse6002(b(0x12, 0x0A, 0x01, 0x00)))
+    }
+
+    @Test fun cameraShutter() {
+        assertEquals(listOf(WatchAction(WatchAction.Kind.CAMERA_SHUTTER)), Ls05Protocol.parse6002(b(0x0E, 0x02)))
+        assertNull(Ls05Protocol.parse6002(b(0x0E, 0x01)))
+        assertNull(Ls05Protocol.parse6002(b(0x0E)))
+    }
+
+    @Test fun findWatchFramesAndAcks() {
+        assertArrayEquals(b(0x06, 0, 0, 0, 0x01, 0x02, 0x07, 0x01), Ls05Protocol.buildFindWatch(true))
+        assertArrayEquals(b(0x06, 0, 0, 0, 0, 0, 0, 0), Ls05Protocol.buildFindWatch(false))
+        assertEquals(emptyList<SensorData>(), Ls05Protocol.parse6002(b(0x06, 0x00, 0x00, 0x00)))
+        assertEquals(emptyList<SensorData>(), Ls05Protocol.parse6002(b(0x06)))
+    }
+
+    @Test fun sedentaryReminderFrame() {
+        assertArrayEquals(
+            b(0x14, 1, 60, 0x02, 0x05, 0, 0, 9, 0, 18, 30, 1),
+            Ls05Protocol.buildSedentaryReminder(true, 60, 9, 0, 18, 30, true)
+        )
+        assertArrayEquals(
+            b(0x14, 0, 45, 0x02, 0x05, 0, 0, 8, 15, 17, 0, 0),
+            Ls05Protocol.buildSedentaryReminder(false, 45, 8, 15, 17, 0, false)
+        )
+        assertEquals(emptyList<SensorData>(), Ls05Protocol.parse6002(b(0x14, 0x01)))
+    }
+
+    @Test fun doNotDisturbFrame() {
+        assertArrayEquals(b(0x15, 0, 22, 0, 7, 30, 1), Ls05Protocol.buildDoNotDisturb(true, 22, 0, 7, 30))
+        assertArrayEquals(b(0x15, 0, 22, 0, 7, 0, 0), Ls05Protocol.buildDoNotDisturb(false, 22, 0, 7, 0))
+        assertEquals(emptyList<SensorData>(), Ls05Protocol.parse6002(b(0x15, 0x00)))
+    }
+
+    @Test fun profileCarriesHeartRateAlertsAndLostWarning() {
+        val p = Ls05Protocol.buildUserProfile(
+            170, 70, 5, 8000, true, 30, true, 2, true, hrHigh = 140, hrLow = 45, lostWarning = true
+        )
+        assertEquals(140, p[11].toInt() and 0xFF)
+        assertEquals(1, p[15].toInt())
+        assertEquals(45, p[18].toInt() and 0xFF)
+        val off = Ls05Protocol.buildUserProfile(170, 70, 5, 8000, true, 30, true, 2, true)
+        assertEquals(255, off[11].toInt() and 0xFF)
+        assertEquals(0, off[15].toInt())
+        assertEquals(0, off[18].toInt())
     }
 
     @Test fun subscribeHelloAndUnknown() {

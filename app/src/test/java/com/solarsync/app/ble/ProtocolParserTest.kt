@@ -91,7 +91,7 @@ class ProtocolParserTest {
         assertEquals(listOf(WatchAction(WatchAction.Kind.PREVIOUS)), LsProtocol.parseData(b(0x12, 0x09)))
         assertEquals(listOf(WatchAction(WatchAction.Kind.HANG_UP)), LsProtocol.parseData(b(0x12, 0x02)))
         assertNull(LsProtocol.parseGeneral(b(0xD1, 0x55)))
-        assertEquals(5, k.size)
+        assertEquals(9, k.size)
     }
 
     @Test fun sport() {
