@@ -17,6 +17,8 @@ import com.solarsync.app.ble.GattCharInfo
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.LogEntry
 import com.solarsync.app.ble.SavedDevice
+import com.solarsync.app.ble.SensorData
+import com.solarsync.app.ble.WatchFaceUploadState
 import com.solarsync.app.data.entity.BatteryEntity
 import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
@@ -408,7 +410,8 @@ class ScreenshotTest {
         drainPerHour = 0.4f,
         timeLeft = "About 8 days left",
         firmware = "RH208DV000924",
-        lastSyncMs = millis(14, 2)
+        lastSyncMs = millis(14, 2),
+        watchFace = SensorData.WatchFaceInfo(plateId = 3, width = 240, height = 240, type = 1, maxSizeBytes = 1_048_576)
     )
 
     private fun insightsState(): InsightsUiState {
@@ -453,11 +456,13 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
     fun watch() = capture("watch") {
         Framed(Routes.WATCH) {
             WatchContent(
-                watchState, onBack = {}, onOpenHealth = {}, onSync = {},
+                watchState.copy(upload = WatchFaceUploadState.FileChosen("aurora_240.bin", 183_296)),
+                onBack = {}, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
+                onChooseFile = {}, onSendFace = {}, onCancelUpload = {},
                 onConnect = {}, onDisconnect = {}, onForget = {},
                 nowProvider = { millis(14, 10) }
             )
