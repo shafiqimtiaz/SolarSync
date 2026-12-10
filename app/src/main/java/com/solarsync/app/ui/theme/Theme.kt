@@ -67,7 +67,8 @@ private val PopColorScheme = lightColorScheme(
     surfaceContainer = CardPaper,
     surfaceContainerHigh = PaperDeep,
     surfaceContainerHighest = PaperDeep,
-    outline = Ink,
+    outline = Color(0xFFDDCBB3),
+    scrim = Ink.copy(alpha = 0.10f),
     outlineVariant = Rule,
     error = Color(0xFFD92D20),
     onError = Color.White
@@ -85,7 +86,7 @@ private fun bricolage(weight: FontWeight, opticalSize: Float) = Font(
     )
 )
 
-private val Chunky = FontFamily(bricolage(FontWeight.ExtraBold, 96f), bricolage(FontWeight.Bold, 48f))
+private val Chunky = FontFamily(bricolage(FontWeight.Bold, 72f), bricolage(FontWeight.SemiBold, 36f))
 
 @OptIn(ExperimentalTextApi::class)
 private fun onest(weight: FontWeight) = Font(
@@ -99,13 +100,13 @@ private val Onest = FontFamily(onest(FontWeight.Normal), onest(FontWeight.Medium
 private const val FIGURES = "lnum, pnum"
 
 private val SolarTypography = Typography(
-    displayLarge = TextStyle(fontFamily = Chunky, fontSize = 68.sp, lineHeight = 68.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-2).sp, fontFeatureSettings = FIGURES),
-    displayMedium = TextStyle(fontFamily = Chunky, fontSize = 52.sp, lineHeight = 54.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.5).sp, fontFeatureSettings = FIGURES),
-    displaySmall = TextStyle(fontFamily = Chunky, fontSize = 36.sp, lineHeight = 40.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp, fontFeatureSettings = FIGURES),
-    headlineLarge = TextStyle(fontFamily = Chunky, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp),
-    headlineMedium = TextStyle(fontFamily = Chunky, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
-    headlineSmall = TextStyle(fontFamily = Chunky, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, fontFeatureSettings = FIGURES),
-    titleLarge = TextStyle(fontFamily = Chunky, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, fontFeatureSettings = FIGURES),
+    displayLarge = TextStyle(fontFamily = Chunky, fontSize = 68.sp, lineHeight = 68.sp, fontWeight = FontWeight.Bold, letterSpacing = (-2).sp, fontFeatureSettings = FIGURES),
+    displayMedium = TextStyle(fontFamily = Chunky, fontSize = 52.sp, lineHeight = 54.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp, fontFeatureSettings = FIGURES),
+    displaySmall = TextStyle(fontFamily = Chunky, fontSize = 36.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp, fontFeatureSettings = FIGURES),
+    headlineLarge = TextStyle(fontFamily = Chunky, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
+    headlineMedium = TextStyle(fontFamily = Chunky, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+    headlineSmall = TextStyle(fontFamily = Chunky, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, fontFeatureSettings = FIGURES),
+    titleLarge = TextStyle(fontFamily = Chunky, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, fontFeatureSettings = FIGURES),
     titleMedium = TextStyle(fontFamily = Onest, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
     titleSmall = TextStyle(fontFamily = Onest, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
     bodyLarge = TextStyle(fontFamily = Onest, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
@@ -120,7 +121,7 @@ private val SolarShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(22.dp),
+    large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
@@ -133,8 +134,12 @@ enum class ThemeMode(val label: String) {
     }
 }
 
-/** The app's accent: buttons, switches, the selected tab and other controls. Metric colours stay fixed. */
+/**
+ * The app's accent: buttons, switches, the selected tab and other controls. Metric colours stay fixed.
+ * [SYSTEM] takes the phone's own accent (Android 12+) and falls back to [SUN] on older phones.
+ */
 enum class Accent(val label: String, val color: Color) {
+    SYSTEM("System", SolarOrange),
     SUN("Sun", SolarOrange),
     SUNFLOWER("Sunflower", SolarAmber),
     BUBBLEGUM("Bubblegum", Color(0xFFFF6FB5)),
@@ -178,25 +183,25 @@ private val NightColorScheme = darkColorScheme(
     surfaceContainer = NightCard,
     surfaceContainerHigh = NightDeep,
     surfaceContainerHighest = NightDeep,
-    outline = Cream,
+    outline = Color(0xFF4A3F36),
+    scrim = Color.Black.copy(alpha = 0.40f),
     outlineVariant = NightRule,
     error = Color(0xFFFF6B5E),
     onError = Ink
 )
 
-private fun ColorScheme.withAccent(accent: Color, dark: Boolean): ColorScheme = copy(
+private fun ColorScheme.withAccent(accent: Color, onAccent: Color, dark: Boolean): ColorScheme = copy(
     primary = accent,
-    onPrimary = Ink,
+    onPrimary = onAccent,
     primaryContainer = if (dark) lerp(NightCard, accent, 0.35f) else lerp(CardPaper, accent, 0.45f),
     onPrimaryContainer = if (dark) Cream else Ink,
     secondary = accent,
-    onSecondary = Ink
+    onSecondary = onAccent
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SolarSyncTheme(
-    dynamicColor: Boolean = false,
     themeMode: ThemeMode = ThemeMode.LIGHT,
     accent: Accent = Accent.SUN,
     content: @Composable () -> Unit
@@ -206,15 +211,15 @@ fun SolarSyncTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val base = if (dark) NightColorScheme else PopColorScheme
+    val colorScheme = if (accent == Accent.SYSTEM && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // Only the accent comes from the phone; the paper surfaces stay.
         val context = LocalContext.current
-        if (dark) {
-            dynamicDarkColorScheme(context).copy(outline = Cream, onSurface = Cream, onBackground = Cream)
-        } else {
-            dynamicLightColorScheme(context).copy(outline = Ink, onSurface = Ink, onBackground = Ink)
-        }
+        val system = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        base.withAccent(system.primary, system.onPrimary, dark)
     } else {
-        (if (dark) NightColorScheme else PopColorScheme).withAccent(accent.color, dark)
+        val color = if (accent == Accent.SYSTEM) Accent.SUN.color else accent.color
+        base.withAccent(color, Ink, dark)
     }
     MaterialExpressiveTheme(
         colorScheme = colorScheme,

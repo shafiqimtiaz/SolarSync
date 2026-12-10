@@ -140,7 +140,7 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
             .fillMaxWidth()
             .padding(end = PopShadow, bottom = if (closesCard) PopShadow else 0.dp)
             // Each slice casts its own copy of the hard shadow; the next slice's surface covers the overlap.
-            .popShadow(shape, PopShadow, borderColor)
+            .popShadow(shape, PopShadow, MaterialTheme.colorScheme.scrim)
             .background(surface, shape)
             .drawWithCache {
                 val stroke = PopBorder.toPx()

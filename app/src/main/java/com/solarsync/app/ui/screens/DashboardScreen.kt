@@ -552,7 +552,7 @@ private fun GoalBar(label: String, value: String, progress: Float, color: Color,
                 .fillMaxWidth()
                 .height(12.dp)
                 .clip(CircleShape)
-                .border(PopBorder, Ink, CircleShape),
+                .border(PopBorder, Ink.copy(alpha = 0.15f), CircleShape),
             color = color,
             trackColor = CardPaper,
             gapSize = 0.dp,
@@ -645,8 +645,8 @@ private fun StreakChip(days: Int, modifier: Modifier = Modifier) {
     Surface(
         shape = CircleShape,
         color = SolarAmber,
-        border = androidx.compose.foundation.BorderStroke(PopBorder, Ink),
-        modifier = modifier.popShadow(CircleShape, 3.dp, Ink)
+        border = androidx.compose.foundation.BorderStroke(PopBorder, Ink.copy(alpha = 0.12f)),
+        modifier = modifier.popShadow(CircleShape, PopShadow, Ink.copy(alpha = 0.12f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -776,7 +776,7 @@ private fun DrawScope.drawSun(rays: Color, spin: Float) {
         }
     }
     drawCircle(Paper, r, c)
-    drawCircle(Ink, r, c, style = Stroke(line))
+    drawCircle(Ink.copy(alpha = 0.15f), r, c, style = Stroke(line))
     drawCircle(CardPaper, r - band, c)
-    drawCircle(Ink, r - band, c, style = Stroke(line))
+    drawCircle(Ink.copy(alpha = 0.15f), r - band, c, style = Stroke(line))
 }

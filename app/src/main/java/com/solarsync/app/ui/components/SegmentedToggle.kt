@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -42,7 +43,7 @@ fun <T> SegmentedToggle(
         modifier = modifier
             .fillMaxWidth()
             .padding(end = PopShadow, bottom = PopShadow)
-            .popShadow(CircleShape, PopShadow, ink)
+            .popShadow(CircleShape, PopShadow, MaterialTheme.colorScheme.scrim)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .border(PopBorder, ink, CircleShape)
@@ -58,7 +59,6 @@ fun <T> SegmentedToggle(
                     .heightIn(min = 44.dp)
                     .clip(CircleShape)
                     .background(fill)
-                    .then(if (checked) Modifier.border(PopBorder, ink, CircleShape) else Modifier)
                     .selectable(selected = checked, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(value) })
                     .alpha(if (enabled) 1f else 0.5f),
                 contentAlignment = Alignment.Center
@@ -66,7 +66,7 @@ fun <T> SegmentedToggle(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium),
-                    color = if (checked) Ink else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (checked) contentColorOn(accent) else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     maxLines = 1
                 )
@@ -74,3 +74,6 @@ fun <T> SegmentedToggle(
         }
     }
 }
+
+/** Ink on light fills, white on dark ones (a phone's own accent can be either). */
+fun contentColorOn(fill: Color): Color = if (fill.luminance() > 0.4f) Ink else Color.White

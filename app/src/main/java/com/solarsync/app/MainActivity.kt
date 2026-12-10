@@ -53,7 +53,6 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val is24h by settings.is24h.collectAsStateWithLifecycle()
-            val useWallpaperColors by settings.useWallpaperColors.collectAsStateWithLifecycle()
             val themeMode by settings.themeMode.collectAsStateWithLifecycle()
             val accent by settings.accent.collectAsStateWithLifecycle()
             val dark = when (themeMode) {
@@ -72,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             CompositionLocalProvider(LocalIs24Hour provides is24h) {
-                SolarSyncTheme(dynamicColor = useWallpaperColors, themeMode = themeMode, accent = accent) {
+                SolarSyncTheme(themeMode = themeMode, accent = accent) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         val navController = rememberNavController()
                         SolarSyncNavGraph(navController = navController)

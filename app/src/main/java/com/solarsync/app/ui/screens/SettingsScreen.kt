@@ -1,5 +1,6 @@
 package com.solarsync.app.ui.screens
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.alpha
 import com.solarsync.app.ui.theme.Ink
 import com.solarsync.app.ui.theme.ThemeMode
@@ -118,7 +119,6 @@ data class SettingsState(
     val hrLowAlert: Int = 0,
     /** The watch buzzes when it loses the phone. */
     val lostWarning: Boolean = false,
-    val useWallpaperColors: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accent: Accent = Accent.SUN
 )
@@ -132,7 +132,6 @@ interface SettingsActions {
     fun setStepGoal(v: Int) {}
     fun setMetric(v: Boolean) {}
     fun setIs24h(v: Boolean) {}
-    fun setUseWallpaperColors(v: Boolean) {}
     fun setThemeMode(v: ThemeMode) {}
     fun setAccent(v: Accent) {}
     fun setLiftWrist(v: Boolean) {}
@@ -198,7 +197,6 @@ fun SettingsScreen(
     val stepGoal by s.stepGoal.collectAsStateWithLifecycle()
     val metric by s.metric.collectAsStateWithLifecycle()
     val is24h by s.is24h.collectAsStateWithLifecycle()
-    val useWallpaperColors by s.useWallpaperColors.collectAsStateWithLifecycle()
     val themeMode by s.themeMode.collectAsStateWithLifecycle()
     val accent by s.accent.collectAsStateWithLifecycle()
     val liftWrist by s.liftWrist.collectAsStateWithLifecycle()
@@ -257,7 +255,6 @@ fun SettingsScreen(
         hrHighAlert = hrHighAlert,
         hrLowAlert = hrLowAlert,
         lostWarning = lostWarning,
-        useWallpaperColors = useWallpaperColors,
         themeMode = themeMode,
         accent = accent
     )
@@ -271,7 +268,6 @@ fun SettingsScreen(
             override fun setStepGoal(v: Int) = s.setStepGoal(v)
             override fun setMetric(v: Boolean) = s.setMetric(v)
             override fun setIs24h(v: Boolean) = s.setIs24h(v)
-            override fun setUseWallpaperColors(v: Boolean) = s.setUseWallpaperColors(v)
             override fun setThemeMode(v: ThemeMode) = s.setThemeMode(v)
             override fun setAccent(v: Accent) = s.setAccent(v)
             override fun setLiftWrist(v: Boolean) = s.setLiftWrist(v)
@@ -499,31 +495,29 @@ private fun AppearanceCard(state: SettingsState, actions: SettingsActions) {
             onSelect = actions::setThemeMode
         )
         SettingsDivider()
-        AccentRow(
-            selected = state.accent,
-            onSelect = actions::setAccent,
-            enabled = !state.useWallpaperColors
-        )
-        SettingsDivider()
-        SwitchRow(
-            "Wallpaper colours", state.useWallpaperColors, actions::setUseWallpaperColors,
-            subtitle = "Match the app to your wallpaper (Android 12+). Replaces the accent colour."
-        )
+        AccentRow(selected = state.accent, onSelect = actions::setAccent)
     }
 }
 
+/** System is offered only where the phone has an accent to give (Android 12+). */
+private val accentChoices: List<Accent> =
+    Accent.entries.filter { it != Accent.SYSTEM || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S }
+
+private val SystemSwatch = Brush.sweepGradient(
+    listOf(Color(0xFFFF6B1A), Color(0xFFFFC727), Color(0xFF3DDC97), Color(0xFF4DB8FF), Color(0xFFA98BFF), Color(0xFFFF6FB5), Color(0xFFFF6B1A))
+)
+
 @Composable
-private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit, enabled: Boolean) {
-    val ink = MaterialTheme.colorScheme.outline
+private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
+    val ring = MaterialTheme.colorScheme.onSurface
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.4f)
             .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
         Text("Accent", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         Text(
-            if (enabled) selected.label else "Off while wallpaper colours are on",
+            if (selected == Accent.SYSTEM) "System: matches your phone's colours" else selected.label,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -532,26 +526,23 @@ private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit, enabled: Boo
             modifier = Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Accent.entries.forEach { accent ->
+            accentChoices.forEach { accent ->
                 val chosen = accent == selected
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .popShadow(CircleShape, if (chosen) 0.dp else 3.dp, ink)
+                        .size(40.dp)
+                        .then(if (chosen) Modifier.border(2.dp, ring, CircleShape) else Modifier)
+                        .padding(if (chosen) 4.dp else 0.dp)
                         .clip(CircleShape)
-                        .background(accent.color)
-                        .border(if (chosen) 4.dp else PopBorder, ink, CircleShape)
-                        .selectable(
-                            selected = chosen,
-                            enabled = enabled,
-                            role = Role.RadioButton,
-                            onClick = { onSelect(accent) }
+                        .then(
+                            if (accent == Accent.SYSTEM) Modifier.background(SystemSwatch) else Modifier.background(accent.color)
                         )
+                        .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(accent) })
                         .semantics { contentDescription = "${accent.label} accent" },
                     contentAlignment = Alignment.Center
                 ) {
                     if (chosen) {
-                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Ink, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
                     }
                 }
             }

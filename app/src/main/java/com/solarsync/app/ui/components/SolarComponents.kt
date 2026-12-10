@@ -46,8 +46,8 @@ import androidx.compose.ui.unit.sp
 val ScreenGutter = 16.dp
 
 /** How far a card's hard shadow sits below and to the right of it. */
-val PopShadow = 4.dp
-val PopBorder = 2.dp
+val PopShadow = 3.dp
+val PopBorder = 1.dp
 
 /** A solid, offset copy of [shape] behind the element: the flat "sticker" shadow used across the app. */
 fun Modifier.popShadow(shape: Shape, offset: Dp, color: Color): Modifier = drawBehind {
@@ -65,16 +65,17 @@ fun SolarCard(
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // Ink outline and a hard shadow. A tappable card sinks into its shadow while pressed.
+    // A soft outline and a faint offset shadow. A tappable card sinks into its shadow while pressed.
     val shape = MaterialTheme.shapes.large
     val ink = MaterialTheme.colorScheme.outline
+    val shadow = MaterialTheme.colorScheme.scrim
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val lift by animateDpAsState(if (pressed) 0.dp else PopShadow, label = "lift")
     val placed = modifier
         .padding(end = PopShadow, bottom = PopShadow)
         .offset(PopShadow - lift, PopShadow - lift)
-        .popShadow(shape, lift, ink)
+        .popShadow(shape, lift, shadow)
     val border = BorderStroke(PopBorder, ink)
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.padding(contentPadding), content = content)
@@ -96,12 +97,11 @@ fun IconChip(
     size: Dp = 36.dp,
     color: Color = MaterialTheme.colorScheme.primary
 ) {
-    // A round sticker: the metric's colour, an ink rim and an ink glyph.
+    // A round sticker: the metric's colour and an ink glyph.
     Box(
         modifier = modifier
             .size(size)
-            .background(color, CircleShape)
-            .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
+            .background(color, CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(size * 0.55f))

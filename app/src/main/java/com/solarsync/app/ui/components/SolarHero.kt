@@ -89,7 +89,7 @@ fun SolarHero(
                 val line = Stroke(width = PopBorder.toPx())
                 onDrawBehind {
                     drawPath(sky, phase.sky)
-                    drawPath(wave, ink, style = line)
+                    drawPath(wave, ink.copy(alpha = 0.6f), style = line)
                 }
             }
             .statusBarsPadding()
@@ -130,10 +130,10 @@ fun ConnectionChip(
     Surface(
         shape = CircleShape,
         color = CardPaper,
-        border = BorderStroke(PopBorder, Ink),
+        border = BorderStroke(PopBorder, Ink.copy(alpha = 0.12f)),
         modifier = modifier
             .minimumInteractiveComponentSize() // 48 dp touch target around the 36 dp pill
-            .popShadow(CircleShape, 3.dp, Ink)
+            .popShadow(CircleShape, PopShadow, Ink.copy(alpha = 0.12f))
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
     ) {

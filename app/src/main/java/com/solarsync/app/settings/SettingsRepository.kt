@@ -82,15 +82,15 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val is24h: StateFlow<Boolean> = _is24h.asStateFlow()
     fun setIs24h(v: Boolean) = put(_is24h, v) { putBoolean(IS_24H, v) }
 
-    private val _useWallpaperColors = MutableStateFlow(prefs.getBoolean(USE_WALLPAPER_COLORS, false))
-    val useWallpaperColors: StateFlow<Boolean> = _useWallpaperColors.asStateFlow()
-    fun setUseWallpaperColors(v: Boolean) = put(_useWallpaperColors, v) { putBoolean(USE_WALLPAPER_COLORS, v) }
-
     private val _themeMode = MutableStateFlow(ThemeMode.from(prefs.getString(THEME_MODE, null)))
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
     fun setThemeMode(v: ThemeMode) = put(_themeMode, v) { putString(THEME_MODE, v.name) }
 
-    private val _accent = MutableStateFlow(Accent.from(prefs.getString(ACCENT, null)))
+    // Anyone who had the old "Wallpaper colours" switch on starts on the System accent.
+    private val _accent = MutableStateFlow(
+        prefs.getString(ACCENT, null)?.let(Accent::from)
+            ?: if (prefs.getBoolean(USE_WALLPAPER_COLORS, false)) Accent.SYSTEM else Accent.SUN
+    )
     val accent: StateFlow<Accent> = _accent.asStateFlow()
     fun setAccent(v: Accent) = put(_accent, v) { putString(ACCENT, v.name) }
 
