@@ -24,12 +24,21 @@ android {
         getByName("debug") {
             storeFile = file("debug.keystore")
         }
-        // Same key as debug on purpose: the app is sideloaded and must install over existing copies.
+        // CI can supply a real key through the environment. Otherwise the build falls back to the
+        // debug key on purpose: the app is sideloaded and must install over existing copies.
         create("release") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            val envStore = System.getenv("SOLARSYNC_KEYSTORE")
+            if (!envStore.isNullOrBlank()) {
+                storeFile = file(envStore)
+                storePassword = System.getenv("SOLARSYNC_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SOLARSYNC_KEY_ALIAS")
+                keyPassword = System.getenv("SOLARSYNC_KEY_PASSWORD")
+            } else {
+                storeFile = file("debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 
