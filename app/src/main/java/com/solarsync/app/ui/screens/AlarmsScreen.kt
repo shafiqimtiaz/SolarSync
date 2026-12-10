@@ -28,8 +28,6 @@ import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.ui.LocalIs24Hour
 import com.solarsync.app.ui.clockFormat
 import com.solarsync.app.ui.components.*
-import com.solarsync.app.ui.theme.SolarAmber
-import com.solarsync.app.ui.theme.SolarOrange
 import com.solarsync.app.viewmodel.AlarmsUiState
 import com.solarsync.app.viewmodel.AlarmsViewModel
 import java.time.DayOfWeek
@@ -51,7 +49,7 @@ fun AlarmsContent(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Alarms", subtitle = "LS05 WATCH", accent = SolarAmber, onBack = onBack)
+        ScreenHeader(title = "Alarms", subtitle = "LS05 WATCH", accent = MaterialTheme.colorScheme.secondary, onBack = onBack)
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
@@ -124,7 +122,7 @@ private fun AlarmCard(number: Int, alarm: AlarmSlot, onChange: (AlarmSlot) -> Un
                 modifier = Modifier.semantics { contentDescription = "Alarm $number on" },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = SolarOrange
+                    checkedTrackColor = MaterialTheme.colorScheme.primary
                 )
             )
         }
@@ -166,12 +164,12 @@ private fun DayChip(label: String, selected: Boolean, onClick: () -> Unit) {
         onClick = onClick,
         label = { Text(label) },
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = SolarOrange.copy(alpha = 0.22f),
+            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
             selectedLabelColor = MaterialTheme.colorScheme.onSurface
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = true, selected = selected,
-            selectedBorderColor = SolarOrange.copy(alpha = 0.6f)
+            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
         )
     )
 }

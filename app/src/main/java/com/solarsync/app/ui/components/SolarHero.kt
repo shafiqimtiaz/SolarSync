@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.solarsync.app.ui.theme.DeepSpace
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -57,7 +56,8 @@ fun SolarHero(
     content: @Composable ColumnScope.() -> Unit = {}
 ) {
     val phase = dayPhaseFor(hour)
-    val skyBrush = remember(phase) { Brush.verticalGradient(listOf(phase.top, phase.mid, DeepSpace)) }
+    val background = MaterialTheme.colorScheme.background
+    val skyBrush = remember(phase, background) { Brush.verticalGradient(listOf(phase.top, phase.mid, background)) }
     Column(
         modifier = modifier
             .fillMaxWidth()

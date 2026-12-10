@@ -47,7 +47,6 @@ import com.solarsync.app.health.nearbyPermissions
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.BatteryColor
 import com.solarsync.app.ui.theme.SolarAmber
-import com.solarsync.app.ui.theme.TextSecondary
 import com.solarsync.app.viewmodel.ConnectionHealthViewModel
 import com.solarsync.app.viewmodel.HealthEvent
 
@@ -170,7 +169,7 @@ fun ConnectionHealthContent(
     watchName: String? = null
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Connection health", accent = TextSecondary, onBack = onBack)
+        ScreenHeader(title = "Connection health", accent = MaterialTheme.colorScheme.onSurfaceVariant, onBack = onBack)
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 32.dp),
@@ -275,10 +274,11 @@ private fun StatusChip(label: String, color: Color) {
     )
 }
 
+@Composable
 private fun statusColor(status: HealthStatus) = when (status) {
     HealthStatus.ON -> BatteryColor
     HealthStatus.OFF -> SolarAmber
-    else -> TextSecondary
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 /** What a row says. Plain wording: why it matters, in one line. */

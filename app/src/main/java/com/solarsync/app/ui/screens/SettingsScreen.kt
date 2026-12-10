@@ -4,6 +4,7 @@ import com.solarsync.app.ui.LocalIs24Hour
 import com.solarsync.app.ui.clockFormat
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,8 +52,6 @@ import com.solarsync.app.health.HealthConnectUi
 import com.solarsync.app.health.healthSummary
 import com.solarsync.app.settings.AppEntry
 import com.solarsync.app.ui.components.*
-import com.solarsync.app.ui.theme.SolarOrange
-import com.solarsync.app.ui.theme.TextSecondary
 import com.solarsync.app.viewmodel.SettingsViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -111,7 +110,8 @@ data class SettingsState(
     val hrHighAlert: Int = 0,
     val hrLowAlert: Int = 0,
     /** The watch buzzes when it loses the phone. */
-    val lostWarning: Boolean = false
+    val lostWarning: Boolean = false,
+    val useWallpaperColors: Boolean = true
 )
 
 /** What the Settings screen can do. Every function defaults to doing nothing (previews, tests). */
@@ -123,6 +123,7 @@ interface SettingsActions {
     fun setStepGoal(v: Int) {}
     fun setMetric(v: Boolean) {}
     fun setIs24h(v: Boolean) {}
+    fun setUseWallpaperColors(v: Boolean) {}
     fun setLiftWrist(v: Boolean) {}
     fun setScreenTimeout(v: Int) {}
     fun setHrMonitoring(v: Boolean) {}
@@ -186,6 +187,7 @@ fun SettingsScreen(
     val stepGoal by s.stepGoal.collectAsStateWithLifecycle()
     val metric by s.metric.collectAsStateWithLifecycle()
     val is24h by s.is24h.collectAsStateWithLifecycle()
+    val useWallpaperColors by s.useWallpaperColors.collectAsStateWithLifecycle()
     val liftWrist by s.liftWrist.collectAsStateWithLifecycle()
     val screenTimeout by s.screenTimeoutSec.collectAsStateWithLifecycle()
     val hrMonitoring by s.hrMonitoring.collectAsStateWithLifecycle()
@@ -241,7 +243,8 @@ fun SettingsScreen(
         sedentarySkipLunch = sedentary.skipLunch,
         hrHighAlert = hrHighAlert,
         hrLowAlert = hrLowAlert,
-        lostWarning = lostWarning
+        lostWarning = lostWarning,
+        useWallpaperColors = useWallpaperColors
     )
 
     val actions = remember(viewModel, onOpenDebug, onOpenHealth) {
@@ -253,6 +256,7 @@ fun SettingsScreen(
             override fun setStepGoal(v: Int) = s.setStepGoal(v)
             override fun setMetric(v: Boolean) = s.setMetric(v)
             override fun setIs24h(v: Boolean) = s.setIs24h(v)
+            override fun setUseWallpaperColors(v: Boolean) = s.setUseWallpaperColors(v)
             override fun setLiftWrist(v: Boolean) = s.setLiftWrist(v)
             override fun setScreenTimeout(v: Int) = s.setScreenTimeoutSec(v)
             override fun setHrMonitoring(v: Boolean) = s.setHrMonitoring(v)
@@ -383,7 +387,7 @@ fun SettingsContent(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Settings", accent = TextSecondary, onBack = onBack)
+        ScreenHeader(title = "Settings", accent = MaterialTheme.colorScheme.onSurfaceVariant, onBack = onBack)
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f),
@@ -392,6 +396,9 @@ fun SettingsContent(
         ) {
             item(key = "ProfileCard", contentType = "card") { ProfileCard(state, actions) }
             item(key = "GoalsCard", contentType = "card") { GoalsCard(state, actions) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                item(key = "AppearanceCard", contentType = "card") { AppearanceCard(state, actions) }
+            }
             item(key = "WatchCard", contentType = "card") { WatchCard(state, actions, onPickLanguage = { showLanguages = true }) }
             item(key = "WatchAlertsCard", contentType = "card") { WatchAlertsCard(state, actions) }
             item(key = "NotificationsCard", contentType = "card") { NotificationsCard(state, actions, onPickApps = { showApps = true }) }
@@ -442,7 +449,7 @@ private fun GoalsCard(state: SettingsState, actions: SettingsActions) {
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Daily step goal", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                Text("${formatCount(state.stepGoal)} steps", style = MaterialTheme.typography.titleMedium, color = SolarOrange, modifier = Modifier.padding(start = 8.dp))
+                Text("${formatCount(state.stepGoal)} steps", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp))
             }
             // Follows the finger locally and saves once on release, instead of writing preferences on every step.
             var dragValue by remember(state.stepGoal) { mutableFloatStateOf(state.stepGoal.toFloat()) }
@@ -454,14 +461,24 @@ private fun GoalsCard(state: SettingsState, actions: SettingsActions) {
                 valueRange = 2000f..20000f,
                 steps = 35,
                 colors = SliderDefaults.colors(
-                    thumbColor = SolarOrange,
-                    activeTrackColor = SolarOrange,
-                    inactiveTrackColor = SolarOrange.copy(alpha = 0.2f),
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
                     activeTickColor = Color.Transparent,
                     inactiveTickColor = Color.Transparent
                 )
             )
         }
+    }
+}
+
+@Composable
+private fun AppearanceCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Appearance") {
+        SwitchRow(
+            "Wallpaper colours", state.useWallpaperColors, actions::setUseWallpaperColors,
+            subtitle = "Match the app to your wallpaper (Android 12+)"
+        )
     }
 }
 
@@ -550,7 +567,7 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions, on
                 title = "Allow notification access",
                 subtitle = "Android needs your OK before SolarSync can read notifications. Opens Android settings.",
                 onClick = actions::openNotificationAccess,
-                titleColor = SolarOrange
+                titleColor = MaterialTheme.colorScheme.primary
             )
         }
         if (state.forwardNotifications) {
@@ -764,7 +781,7 @@ private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
                 ActionRow(
                     "Allow access", onClick = actions::requestHealthAccess,
                     subtitle = "Health Connect asks you to allow writing heart rate, steps and sleep.",
-                    titleColor = SolarOrange
+                    titleColor = MaterialTheme.colorScheme.primary
                 )
             } else {
                 ActionRow(
@@ -955,7 +972,7 @@ private fun AppRow(app: AppEntry, checked: Boolean, onToggle: () -> Unit) {
         Checkbox(
             checked = checked,
             onCheckedChange = null,
-            colors = CheckboxDefaults.colors(checkedColor = SolarOrange, checkmarkColor = MaterialTheme.colorScheme.onPrimary)
+            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary, checkmarkColor = MaterialTheme.colorScheme.onPrimary)
         )
     }
 }

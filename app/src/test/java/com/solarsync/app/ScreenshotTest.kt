@@ -182,7 +182,7 @@ class ScreenshotTest {
         composeRule.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
-                SolarSyncTheme {
+                SolarSyncTheme(dynamicColor = false) {
                     Column(modifier = Modifier.fillMaxSize().background(DeepSpace)) { content() }
                 }
             }

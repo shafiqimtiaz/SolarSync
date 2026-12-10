@@ -80,6 +80,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val is24h: StateFlow<Boolean> = _is24h.asStateFlow()
     fun setIs24h(v: Boolean) = put(_is24h, v) { putBoolean(IS_24H, v) }
 
+    private val _useWallpaperColors = MutableStateFlow(prefs.getBoolean(USE_WALLPAPER_COLORS, true))
+    val useWallpaperColors: StateFlow<Boolean> = _useWallpaperColors.asStateFlow()
+    fun setUseWallpaperColors(v: Boolean) = put(_useWallpaperColors, v) { putBoolean(USE_WALLPAPER_COLORS, v) }
+
     private val _liftWrist = MutableStateFlow(prefs.getBoolean(LIFT_WRIST, true))
     val liftWrist: StateFlow<Boolean> = _liftWrist.asStateFlow()
     fun setLiftWrist(v: Boolean) = put(_liftWrist, v) { putBoolean(LIFT_WRIST, v) }
@@ -284,6 +288,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val STEP_GOAL = "step_goal"
         const val METRIC = "metric"
         const val IS_24H = "is_24h"
+        const val USE_WALLPAPER_COLORS = "use_wallpaper_colors"
         const val LIFT_WRIST = "lift_wrist"
         const val SCREEN_TIMEOUT_SEC = "screen_timeout_sec"
         const val HR_MONITORING = "hr_monitoring"

@@ -21,7 +21,6 @@ import com.solarsync.app.ble.describe
 import com.solarsync.app.domain.relativeTimeText
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.BatteryColor
-import com.solarsync.app.ui.theme.SolarOrange
 import com.solarsync.app.viewmodel.WatchUiState
 import com.solarsync.app.viewmodel.WatchViewModel
 
@@ -70,7 +69,7 @@ fun MoreContent(
     nowProvider: () -> Long = System::currentTimeMillis
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "More", subtitle = "SOLARSYNC", accent = SolarOrange)
+        ScreenHeader(title = "More", subtitle = "SOLARSYNC", accent = MaterialTheme.colorScheme.primary)
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
