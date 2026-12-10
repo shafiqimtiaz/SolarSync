@@ -1,27 +1,43 @@
 package com.solarsync.app.ui.screens
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
+import com.solarsync.app.ble.WatchFaceUploadState
 import com.solarsync.app.ble.describe
 import com.solarsync.app.domain.relativeTimeText
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.BatteryColor
 import com.solarsync.app.viewmodel.WatchUiState
 import com.solarsync.app.viewmodel.WatchViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
@@ -31,12 +47,25 @@ fun WatchScreen(
     viewModel: WatchViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val (name, bytes) = withContext(Dispatchers.IO) { readFile(context, uri) }
+                viewModel.chooseWatchFaceFile(name, bytes)
+            }
+        }
+    }
     WatchContent(
         state = state,
         onBack = onBack,
         onOpenHealth = onOpenHealth,
         onSync = viewModel::syncNow,
         onReadWatchFace = viewModel::readWatchFace,
+        onChooseFile = { picker.launch(arrayOf("*/*")) },
+        onSendFace = viewModel::startWatchFaceUpload,
+        onCancelUpload = viewModel::cancelWatchFaceUpload,
         onConnect = viewModel::connect,
         onDisconnect = viewModel::disconnect,
         onForget = viewModel::forget
@@ -50,6 +79,9 @@ fun WatchContent(
     onOpenHealth: () -> Unit,
     onSync: () -> Unit,
     onReadWatchFace: () -> Unit,
+    onChooseFile: () -> Unit,
+    onSendFace: () -> Unit,
+    onCancelUpload: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onForget: () -> Unit,
@@ -163,6 +195,12 @@ fun WatchContent(
                     }
                 }
             }
+            item(key = "upload", contentType = "card") {
+                FaceUploadCard(
+                    state = state, connected = connected,
+                    onChooseFile = onChooseFile, onSend = onSendFace, onCancel = onCancelUpload
+                )
+            }
             if (state.device != null) {
                 item(key = "forget", contentType = "card") {
                     SettingsCard("Remove") {
@@ -183,4 +221,111 @@ private fun formatBytes(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f))
     bytes >= 1024 -> "${bytes / 1024} KB"
     else -> "$bytes bytes"
+}
+
+@Composable
+private fun FaceUploadCard(
+    state: WatchUiState,
+    connected: Boolean,
+    onChooseFile: () -> Unit,
+    onSend: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val upload = state.upload
+    var confirming by remember { mutableStateOf(false) }
+    val busy = upload is WatchFaceUploadState.Starting || upload is WatchFaceUploadState.Sending ||
+        upload is WatchFaceUploadState.Finishing
+    val caution = "The upload steps are only partly known, so this may not work. " +
+        "If the watch shows a broken face, install a face again with the Haylou app."
+
+    if (confirming && upload is WatchFaceUploadState.FileChosen) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("Send ${upload.name} to the watch?") },
+            text = { Text(caution) },
+            confirmButton = { TextButton(onClick = { confirming = false; onSend() }) { Text("Send") } },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } }
+        )
+    }
+
+    SettingsCard(
+        "Upload a face (experimental)",
+        note = "Sends a face file to the watch exactly as it is. $caution " +
+            "The data header used for each chunk is a guess."
+    ) {
+        if (upload is WatchFaceUploadState.FileChosen) {
+            InfoRow("File", upload.name)
+            SettingsDivider()
+            InfoRow("Size", formatBytes(upload.sizeBytes))
+            SettingsDivider()
+        }
+        if (busy) {
+            val progress = (upload as? WatchFaceUploadState.Sending)
+                ?.let { it.sentChunks / it.totalChunks.toFloat() }
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Text(
+                    when (upload) {
+                        is WatchFaceUploadState.Sending -> "Sending chunk ${upload.sentChunks + 1} of ${upload.totalChunks}"
+                        is WatchFaceUploadState.Finishing -> "Waiting for the watch to finish"
+                        else -> "Waiting for the watch to accept the start"
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                if (progress != null) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+            if (upload is WatchFaceUploadState.Sending) {
+                SettingsDivider()
+                ActionRow("Cancel", onClick = onCancel, showChevron = false)
+            }
+        } else {
+            when (upload) {
+                is WatchFaceUploadState.Done -> InfoRow("The watch answered", upload.replyHex)
+                is WatchFaceUploadState.Failed -> InfoRow("Not sent", upload.reason)
+                else -> Unit
+            }
+            if (upload is WatchFaceUploadState.Done) {
+                Text(
+                    "Check the watch screen. SolarSync cannot tell what this answer means.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                )
+            }
+            if (upload is WatchFaceUploadState.Done || upload is WatchFaceUploadState.Failed) SettingsDivider()
+            ActionRow("Choose file", onClick = onChooseFile, showChevron = false)
+            if (upload is WatchFaceUploadState.FileChosen) {
+                SettingsDivider()
+                if (connected) {
+                    ActionRow("Send to the watch", onClick = { confirming = true }, showChevron = false)
+                } else {
+                    InfoRow("Status", "Connect to the watch to send")
+                }
+            }
+        }
+        if (state.uploadFrames.isNotEmpty()) {
+            SettingsDivider()
+            Text(
+                "Last frames from the watch:\n" + state.uploadFrames.joinToString("\n"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+private fun readFile(context: Context, uri: Uri): Pair<String, ByteArray> {
+    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "face file"
+    val bytes = try {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+    } catch (e: Exception) {
+        ByteArray(0)
+    }
+    return name to bytes
 }

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.SavedDevice
 import com.solarsync.app.ble.SensorData
+import com.solarsync.app.ble.WatchFaceUploadState
 import com.solarsync.app.domain.batteryDrainPerHour
 import com.solarsync.app.domain.batteryTimeLeftText
 import com.solarsync.app.repository.SensorRepository
@@ -33,7 +34,10 @@ data class WatchUiState(
     val firmware: String? = null,
     val lastSyncMs: Long = 0L,
     val isSyncing: Boolean = false,
-    val watchFace: SensorData.WatchFaceInfo? = null
+    val watchFace: SensorData.WatchFaceInfo? = null,
+    val upload: WatchFaceUploadState = WatchFaceUploadState.Idle,
+    /** The last few frames the watch sent while an upload ran. */
+    val uploadFrames: List<String> = emptyList()
 )
 
 @HiltViewModel
@@ -63,13 +67,19 @@ class WatchViewModel @Inject constructor(
         repository.isSyncing
     ) { firmware, lastSync, syncing -> Triple(firmware, lastSync, syncing) }
 
+    private val face = combine(
+        repository.watchFaceInfo,
+        repository.watchFaceUploadState,
+        repository.watchFaceUploadFrames
+    ) { info, upload, frames -> Triple(info, upload, frames) }
+
     val state: StateFlow<WatchUiState> = combine(
         repository.connectionState,
         repository.savedDevice,
         battery,
         details,
-        repository.watchFaceInfo
-    ) { connection, device, b, d, face ->
+        face
+    ) { connection, device, b, d, f ->
         WatchUiState(
             connection = connection,
             device = device,
@@ -80,7 +90,9 @@ class WatchViewModel @Inject constructor(
             firmware = d.first,
             lastSyncMs = d.second,
             isSyncing = d.third,
-            watchFace = face
+            watchFace = f.first,
+            upload = f.second,
+            uploadFrames = f.third
         )
     }.stateIn(viewModelScope, WhileUiSubscribed, WatchUiState())
 
@@ -97,6 +109,10 @@ class WatchViewModel @Inject constructor(
 
     fun syncNow() = repository.syncAllData()
     fun readWatchFace() = repository.queryWatchFace()
+    fun chooseWatchFaceFile(name: String, bytes: ByteArray) = repository.chooseWatchFaceFile(name, bytes)
+    fun clearWatchFaceUpload() = repository.clearWatchFaceUpload()
+    fun startWatchFaceUpload() = repository.startWatchFaceUpload()
+    fun cancelWatchFaceUpload() = repository.cancelWatchFaceUpload()
     fun connect() = repository.connectSaved()
     fun disconnect() = repository.disconnect()
     fun forget() = repository.forgetDevice()

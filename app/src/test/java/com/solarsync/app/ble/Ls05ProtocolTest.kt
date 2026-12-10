@@ -307,4 +307,32 @@ class Ls05ProtocolTest {
         assertEquals(512, Ls05Protocol.maxPayloadBytes(517)) // 517-3, capped at the 512 attribute limit
         assertEquals(1, Ls05Protocol.maxPayloadBytes(0))
     }
+
+    @Test fun watchFaceUploadCommands() {
+        assertArrayEquals(b(0x1A, 0x02), Ls05Protocol.buildWatchFaceUploadStart())
+        assertArrayEquals(b(0x1A, 0x03, 0x00), Ls05Protocol.buildWatchFaceUploadEnd())
+    }
+
+    @Test fun watchFaceChunks() {
+        val file = ByteArray(10) { (it + 1).toByte() }
+        val chunks = Ls05Protocol.buildWatchFaceChunks(file, 4)
+        assertEquals(3, chunks.size)
+        assertArrayEquals(b(0x00, 0x00, 0x04, 1, 2, 3, 4), chunks[0])
+        assertArrayEquals(b(0x00, 0x01, 0x04, 5, 6, 7, 8), chunks[1])
+        assertArrayEquals(b(0x00, 0x02, 0x02, 9, 10), chunks[2])
+        assertArrayEquals(file, chunks.flatMap { it.drop(3) }.toByteArray())
+    }
+
+    @Test fun watchFaceChunkIndexIsBigEndianAndLengthCapped() {
+        val file = ByteArray(300 * 255)
+        val chunks = Ls05Protocol.buildWatchFaceChunks(file, 1000)
+        assertEquals(300, chunks.size)
+        assertEquals(0x01, chunks[299].u8(0))
+        assertEquals(0x2B, chunks[299].u8(1))
+        assertEquals(255, chunks[299].u8(2))
+        assertEquals(258, chunks[0].size)
+        assertTrue(Ls05Protocol.buildWatchFaceChunks(ByteArray(0), 10).isEmpty())
+    }
+
+    private fun ByteArray.u8(i: Int) = this[i].toInt() and 0xFF
 }

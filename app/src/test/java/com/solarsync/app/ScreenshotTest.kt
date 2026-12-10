@@ -18,6 +18,7 @@ import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.LogEntry
 import com.solarsync.app.ble.SavedDevice
 import com.solarsync.app.ble.SensorData
+import com.solarsync.app.ble.WatchFaceUploadState
 import com.solarsync.app.data.entity.BatteryEntity
 import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
@@ -459,7 +460,9 @@ class ScreenshotTest {
     fun watch() = capture("watch") {
         Framed(Routes.WATCH) {
             WatchContent(
-                watchState, onBack = {}, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
+                watchState.copy(upload = WatchFaceUploadState.FileChosen("aurora_240.bin", 183_296)),
+                onBack = {}, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
+                onChooseFile = {}, onSendFace = {}, onCancelUpload = {},
                 onConnect = {}, onDisconnect = {}, onForget = {},
                 nowProvider = { millis(14, 10) }
             )

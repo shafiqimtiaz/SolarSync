@@ -543,6 +543,12 @@ class SensorRepository @Inject constructor(
     fun setAlarm(alarm: AlarmSlot) = connectionManager.setAlarm(alarm)
     fun disableAlarm(slot: Int) = connectionManager.disableAlarm(slot)
     fun queryWatchFace() = connectionManager.queryWatchFace()
+    val watchFaceUploadState = connectionManager.uploadState
+    val watchFaceUploadFrames = connectionManager.uploadFrames
+    fun chooseWatchFaceFile(name: String, bytes: ByteArray) = connectionManager.chooseWatchFaceFile(name, bytes)
+    fun clearWatchFaceUpload() = connectionManager.clearWatchFaceUpload()
+    fun startWatchFaceUpload() = connectionManager.startWatchFaceUpload()
+    fun cancelWatchFaceUpload() = connectionManager.cancelWatchFaceUpload()
     fun retryBind() = connectionManager.bind()
 
     // ---- Weather ----

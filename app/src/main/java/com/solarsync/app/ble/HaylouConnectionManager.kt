@@ -40,6 +40,10 @@ class HaylouConnectionManager(private val context: Context) {
         val CHAR_DATA_WRITE: UUID = UUID.fromString("00006001-0000-1000-8000-00805f9b34fb")
         val CHAR_DATA_NOTIFY: UUID = UUID.fromString("00006002-0000-1000-8000-00805f9b34fb")
 
+        val SERVICE_FACE: UUID = UUID.fromString("000061ff-0000-1000-8000-00805f9b34fb")
+        val CHAR_FACE_WRITE: UUID = UUID.fromString("00006101-0000-1000-8000-00805f9b34fb")
+        val CHAR_FACE_NOTIFY: UUID = UUID.fromString("00006102-0000-1000-8000-00805f9b34fb")
+
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
         private const val PREFS_NAME = "solarsync_prefs"
@@ -72,6 +76,7 @@ class HaylouConnectionManager(private val context: Context) {
     @Volatile private var generalNotifyChar: BluetoothGattCharacteristic? = null
     @Volatile private var dataWriteChar: BluetoothGattCharacteristic? = null
     @Volatile private var dataNotifyChar: BluetoothGattCharacteristic? = null
+    @Volatile private var faceWriteChar: BluetoothGattCharacteristic? = null
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -108,7 +113,7 @@ class HaylouConnectionManager(private val context: Context) {
     val bindState: StateFlow<BindCode?> = _bindState.asStateFlow()
 
     private val _watchFaceInfo = MutableStateFlow<SensorData.WatchFaceInfo?>(null)
-    /** LS05-1 watch-face query reply (0x1A); null until queried. Upload is not implemented. */
+    /** LS05-1 watch-face query reply (0x1A); null until queried. */
     val watchFaceInfo: StateFlow<SensorData.WatchFaceInfo?> = _watchFaceInfo.asStateFlow()
 
     /** Negotiated ATT MTU (default 23 until onMtuChanged reports otherwise). LS05-1 writes
@@ -474,6 +479,7 @@ class HaylouConnectionManager(private val context: Context) {
                 val dataService = gatt.getService(SERVICE_DATA)
                 dataWriteChar = dataService?.getCharacteristic(CHAR_DATA_WRITE)
                 dataNotifyChar = dataService?.getCharacteristic(CHAR_DATA_NOTIFY)
+                faceWriteChar = gatt.getService(SERVICE_FACE)?.getCharacteristic(CHAR_FACE_WRITE)
 
                 // Enable notifications on every notifiable/indicatable characteristic
                 gatt.services.forEach { service ->
@@ -755,6 +761,15 @@ class HaylouConnectionManager(private val context: Context) {
 
     private fun handleIncomingData(charUuid: UUID, data: ByteArray) {
         if (data.isEmpty()) return
+        if (uploadJob?.isActive == true && (charUuid == CHAR_DATA_NOTIFY || charUuid == CHAR_FACE_NOTIFY)) {
+            _uploadFrames.value = (_uploadFrames.value + "${shortUuid(charUuid)}: ${data.toSpacedHex()}").takeLast(5)
+            val wait = uploadReplyWait
+            if (wait != null && charUuid == CHAR_DATA_NOTIFY && data.size >= 2 &&
+                data[0] == wait.first.toByte() && data[1] == wait.second.toByte()
+            ) {
+                wait.third.complete(data)
+            }
+        }
 
         // Route by watch model AND characteristic. LS05-1 speaks only on 6001/6002;
         // 33f2 on an LS05-1 is a config blob, never a command reply. LS02 speaks on
@@ -1029,8 +1044,7 @@ class HaylouConnectionManager(private val context: Context) {
         )
     }
 
-    /** LS05-1 watch-face query (0x1A 0x01). Reply lands in [watchFaceInfo].
-     *  Upload is NOT implemented: the file format is not decoded. */
+    /** LS05-1 watch-face query (0x1A 0x01). Reply lands in [watchFaceInfo]. */
     fun queryWatchFace() {
         if (_watchModel.value != WatchModel.LS05_1) {
             debugLog.info("queryWatchFace() ignored - watch is not LS05-1 (${_watchModel.value})")
@@ -1040,6 +1054,122 @@ class HaylouConnectionManager(private val context: Context) {
             Ls05Protocol.buildWatchFaceQuery(), "watch-face query",
             Ls05Protocol.maxPayloadBytes(negotiatedMtu)
         )
+    }
+
+    // ---- Experimental watch-face upload (1a 02, chunks on 6101, 1a 03 00) ----
+
+    private val _uploadState = MutableStateFlow<WatchFaceUploadState>(WatchFaceUploadState.Idle)
+    val uploadState: StateFlow<WatchFaceUploadState> = _uploadState.asStateFlow()
+
+    private val _uploadFrames = MutableStateFlow<List<String>>(emptyList())
+    /** The last few frames the watch sent on 6002/6102 during the upload. */
+    val uploadFrames: StateFlow<List<String>> = _uploadFrames.asStateFlow()
+
+    private var pendingFace: ByteArray? = null
+    @Volatile private var uploadJob: Job? = null
+    /** (command byte, sub-command byte, reply) the upload is waiting for on 6002. */
+    @Volatile private var uploadReplyWait: Triple<Int, Int, CompletableDeferred<ByteArray>>? = null
+
+    /** Accepts [bytes] for upload if they fit the watch's limit; the contents are never inspected. */
+    fun chooseWatchFaceFile(name: String, bytes: ByteArray) {
+        if (uploadJob?.isActive == true) return
+        val max = _watchFaceInfo.value?.maxSizeBytes
+        pendingFace = null
+        _uploadFrames.value = emptyList()
+        _uploadState.value = when {
+            bytes.isEmpty() -> WatchFaceUploadState.Failed("The file is empty.")
+            max != null && bytes.size > max ->
+                WatchFaceUploadState.Failed("The file is ${bytes.size} bytes; the watch accepts at most $max.")
+            else -> {
+                pendingFace = bytes
+                WatchFaceUploadState.FileChosen(name, bytes.size.toLong())
+            }
+        }
+    }
+
+    fun clearWatchFaceUpload() {
+        if (uploadJob?.isActive == true) return
+        pendingFace = null
+        _uploadState.value = WatchFaceUploadState.Idle
+    }
+
+    fun cancelWatchFaceUpload() {
+        if (uploadJob?.isActive != true) return
+        debugLog.info("Watch-face upload cancelled by the user")
+        uploadJob?.cancel()
+    }
+
+    fun startWatchFaceUpload() {
+        val file = pendingFace ?: return
+        if (uploadJob?.isActive == true) return
+        uploadJob = scope.launch {
+            try {
+                _uploadFrames.value = emptyList()
+                _uploadState.value = runWatchFaceUpload(file)
+            } catch (e: CancellationException) {
+                _uploadState.value = WatchFaceUploadState.Failed("Cancelled. No further data was sent.")
+                throw e
+            } finally {
+                uploadReplyWait = null
+            }
+        }
+    }
+
+    private fun uploadConnected() = gatt != null && _connectionState.value == ConnectionState.Connected
+
+    private suspend fun awaitReply(cmd: Int, sub: Int, timeoutMs: Long, send: () -> Unit): ByteArray? {
+        val reply = CompletableDeferred<ByteArray>()
+        uploadReplyWait = Triple(cmd, sub, reply)
+        send()
+        return withTimeoutOrNull(timeoutMs) { reply.await() }.also { uploadReplyWait = null }
+    }
+
+    private suspend fun awaitQueueIdle() {
+        withTimeoutOrNull(OP_TIMEOUT_MS) {
+            while (synchronized(opLock) { opInFlight || opQueue.isNotEmpty() }) delay(5)
+        }
+    }
+
+    private suspend fun runWatchFaceUpload(file: ByteArray): WatchFaceUploadState {
+        fun fail(reason: String): WatchFaceUploadState {
+            debugLog.info("Watch-face upload failed: $reason")
+            return WatchFaceUploadState.Failed(reason)
+        }
+        if (_watchModel.value != WatchModel.LS05_1) return fail("Only the Haylou Solar LS05 is supported.")
+        if (!uploadConnected()) return fail("The watch is not connected.")
+        val writer = faceWriteChar ?: return fail("The watch has no face upload channel (6101).")
+        _uploadState.value = WatchFaceUploadState.Starting
+
+        if (_watchFaceInfo.value == null) {
+            queryWatchFace()
+            withTimeoutOrNull(5_000) { _watchFaceInfo.filterNotNull().first() }
+        }
+        val max = _watchFaceInfo.value?.maxSizeBytes ?: return fail("The watch did not report its face size limit.")
+        if (file.size > max) return fail("The file is ${file.size} bytes; the watch accepts at most $max.")
+        val chunks = Ls05Protocol.buildWatchFaceChunks(
+            file, Ls05Protocol.maxPayloadBytes(negotiatedMtu) - 3
+        )
+        if (chunks.size > 0xFFFF) return fail("The file needs more chunks than the 2-byte index can count.")
+
+        val startReply = awaitReply(Ls05Protocol.CMD_WATCH_FACE, 0x02, 5_000) {
+            writeToData(Ls05Protocol.buildWatchFaceUploadStart(), "watch-face upload start", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+        } ?: return fail("The watch did not accept the upload start.")
+        debugLog.info("Watch-face upload start reply: ${startReply.toSpacedHex()}")
+
+        chunks.forEachIndexed { i, chunk ->
+            if (!uploadConnected()) return fail("The connection dropped after $i of ${chunks.size} chunks.")
+            _uploadState.value = WatchFaceUploadState.Sending(i, chunks.size)
+            enqueue(GattOp.Write(writer, chunk, "watch-face chunk ${i + 1}/${chunks.size}"))
+            awaitQueueIdle()
+            delay(20)
+        }
+        if (!uploadConnected()) return fail("The connection dropped before the last step.")
+
+        _uploadState.value = WatchFaceUploadState.Finishing
+        val endReply = awaitReply(Ls05Protocol.CMD_WATCH_FACE, 0x03, 10_000) {
+            writeToData(Ls05Protocol.buildWatchFaceUploadEnd(), "watch-face upload end", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+        } ?: return fail("All chunks were sent, but the watch did not answer the final step.")
+        return WatchFaceUploadState.Done(endReply.toSpacedHex())
     }
 
     /** LS05-1 language (0x25). Sent, but no visible effect has been observed yet. */
@@ -1122,6 +1252,7 @@ class HaylouConnectionManager(private val context: Context) {
         generalNotifyChar = null
         dataWriteChar = null
         dataNotifyChar = null
+        faceWriteChar = null
         synchronized(opLock) {
             opQueue.clear()
             opInFlight = false

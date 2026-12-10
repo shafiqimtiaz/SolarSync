@@ -487,9 +487,27 @@ object Ls05Protocol {
 
     fun buildWatchFaceQuery(): ByteArray = byteArrayOf(CMD_WATCH_FACE.toByte(), 0x01)
 
+    /** Largest payload per 6101 chunk: the length byte of the guessed header is a u8. */
+    const val MAX_FACE_CHUNK_PAYLOAD: Int = 255
+
+    fun buildWatchFaceUploadStart(): ByteArray = byteArrayOf(CMD_WATCH_FACE.toByte(), 0x02)
+
+    fun buildWatchFaceUploadEnd(): ByteArray = byteArrayOf(CMD_WATCH_FACE.toByte(), 0x03, 0x00)
+
+    /**
+     * Splits a face file into 6101 writes of `<header 3 B><payload>`. The protocol only says the header is
+     * 3 bytes; `<chunk index u16 BE> <payload length u8>` is a GUESS. The file bytes are never altered.
+     */
+    fun buildWatchFaceChunks(file: ByteArray, maxPayload: Int): List<ByteArray> {
+        val size = maxPayload.coerceIn(1, MAX_FACE_CHUNK_PAYLOAD)
+        return (file.indices step size).mapIndexed { index, start ->
+            val part = file.copyOfRange(start, minOf(start + size, file.size))
+            byteArrayOf((index shr 8).toByte(), index.toByte(), part.size.toByte()) + part
+        }
+    }
+
     /** `1a 01 <plateId u32> <width u16> <height u16> <sType> <maxSize u32>` (15 bytes).
-     *  Test watch: 240x240, 1 MiB max. Upload (`1a 02`, data on 6101, `1a 03 00`)
-     *  is NOT implemented: the file format is not decoded. */
+     *  Test watch: 240x240, 1 MiB max. The face file format is not decoded. */
     fun parseWatchFaceInfo(d: ByteArray): List<SensorData>? {
         if (d.u(0) != CMD_WATCH_FACE || d.size < 15 || d.u(1) != 0x01) return null
         return listOf(
