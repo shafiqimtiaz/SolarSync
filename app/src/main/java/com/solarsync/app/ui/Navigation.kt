@@ -50,6 +50,7 @@ object Routes {
     const val INSIGHTS = "insights"
     const val AUTOMATION = "automation"
     const val ALARMS = "alarms"
+    const val CAMERA = "camera"
     const val DAY_DETAIL = "day/{date}"
 
     fun dayDetail(date: LocalDate) = "day/$date"
@@ -72,7 +73,7 @@ private val tabs = listOf(
     TopLevelTab(Routes.TRENDS, "Trends", Icons.Rounded.Timeline, setOf(Routes.DAY_DETAIL)),
     TopLevelTab(
         Routes.MORE, "More", Icons.Rounded.MoreHoriz,
-        setOf(Routes.WATCH, Routes.INSIGHTS, Routes.WORKOUTS, Routes.AUTOMATION, Routes.ALARMS)
+        setOf(Routes.WATCH, Routes.INSIGHTS, Routes.WORKOUTS, Routes.AUTOMATION, Routes.ALARMS, Routes.CAMERA)
     )
 )
 
@@ -163,9 +164,11 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onOpenHealth = { navController.navigate(Routes.CONNECTION_HEALTH) },
                     onOpenDebug = { navController.navigate(Routes.DEBUG) },
                     onOpenAutomation = { navController.navigate(Routes.AUTOMATION) },
-                    onOpenAlarms = { navController.navigate(Routes.ALARMS) }
+                    onOpenAlarms = { navController.navigate(Routes.ALARMS) },
+                    onOpenCamera = { navController.navigate(Routes.CAMERA) }
                 )
             }
+            composable(Routes.CAMERA) { CameraRemoteScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.ALARMS) { AlarmsScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.AUTOMATION) { AutomationScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.WATCH) {

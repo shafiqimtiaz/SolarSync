@@ -37,6 +37,7 @@ fun MoreScreen(
     onOpenDebug: () -> Unit,
     onOpenAutomation: () -> Unit,
     onOpenAlarms: () -> Unit,
+    onOpenCamera: () -> Unit,
     viewModel: WatchViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -50,7 +51,8 @@ fun MoreScreen(
         onOpenHealth = onOpenHealth,
         onOpenDebug = onOpenDebug,
         onOpenAutomation = onOpenAutomation,
-        onOpenAlarms = onOpenAlarms
+        onOpenAlarms = onOpenAlarms,
+        onOpenCamera = onOpenCamera
     )
 }
 
@@ -66,6 +68,7 @@ fun MoreContent(
     onOpenDebug: () -> Unit,
     onOpenAutomation: () -> Unit = {},
     onOpenAlarms: () -> Unit = {},
+    onOpenCamera: () -> Unit = {},
     modifier: Modifier = Modifier,
     nowProvider: () -> Long = System::currentTimeMillis
 ) {
@@ -99,6 +102,11 @@ fun MoreContent(
                     ActionRow(
                         "Alarms", onClick = onOpenAlarms,
                         subtitle = "Three alarms on the watch"
+                    )
+                    SettingsDivider()
+                    ActionRow(
+                        "Camera remote", onClick = onOpenCamera,
+                        subtitle = "Take photos with the watch's camera button"
                     )
                     SettingsDivider()
                     ActionRow(
