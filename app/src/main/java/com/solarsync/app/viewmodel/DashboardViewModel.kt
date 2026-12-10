@@ -37,6 +37,13 @@ class DashboardViewModel @Inject constructor(
     val savedDevice = repository.savedDevice
     val lastSyncMs = repository.lastSyncMs
 
+    /** Asleep minutes of the latest decoded night, null when nothing is decoded. */
+    val lastNightAsleepMin: StateFlow<Int?> = repository
+        .sleepFramesSince(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
+        .map { com.solarsync.app.domain.SleepDecoder.decodeNights(it).lastOrNull()?.asleepMin }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, WhileUiSubscribed, null)
+
     private val bannerDismissed = MutableStateFlow(false)
 
     /** The "Android may close the connection" banner: a saved watch, a likely problem, and not dismissed this session. */

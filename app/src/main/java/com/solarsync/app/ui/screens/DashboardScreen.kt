@@ -78,6 +78,7 @@ fun DashboardScreen(
     val metric by viewModel.metric.collectAsStateWithLifecycle()
     val lastSyncMs by viewModel.lastSyncMs.collectAsStateWithLifecycle()
     val alarms by viewModel.alarms.collectAsStateWithLifecycle()
+    val lastNightAsleepMin by viewModel.lastNightAsleepMin.collectAsStateWithLifecycle()
 
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
@@ -122,6 +123,7 @@ fun DashboardScreen(
         metric = metric,
         lastSyncMs = lastSyncMs,
         alarms = alarms,
+        lastNightAsleepMin = lastNightAsleepMin,
         onConnectClick = {
             if (savedDevice != null) {
                 viewModel.connectSaved()
@@ -183,6 +185,7 @@ fun DashboardContent(
     metric: Boolean = true,
     lastSyncMs: Long = 0L,
     alarms: List<AlarmSlot> = emptyList(),
+    lastNightAsleepMin: Int? = null,
     /** The clock behind "Last synced"; tests pass a fixed one. */
     nowProvider: () -> Long = System::currentTimeMillis,
     showHealthBanner: Boolean = false,
@@ -350,7 +353,8 @@ fun DashboardContent(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Sleep", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
-                                "Sleep history is not decoded yet. Captured frames are stored for a future decode.",
+                                lastNightAsleepMin?.let { "Last night: ${formatDuration(it)} asleep" }
+                                    ?: "No sleep decoded yet. Tap to see captured frames.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

@@ -83,9 +83,14 @@ class SensorRepository @Inject constructor(
     val watchFaceChosen = connectionManager.chosenFace
     val mtu = connectionManager.mtu
 
-    /** Raw LS05-1 sleep frames (0x1D/0x1E) as captured: layout NOT decoded yet. */
+    /** Raw LS05-1 sleep frames (0x1D/0x1E) as captured, newest first. */
     val sleepFrames: Flow<List<SleepFrameEntity>> = sleepFrameDao.getRecent(100)
     val sleepFrameCount: Flow<Int> = sleepFrameDao.getCount()
+
+    /** Frames received since [fromMs], oldest first, for the sleep decoder. */
+    fun sleepFramesSince(fromMs: Long): Flow<List<SleepFrameEntity>> = sleepFrameDao.getSince(fromMs)
+
+    fun requestSleepHistory() = connectionManager.requestSleepHistory()
 
     /** Pulses from the watch (find phone, music, hang up). */
     val watchActions: Flow<SensorData.WatchAction> = connectionManager.sensorData.filterIsInstance()

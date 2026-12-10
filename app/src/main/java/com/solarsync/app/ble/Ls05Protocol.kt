@@ -487,6 +487,9 @@ object Ls05Protocol {
         return listOf(SensorData.UndecodedHistory(kind, d.toSpacedHex()))
     }
 
+    /** `1d 01`: GUESS mirroring GloryFit's sleep fetch; not confirmed on an LS05-1. */
+    fun buildSleepHistoryRequest(): ByteArray = byteArrayOf(CMD_SLEEP_HEADER.toByte(), 0x01)
+
     // ---- Notifications (0x0F) ----
 
     /**

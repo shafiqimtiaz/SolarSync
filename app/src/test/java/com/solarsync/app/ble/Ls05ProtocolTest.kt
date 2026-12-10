@@ -208,6 +208,10 @@ class Ls05ProtocolTest {
         assertEquals(UndecodedHistory.Kind.SLEEP_RECORD, record.kind)
     }
 
+    @Test fun sleepHistoryRequestIsGuessedFrame() {
+        assertArrayEquals(b(0x1D, 0x01), Ls05Protocol.buildSleepHistoryRequest())
+    }
+
     // ---- Notifications (0x0F) ----
 
     @Test fun notifyShort() {

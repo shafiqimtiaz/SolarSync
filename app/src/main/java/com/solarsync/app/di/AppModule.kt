@@ -6,7 +6,7 @@ import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.data.SolarSyncDatabase
 import com.solarsync.app.data.dao.*
 import com.solarsync.app.health.SleepHealthSource
-import com.solarsync.app.health.StubSleepHealthSource
+import com.solarsync.app.health.DecodedSleepHealthSource
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -80,7 +80,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideSleepHealthSource(): SleepHealthSource = StubSleepHealthSource()
+    fun provideSleepHealthSource(dao: SleepFrameDao): SleepHealthSource = DecodedSleepHealthSource(dao)
 
     @Provides
     @Singleton
