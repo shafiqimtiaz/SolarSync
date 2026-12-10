@@ -960,6 +960,18 @@ class HaylouConnectionManager(private val context: Context) {
         )
     }
 
+    /** LS05-1 sleep history (`1d 01`, an unconfirmed guess). Never sent automatically. */
+    fun requestSleepHistory() {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("requestSleepHistory() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        writeToData(
+            Ls05Protocol.buildSleepHistoryRequest(), "sleep history",
+            Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+        )
+    }
+
     fun requestStepHistory() {
         when (_watchModel.value) {
             // LS05-1: `0a YY YY MM DD 00 00` for today. Reply is multi-frame and NOT

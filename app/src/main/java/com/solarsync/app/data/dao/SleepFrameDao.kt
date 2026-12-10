@@ -12,6 +12,12 @@ interface SleepFrameDao {
     @Query("SELECT * FROM sleep_frames ORDER BY timestamp DESC LIMIT :limit")
     fun getRecent(limit: Int = 100): Flow<List<SleepFrameEntity>>
 
+    @Query("SELECT * FROM sleep_frames WHERE timestamp >= :fromMs ORDER BY timestamp ASC, id ASC")
+    fun getSince(fromMs: Long): Flow<List<SleepFrameEntity>>
+
+    @Query("SELECT * FROM sleep_frames WHERE timestamp >= :fromMs ORDER BY timestamp ASC, id ASC")
+    suspend fun getSinceOnce(fromMs: Long): List<SleepFrameEntity>
+
     @Query("SELECT COUNT(*) FROM sleep_frames")
     fun getCount(): Flow<Int>
 

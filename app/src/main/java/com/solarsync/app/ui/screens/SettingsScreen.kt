@@ -746,7 +746,7 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
 private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
     SettingsCard(
         "Health Connect",
-        note = "Sends heart rate and daily steps to Health Connect. Sleep follows when the watch sleep data is decoded. SolarSync only writes; it never reads other apps' health data."
+        note = "Sends heart rate and daily steps to Health Connect. Sleep nights are sent when the watch's sleep data can be decoded. SolarSync only writes; it never reads other apps' health data."
     ) {
         if (!ui.available) {
             Text(

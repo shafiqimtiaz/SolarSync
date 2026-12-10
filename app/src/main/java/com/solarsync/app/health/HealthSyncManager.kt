@@ -9,6 +9,7 @@ import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
+import com.solarsync.app.domain.SleepStage
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -59,7 +60,7 @@ class HealthSyncManager @Inject constructor(
     }
 
     /**
-     * Writes the last [days] of heart rate, daily steps and sleep (empty for now) as one batch job.
+     * Writes the last [days] of heart rate, daily steps and sleep as one batch job.
      * Records that already exist are replaced by Health Connect's own de-duplication.
      */
     suspend fun sync(days: Int = 7): Result {
@@ -117,7 +118,19 @@ class HealthSyncManager @Inject constructor(
                 startTime = begin,
                 startZoneOffset = zone.rules.getOffset(begin),
                 endTime = finish,
-                endZoneOffset = zone.rules.getOffset(finish)
+                endZoneOffset = zone.rules.getOffset(finish),
+                stages = session.stages.map { span ->
+                    SleepSessionRecord.Stage(
+                        Instant.ofEpochMilli(span.startMs),
+                        Instant.ofEpochMilli(span.endMs),
+                        when (span.stage) {
+                            SleepStage.DEEP -> SleepSessionRecord.STAGE_TYPE_DEEP
+                            SleepStage.LIGHT -> SleepSessionRecord.STAGE_TYPE_LIGHT
+                            SleepStage.REM -> SleepSessionRecord.STAGE_TYPE_REM
+                            SleepStage.AWAKE -> SleepSessionRecord.STAGE_TYPE_AWAKE
+                        }
+                    )
+                }
             )
         }
 
