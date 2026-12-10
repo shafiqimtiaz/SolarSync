@@ -1,12 +1,9 @@
 name: Release APK
 
-# Builds a signed release APK for a version tag such as v1.9.0 and attaches it to
-# a GitHub release. "Run workflow" also works: it builds and keeps the APK as an
-# artifact only, because there is no tag to name the release with.
+# Manual only: Actions > Release APK > Run workflow. With a tag such as v1.16.0 it
+# builds the signed release APK and publishes it as a GitHub release under that tag;
+# with the tag left empty it only keeps the APK as a run artifact.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:
