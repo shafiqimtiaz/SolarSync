@@ -36,6 +36,9 @@ class DebugViewModel @Inject constructor(
 
     val unknownPacketCount = repository.unknownPacketCount
 
+    /** The last 100 raw LS05-1 sleep frames (0x1D/0x1E), newest first. */
+    val sleepFrames = repository.sleepFrames
+
     fun clearLog() = connectionManager.debugLog.clear()
 
     /** Returns null on success, or an error message. */

@@ -105,7 +105,7 @@ fun HealthContent(
                     color = SleepColor,
                     title = "Sleep",
                     value = lastNightAsleepMin?.let { "${formatDuration(it)} last night" } ?: "No sleep yet",
-                    detail = if (lastNightAsleepMin != null) "Stages and the last 7 nights" else "Wear the watch overnight, then sync",
+                    detail = if (lastNightAsleepMin != null) "Stages and the last 7 nights" else "Wear the watch overnight",
                     onClick = onOpenSleep
                 )
             }

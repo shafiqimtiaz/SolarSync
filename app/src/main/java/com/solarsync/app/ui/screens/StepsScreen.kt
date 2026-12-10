@@ -90,7 +90,7 @@ fun StepsContent(
                     accent = StepsColor
                 )
             }
-            if (state.range == StatsRange.DAY) dayItems(state, onSyncClick, currentHour, listOpen) { listOpen = !listOpen } else periodItems(state)
+            if (state.range == StatsRange.DAY) dayItems(state, currentHour, listOpen) { listOpen = !listOpen } else periodItems(state)
         }
         }
         }
@@ -99,7 +99,6 @@ fun StepsContent(
 
 private fun LazyListScope.dayItems(
     state: StepsUiState,
-    onSyncClick: () -> Unit,
     currentHour: Int,
     listOpen: Boolean,
     onToggleList: () -> Unit
@@ -111,9 +110,7 @@ private fun LazyListScope.dayItems(
                 icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
                 color = StepsColor,
                 title = "No steps recorded yet",
-                message = "Sync your watch to pull today's activity.",
-                actionLabel = "Sync now",
-                onAction = onSyncClick
+                message = "Steps come in automatically while the watch is connected."
             )
         }
         return

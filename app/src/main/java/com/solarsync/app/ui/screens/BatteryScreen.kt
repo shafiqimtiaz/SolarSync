@@ -31,13 +31,17 @@ fun BatteryScreen(
     val batteryHistory by viewModel.batteryHistory.collectAsStateWithLifecycle()
     val currentBattery by viewModel.currentBattery.collectAsStateWithLifecycle()
     val drainRate by viewModel.drainRate.collectAsStateWithLifecycle()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+    val canSync by viewModel.canSync.collectAsStateWithLifecycle()
 
     BatteryContent(
         batteryHistory = batteryHistory,
         currentBattery = currentBattery,
         drainRate = drainRate,
         onBack = onBack,
-        onSyncClick = { viewModel.syncBattery() }
+        onSyncClick = { viewModel.syncBattery() },
+        isSyncing = isSyncing,
+        canSync = canSync
     )
 }
 
@@ -48,7 +52,9 @@ fun BatteryContent(
     drainRate: Float?,
     onBack: (() -> Unit)?,
     onSyncClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSyncing: Boolean = false,
+    canSync: Boolean = false
 ) {
     var listOpen by rememberSaveable { mutableStateOf(false) }
     val tint = if ((currentBattery ?: 100) < 20) MaterialTheme.colorScheme.error else BatteryColor
@@ -56,11 +62,11 @@ fun BatteryContent(
         ScreenHeader(
             title = "Battery",
             subtitle = "Haylou Solar LS05",
-            onBack = onBack,
-            actions = { SyncButton(isSyncing = false, onClick = onSyncClick, compact = true) }
+            onBack = onBack
         )
+        SyncRefreshBox(isSyncing = isSyncing, enabled = canSync, onSync = onSyncClick, modifier = Modifier.weight(1f)) {
         LazyColumn(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -70,9 +76,7 @@ fun BatteryContent(
                         icon = Icons.Rounded.BatteryChargingFull,
                         color = BatteryColor,
                         title = "No battery data yet",
-                        message = "Connect and sync your watch to see its charge level.",
-                        actionLabel = "Sync now",
-                        onAction = onSyncClick
+                        message = "The charge level comes in automatically while the watch is connected."
                     )
                 }
             } else {
@@ -139,6 +143,7 @@ fun BatteryContent(
                     )
                 }
             }
+        }
         }
     }
 }

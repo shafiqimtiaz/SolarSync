@@ -44,6 +44,7 @@ import com.solarsync.app.ble.bluetoothDumpFileName
 import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.ble.describe
 import com.solarsync.app.ble.shortUuid
+import com.solarsync.app.data.entity.SleepFrameEntity
 import com.solarsync.app.ui.components.ScreenGutter
 import com.solarsync.app.ui.components.ActionRow
 import com.solarsync.app.ui.components.ScreenHeader
@@ -57,6 +58,8 @@ import com.solarsync.app.ui.theme.BatteryColor
 import com.solarsync.app.ui.theme.SleepColor
 import com.solarsync.app.viewmodel.DebugViewModel
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.launch
 
 @Composable
@@ -73,6 +76,7 @@ fun DebugScreen(
     val unknownPackets by viewModel.unknownPacketCount.collectAsStateWithLifecycle(initialValue = 0)
     val isCapturing by viewModel.isCapturing.collectAsStateWithLifecycle()
     val packetCount by viewModel.packetCount.collectAsStateWithLifecycle()
+    val sleepFrames by viewModel.sleepFrames.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
 
     DebugContent(
@@ -112,7 +116,9 @@ fun DebugScreen(
                 }
             }
         },
-        onSend = { characteristic, hex -> viewModel.sendRaw(characteristic, hex) }
+        onSend = { characteristic, hex -> viewModel.sendRaw(characteristic, hex) },
+        sleepFrameCount = sleepFrames.size,
+        onShareSleepFrames = { shareSleepFrames(context, sleepFrames) }
     )
 }
 
@@ -160,7 +166,9 @@ fun DebugContent(
     isCapturing: Boolean = true,
     packetCount: Int = 0,
     onStartCapture: () -> Unit = {},
-    onStopCapture: () -> Unit = {}
+    onStopCapture: () -> Unit = {},
+    sleepFrameCount: Int = 0,
+    onShareSleepFrames: () -> Unit = {}
 ) {
     var selectedIndex by rememberSaveable { mutableIntStateOf(-1) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -242,6 +250,18 @@ fun DebugContent(
                                 "unrecognised ones show as UNKNOWN. The log holds up to 2,000 entries or 1 MB, " +
                                 "and the oldest are dropped first. Copy puts the whole log on the clipboard; " +
                                 "the share button saves it as a text file."
+                        )
+                    }
+                }
+            }
+
+            if (sleepFrameCount > 0) {
+                item(key = "sleep") {
+                    SettingsCard(title = "Sleep frames") {
+                        ActionRow(
+                            title = "Share sleep frames",
+                            subtitle = "The last $sleepFrameCount raw 0x1D/0x1E frames from the watch",
+                            onClick = onShareSleepFrames
                         )
                     }
                 }
@@ -617,4 +637,17 @@ private fun shareLog(context: Context, file: File) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Export BLE log"))
+}
+
+private fun shareSleepFrames(context: Context, frames: List<SleepFrameEntity>) {
+    val zone = ZoneId.systemDefault()
+    val text = frames.asReversed().joinToString("\n") {
+        "${Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDateTime()} ${it.hex}"
+    }
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "SolarSync sleep frames")
+        putExtra(Intent.EXTRA_TEXT, "Time zone: $zone\n$text")
+    }
+    context.startActivity(Intent.createChooser(intent, "Share sleep frames"))
 }

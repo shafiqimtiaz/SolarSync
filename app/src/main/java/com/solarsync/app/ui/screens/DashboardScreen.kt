@@ -385,7 +385,6 @@ fun DashboardContent(
                     isBusy = isBusy,
                     hasSavedDevice = hasSavedDevice,
                     onConnectClick = onConnectClick,
-                    onSyncClick = onSyncClick,
                     onForgetClick = onForgetClick,
                     modifier = Modifier.padding(horizontal = ScreenGutter, vertical = 16.dp)
                 )
@@ -706,7 +705,6 @@ private fun EmptyDashboard(
     isBusy: Boolean,
     hasSavedDevice: Boolean,
     onConnectClick: () -> Unit,
-    onSyncClick: () -> Unit,
     onForgetClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -723,7 +721,7 @@ private fun EmptyDashboard(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = if (isLinked) {
-                    "Pull steps and heart rate from your Haylou Solar LS05."
+                    "Steps and heart rate come in automatically. Pull down to sync now."
                 } else {
                     "Steps, heart rate and battery appear here as soon as your Haylou Solar LS05 is linked."
                 },
@@ -731,23 +729,23 @@ private fun EmptyDashboard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            if (!isBusy) {
+            if (!isBusy && !isLinked) {
                 Spacer(Modifier.height(24.dp))
                 Button(
-                    onClick = if (isLinked) onSyncClick else onConnectClick,
+                    onClick = onConnectClick,
                     shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 28.dp),
                     modifier = Modifier.height(52.dp)
                 ) {
                     Icon(
-                        if (isLinked) Icons.Rounded.Sync else Icons.Rounded.Bluetooth,
+                        Icons.Rounded.Bluetooth,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(if (isLinked) "Sync now" else "Connect watch", style = MaterialTheme.typography.labelLarge)
+                    Text("Connect watch", style = MaterialTheme.typography.labelLarge)
                 }
-                if (!isLinked && hasSavedDevice) {
+                if (hasSavedDevice) {
                     TextButton(onClick = onForgetClick) {
                         Text("Forget watch", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

@@ -85,7 +85,6 @@ fun WatchScreen(
         onBack = null,
         onOpenHealth = onOpenHealth,
         onSync = viewModel::syncNow,
-        onReadWatchFace = viewModel::readWatchFace,
         onChooseFile = { picker.launch(arrayOf("*/*")) },
         onSendFace = viewModel::startWatchFaceUpload,
         onFindFaces = { url ->
@@ -115,7 +114,6 @@ fun WatchContent(
     onBack: (() -> Unit)?,
     onOpenHealth: () -> Unit,
     onSync: () -> Unit,
-    onReadWatchFace: () -> Unit,
     onChooseFile: () -> Unit,
     onSendFace: () -> Unit,
     onFindFaces: (String) -> Unit,
@@ -141,11 +139,16 @@ fun WatchContent(
         ScreenHeader(
             title = "Watch",
             subtitle = state.device?.name ?: "Haylou Solar LS05",
-            onBack = onBack,
-            actions = { SyncButton(isSyncing = state.isSyncing, onClick = onSync, compact = true) }
+            onBack = onBack
         )
+        SyncRefreshBox(
+            isSyncing = state.isSyncing,
+            enabled = state.connection is ConnectionState.Connected,
+            onSync = onSync,
+            modifier = Modifier.weight(1f)
+        ) {
         LazyColumn(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -270,10 +273,6 @@ fun WatchContent(
                     } else {
                         InfoRow("Status", if (connected) "Waiting for the watch" else "Connect to read it")
                     }
-                    if (connected) {
-                        SettingsDivider()
-                        ActionRow("Read again", onClick = onReadWatchFace, showChevron = false)
-                    }
                 }
             }
             item(key = "upload", contentType = "card") {
@@ -295,6 +294,7 @@ fun WatchContent(
                     }
                 }
             }
+        }
         }
     }
 }

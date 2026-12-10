@@ -92,8 +92,6 @@ class SensorRepository @Inject constructor(
     /** Frames received since [fromMs], oldest first, for the sleep decoder. */
     fun sleepFramesSince(fromMs: Long): Flow<List<SleepFrameEntity>> = sleepFrameDao.getSince(fromMs)
 
-    fun requestSleepHistory() = connectionManager.requestSleepHistory()
-
     /** Pulses from the watch (find phone, music, hang up). */
     val watchActions: Flow<SensorData.WatchAction> = connectionManager.sensorData.filterIsInstance()
 

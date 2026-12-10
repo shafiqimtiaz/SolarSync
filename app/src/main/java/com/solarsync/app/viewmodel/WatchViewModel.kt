@@ -146,7 +146,6 @@ class WatchViewModel @Inject constructor(
     }
 
     fun syncNow() = repository.syncAllData()
-    fun readWatchFace() = repository.queryWatchFace()
     fun chooseWatchFaceFile(name: String, bytes: ByteArray) = repository.chooseWatchFaceFile(name, bytes)
     fun clearWatchFaceUpload() = repository.clearWatchFaceUpload()
     fun startWatchFaceUpload() = repository.startWatchFaceUpload()

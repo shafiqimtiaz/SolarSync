@@ -100,7 +100,7 @@ fun TrendsContent(
                         icon = Icons.Rounded.History,
                         color = SleepColor,
                         title = "No history yet",
-                        message = "Daily summaries build up as you sync your watch."
+                        message = "Daily summaries build up while the watch is connected."
                     )
                 }
             } else {

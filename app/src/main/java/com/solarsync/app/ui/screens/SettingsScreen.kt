@@ -168,7 +168,6 @@ interface SettingsActions {
     fun openAutomation() {}
     fun setHealthConnect(v: Boolean) {}
     fun requestHealthAccess() {}
-    fun syncHealthNow() {}
     fun forgetWatch() {}
     fun exportCsv() {}
     fun deleteAllData() {}
@@ -309,7 +308,6 @@ fun SettingsScreen(
             override fun openAutomation() = onOpenAutomation()
             override fun setHealthConnect(v: Boolean) = viewModel.setHealthConnectEnabled(v)
             override fun requestHealthAccess() = healthLauncher.launch(viewModel.healthPermissions())
-            override fun syncHealthNow() = viewModel.syncHealthConnect()
             override fun forgetWatch() = viewModel.forgetWatch()
             override fun exportCsv() {
                 scope.launch {
@@ -793,9 +791,10 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         actions.sendWeatherNow()
     }
+    fun askLocation() =
+        locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
     fun sendWithLocation() {
-        if (PhoneLocation.hasPermission(context)) actions.sendWeatherNow()
-        else locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+        if (PhoneLocation.hasPermission(context)) actions.sendWeatherNow() else askLocation()
     }
     SettingsCard(
         "Weather on watch",
@@ -813,6 +812,7 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
                 if (city != state.weatherCity) {
                     delay(800)
                     actions.setWeatherCity(city)
+                    if (city.isBlank() && !PhoneLocation.hasPermission(context)) askLocation()
                 }
             }
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
@@ -823,20 +823,9 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = {
-                            actions.setWeatherCity(city)
-                            if (city.isBlank()) sendWithLocation() else actions.sendWeatherNow()
-                        },
-                        enabled = !state.sendingWeather,
-                        shape = CircleShape
-                    ) { Text(if (state.sendingWeather) "Sending..." else "Send now") }
-                }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    state.weatherStatus ?: "Not sent yet.",
+                    if (state.sendingWeather) "Sending..." else state.weatherStatus ?: "Not sent yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -849,7 +838,7 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
 private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
     SettingsCard(
         "Health Connect",
-        note = "Sends heart rate and daily steps to Health Connect. Sleep nights are sent when the watch's sleep data can be decoded. SolarSync only writes; it never reads other apps' health data."
+        note = "Sends heart rate, daily steps and sleep to Health Connect after each sync. SolarSync only writes; it never reads other apps' health data."
     ) {
         if (!ui.available) {
             Text(
@@ -870,10 +859,7 @@ private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
                     titleColor = MaterialTheme.colorScheme.primary
                 )
             } else {
-                ActionRow(
-                    "Sync now", onClick = actions::syncHealthNow,
-                    subtitle = healthSyncText(ui.lastSyncAt, clockFormat())
-                )
+                InfoRow("Last sync", healthSyncText(ui.lastSyncAt, clockFormat()))
             }
         }
         if (ui.busy) {
@@ -893,8 +879,8 @@ private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
 private val HEALTH_SYNC_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 
 private fun healthSyncText(lastSyncAt: Long?, clock: DateTimeFormatter): String =
-    if (lastSyncAt == null) "Never synced yet"
-    else Instant.ofEpochMilli(lastSyncAt).atZone(ZoneId.systemDefault()).let { "Last sync ${HEALTH_SYNC_DAY.format(it)}, ${clock.format(it)}" }
+    if (lastSyncAt == null) "Not yet"
+    else Instant.ofEpochMilli(lastSyncAt).atZone(ZoneId.systemDefault()).let { "${HEALTH_SYNC_DAY.format(it)}, ${clock.format(it)}" }
 
 @Composable
 private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onForget: () -> Unit) {

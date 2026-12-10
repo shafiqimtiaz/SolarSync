@@ -112,7 +112,7 @@ fun HeartRateContent(
                     accent = HeartColor
                 )
             }
-            if (isDay) dayItems(state, onDayChange, onSyncClick, listOpen) { listOpen = !listOpen } else periodItems(state)
+            if (isDay) dayItems(state, onDayChange, listOpen) { listOpen = !listOpen } else periodItems(state)
         }
         }
         }
@@ -122,7 +122,6 @@ fun HeartRateContent(
 private fun LazyListScope.dayItems(
     state: HeartUiState,
     onDayChange: (LocalDate) -> Unit,
-    onSyncClick: () -> Unit,
     listOpen: Boolean,
     onToggleList: () -> Unit
 ) {
@@ -141,9 +140,7 @@ private fun LazyListScope.dayItems(
                 icon = Icons.Rounded.MonitorHeart,
                 color = HeartColor,
                 title = "No heart-rate data",
-                message = if (state.day == state.today) "Sync your watch to pull today's readings." else "The watch has no readings for this day.",
-                actionLabel = if (state.day == state.today) "Sync now" else null,
-                onAction = if (state.day == state.today) onSyncClick else null
+                message = if (state.day == state.today) "Readings come in automatically while the watch is connected." else "The watch has no readings for this day."
             )
         }
         return
