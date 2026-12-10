@@ -20,6 +20,7 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -134,6 +135,8 @@ fun WatchContent(
 ) {
     val connected = state.connection is ConnectionState.Connected || state.connection is ConnectionState.ConnectedUnknownProtocol
     val tint = if ((state.battery ?: 100) < 20) MaterialTheme.colorScheme.error else BatteryColor
+    var faceOpen by rememberSaveable { mutableStateOf(false) }
+    var uploadOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Watch",
@@ -179,6 +182,17 @@ fun WatchContent(
                     }
                 )
             }
+            item(key = "watch-app", contentType = "card") {
+                SettingsCard("Watch and app") {
+                    ActionRow("Alarms", onClick = onOpenAlarms, subtitle = "Three alarms on the watch")
+                    SettingsDivider()
+                    ActionRow("Battery history", onClick = onOpenBattery, subtitle = "Charge level over the last days")
+                    SettingsDivider()
+                    ActionRow("Automation", onClick = onOpenAutomation, subtitle = "Rules, webhook and macro pad")
+                    SettingsDivider()
+                    ActionRow("Settings", onClick = onOpenSettings, subtitle = "Profile, watch settings, notifications, data")
+                }
+            }
             item(key = "connection", contentType = "card") {
                 SettingsCard("Connection") {
                     InfoRow("Status", state.connection.describe())
@@ -222,17 +236,6 @@ fun WatchContent(
                     }
                 }
             }
-            item(key = "watch-app", contentType = "card") {
-                SettingsCard("Watch and app") {
-                    ActionRow("Alarms", onClick = onOpenAlarms, subtitle = "Three alarms on the watch")
-                    SettingsDivider()
-                    ActionRow("Battery history", onClick = onOpenBattery, subtitle = "Charge level over the last days")
-                    SettingsDivider()
-                    ActionRow("Automation", onClick = onOpenAutomation, subtitle = "Rules, webhook and macro pad")
-                    SettingsDivider()
-                    ActionRow("Settings", onClick = onOpenSettings, subtitle = "Profile, watch settings, notifications, data")
-                }
-            }
             item(key = "details", contentType = "card") {
                 SettingsCard("Watch details") {
                     InfoRow("Firmware", state.firmware ?: "Not read yet")
@@ -252,7 +255,9 @@ fun WatchContent(
                 val face = state.watchFace
                 SettingsCard(
                     "Watch face",
-                    note = "Use the Haylou app to change the face reliably."
+                    note = "Use the Haylou app to change the face reliably.",
+                    expanded = faceOpen,
+                    onToggle = { faceOpen = !faceOpen }
                 ) {
                     if (face != null) {
                         InfoRow("Face ID", face.plateId.toString())
@@ -274,7 +279,8 @@ fun WatchContent(
             item(key = "upload", contentType = "card") {
                 FaceUploadCard(
                     state = state, connected = connected,
-                    onChooseFile = onChooseFile, onSend = onSendFace, onFindFaces = onFindFaces, onCancel = onCancelUpload
+                    onChooseFile = onChooseFile, onSend = onSendFace, onFindFaces = onFindFaces, onCancel = onCancelUpload,
+                    expanded = uploadOpen, onToggle = { uploadOpen = !uploadOpen }
                 )
             }
             if (state.device != null) {
@@ -323,7 +329,9 @@ private fun FaceUploadCard(
     onChooseFile: () -> Unit,
     onSend: () -> Unit,
     onFindFaces: (String) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    expanded: Boolean,
+    onToggle: () -> Unit
 ) {
     val upload = state.upload
     val chosen = state.chosenFace
@@ -349,9 +357,13 @@ private fun FaceUploadCard(
         )
     }
 
+    // An upload in progress or just finished stays in view even if the card was closed.
+    val inProgress = state.upload !is WatchFaceUploadState.Idle
     SettingsCard(
         "Upload a face",
-        note = "Sends a face file to the watch exactly as it is. $caution"
+        note = "Sends a face file to the watch exactly as it is. $caution",
+        expanded = expanded || inProgress,
+        onToggle = if (inProgress) null else onToggle
     ) {
         if (chosen != null && !busy) {
             InfoRow("File", chosen.name)

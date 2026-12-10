@@ -13,6 +13,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -79,6 +80,7 @@ fun TrendsContent(
     today: LocalDate = LocalDate.now(),
     insights: InsightsUiState = InsightsUiState()
 ) {
+    var listOpen by rememberSaveable { mutableStateOf(false) }
     val comparison = remember(dailySummaries, today) { compareWeeks(dailySummaries, today) }
     val recent = remember(dailySummaries) { dailySummaries.sortedBy { it.date }.takeLast(CHART_DAYS) }
     Column(modifier = modifier.fillMaxSize()) {
@@ -103,11 +105,6 @@ fun TrendsContent(
                 }
             } else {
                 item(key = "weekly", contentType = "card") { WeeklyReport(comparison) }
-                val week = insights.week
-                if (insights.hasData && week != null) {
-                    item(key = "highlights", contentType = "card") { HighlightsCard(insights, week) }
-                    item(key = "zones", contentType = "card") { WeekZonesCard(insights) }
-                }
                 item(key = "month", contentType = "card") {
                     MonthCard(
                         month = month,
@@ -116,19 +113,6 @@ fun TrendsContent(
                         today = today,
                         onMonthChange = onMonthChange,
                         onDayClick = onDayClick
-                    )
-                }
-                item(key = "all-time", contentType = "card") {
-                    HeadlineMetricCard(
-                        icon = Icons.Rounded.Timeline,
-                        label = "All-time steps",
-                        value = formatCount(allTimeStats.totalSteps),
-                        unit = "steps",
-                        color = SleepColor,
-                        secondary = listOf(
-                            "Best day" to formatCount(dailySummaries.maxOf { it.totalSteps }),
-                            "Avg / day" to formatCount(dailySummaries.map { it.totalSteps }.average().toInt())
-                        )
                     )
                 }
                 if (recent.size >= 2) {
@@ -145,12 +129,32 @@ fun TrendsContent(
                             )
                         }
                     }
+                val week = insights.week
+                if (insights.hasData && week != null) {
+                    item(key = "highlights", contentType = "card") { HighlightsCard(insights, week) }
+                    item(key = "zones", contentType = "card") { WeekZonesCard(insights) }
+                }
+                item(key = "all-time", contentType = "card") {
+                    HeadlineMetricCard(
+                        icon = Icons.Rounded.Timeline,
+                        label = "All-time steps",
+                        value = formatCount(allTimeStats.totalSteps),
+                        unit = "steps",
+                        color = SleepColor,
+                        secondary = listOf(
+                            "Best day" to formatCount(dailySummaries.maxOf { it.totalSteps }),
+                            "Avg / day" to formatCount(dailySummaries.map { it.totalSteps }.average().toInt())
+                        )
+                    )
+                }
                 }
                 listCardItems(
                     title = "Daily summaries",
                     items = dailySummaries,
                     key = { it.date },
-                    rowContentType = "day"
+                    rowContentType = "day",
+                    expanded = listOpen,
+                    onToggle = { listOpen = !listOpen }
                 ) { summary ->
                     ValueRow(
                         primary = longDate(summary.date),

@@ -1,6 +1,13 @@
 package com.solarsync.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
@@ -26,20 +33,46 @@ fun SettingsCard(
     title: String,
     modifier: Modifier = Modifier,
     note: String? = null,
+    expanded: Boolean = true,
+    onToggle: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     SolarCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 18.dp)) {
-        SectionTitle(title, modifier = Modifier.padding(horizontal = 20.dp))
-        if (note != null) {
-            Text(
-                text = note,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)
-            )
+        if (onToggle == null) {
+            SectionTitle(title, modifier = Modifier.padding(horizontal = 20.dp))
+        } else {
+            val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClickLabel = if (expanded) "Collapse" else "Expand", onClick = onToggle)
+                    .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                    .padding(start = 20.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionTitle(title, modifier = Modifier.weight(1f))
+                Icon(
+                    Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.rotate(turn)
+                )
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        content()
+        AnimatedVisibility(visible = expanded) {
+            Column {
+                if (note != null) {
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                content()
+            }
+        }
     }
 }
 

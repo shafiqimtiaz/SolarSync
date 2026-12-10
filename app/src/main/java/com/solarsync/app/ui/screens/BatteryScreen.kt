@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -49,6 +50,7 @@ fun BatteryContent(
     onSyncClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var listOpen by rememberSaveable { mutableStateOf(false) }
     val tint = if ((currentBattery ?: 100) < 20) MaterialTheme.colorScheme.error else BatteryColor
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
@@ -126,7 +128,9 @@ fun BatteryContent(
                     title = "Readings",
                     items = ordered.asReversed().take(50),
                     key = { it.timestamp },
-                    rowContentType = "reading"
+                    rowContentType = "reading",
+                    expanded = listOpen,
+                    onToggle = { listOpen = !listOpen }
                 ) { battery ->
                     ValueRow(
                         primary = formatTime(battery.timestamp, clockSecondsFormat()),

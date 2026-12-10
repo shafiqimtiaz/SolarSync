@@ -1,6 +1,18 @@
 package com.solarsync.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -96,7 +108,7 @@ fun ChartCard(
 }
 
 /** Where a row sits in a card that is spread over several lazy-list items. */
-private enum class CardSegment { Header, Middle, Last }
+private enum class CardSegment { Header, Middle, Last, Single }
 
 /**
  * Shapes and outlines one slice of a card, so that a long list inside a card can still be a real LazyColumn
@@ -112,6 +124,7 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
         CardSegment.Header -> RoundedCornerShape(topStart = radius, topEnd = radius)
         CardSegment.Middle -> RectangleShape
         CardSegment.Last -> RoundedCornerShape(bottomStart = radius, bottomEnd = radius)
+        CardSegment.Single -> RoundedCornerShape(radius)
     }
     val surface = MaterialTheme.colorScheme.surfaceContainer
     val borderColor = MaterialTheme.colorScheme.outlineVariant
@@ -120,7 +133,7 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
             // The host list spaces its items by LIST_SPACING; give that gap back so slices touch inside one card.
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
-                val gap = if (segment == CardSegment.Last) 0 else LIST_SPACING.roundToPx()
+                val gap = if (segment == CardSegment.Last || segment == CardSegment.Single) 0 else LIST_SPACING.roundToPx()
                 layout(placeable.width, (placeable.height - gap).coerceAtLeast(0)) { placeable.place(0, 0) }
             }
             .fillMaxWidth()
@@ -153,6 +166,9 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
                             arcTo(Rect(w - half - 2 * (r - half), h - half - 2 * (r - half), w - half, h - half), 90f, -90f, false)
                             lineTo(w - half, 0f)
                         }
+                        CardSegment.Single -> addRoundRect(
+                            RoundRect(half, half, w - half, h - half, CornerRadius(r - half))
+                        )
                     }
                 }
                 val style = Stroke(stroke)
@@ -165,6 +181,7 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
 /**
  * A titled card whose rows are lazy-list items (stable [key]s, one content type for rows), so even a year of
  * days costs only what is on screen. Use inside a LazyColumn instead of a card holding a plain Column.
+ * With [onToggle] the card is an accordion: the header opens and closes it, and [expanded] says which it is.
  */
 fun <T> LazyListScope.listCardItems(
     title: String,
@@ -172,16 +189,51 @@ fun <T> LazyListScope.listCardItems(
     key: (T) -> Any,
     trailing: String? = null,
     rowContentType: String = "row",
+    expanded: Boolean = true,
+    onToggle: (() -> Unit)? = null,
     row: @Composable (T) -> Unit
 ) {
     if (items.isEmpty()) return
     item(key = "$title-header", contentType = "card-header") {
-        CardSlice(CardSegment.Header) {
-            Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp)) {
-                SectionTitle(title, trailing = trailing)
+        if (onToggle == null) {
+            CardSlice(CardSegment.Header) {
+                Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp)) {
+                    SectionTitle(title, trailing = trailing)
+                }
+            }
+        } else {
+            val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
+            CardSlice(if (expanded) CardSegment.Header else CardSegment.Single) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClickLabel = if (expanded) "Collapse" else "Expand", onClick = onToggle)
+                        .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                        .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = if (expanded) 8.dp else 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).semantics { heading() }
+                    )
+                    Text(
+                        trailing ?: "${items.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp).rotate(turn)
+                    )
+                }
             }
         }
     }
+    if (!expanded) return
     itemsIndexed(items, key = { _, item -> key(item) }, contentType = { _, _ -> rowContentType }) { index, item ->
         val last = index == items.lastIndex
         CardSlice(if (last) CardSegment.Last else CardSegment.Middle) {

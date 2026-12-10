@@ -68,6 +68,7 @@ fun StepsContent(
     canSync: Boolean = false,
     currentHour: Int = LocalTime.now().hour
 ) {
+    var listOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Steps",
@@ -88,13 +89,19 @@ fun StepsContent(
                     accent = StepsColor
                 )
             }
-            if (state.range == StatsRange.DAY) dayItems(state, onSyncClick, currentHour) else periodItems(state)
+            if (state.range == StatsRange.DAY) dayItems(state, onSyncClick, currentHour, listOpen) { listOpen = !listOpen } else periodItems(state)
         }
         }
     }
 }
 
-private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit, currentHour: Int) {
+private fun LazyListScope.dayItems(
+    state: StepsUiState,
+    onSyncClick: () -> Unit,
+    currentHour: Int,
+    listOpen: Boolean,
+    onToggleList: () -> Unit
+) {
     val steps = state.hourly
     if (steps.isEmpty() && state.todayTotal == 0) {
         item(key = "empty", contentType = "card") {
@@ -176,7 +183,9 @@ private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit,
             title = "Hourly breakdown",
             items = steps.asReversed().take(HOURLY_ROWS),
             key = { it.timestamp },
-            rowContentType = "hour"
+            rowContentType = "hour",
+            expanded = listOpen,
+            onToggle = onToggleList
         ) { step ->
             ValueRow(
                 primary = formatTime(step.timestamp, clockFormat()),

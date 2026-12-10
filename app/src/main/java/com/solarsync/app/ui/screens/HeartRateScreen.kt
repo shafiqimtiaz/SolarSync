@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +84,7 @@ fun HeartRateContent(
     canSync: Boolean = false
 ) {
     val isDay = state.range == StatsRange.DAY
+    var listOpen by rememberSaveable { mutableStateOf(false) }
     val subtitle = when {
         !isDay -> "Last ${state.range.days} days"
         state.day == state.today -> "Today"
@@ -109,13 +111,19 @@ fun HeartRateContent(
                     accent = HeartColor
                 )
             }
-            if (isDay) dayItems(state, onDayChange, onSyncClick) else periodItems(state)
+            if (isDay) dayItems(state, onDayChange, onSyncClick, listOpen) { listOpen = !listOpen } else periodItems(state)
         }
         }
     }
 }
 
-private fun LazyListScope.dayItems(state: HeartUiState, onDayChange: (LocalDate) -> Unit, onSyncClick: () -> Unit) {
+private fun LazyListScope.dayItems(
+    state: HeartUiState,
+    onDayChange: (LocalDate) -> Unit,
+    onSyncClick: () -> Unit,
+    listOpen: Boolean,
+    onToggleList: () -> Unit
+) {
     // Stored rows are already sanitised on insert; this also guards rows written by older versions.
     val readings = state.dayReadings.filter { it.bpm in MIN_VALID_BPM..MAX_VALID_BPM }
     item(key = "stepper", contentType = "stepper") {
@@ -196,7 +204,9 @@ private fun LazyListScope.dayItems(state: HeartUiState, onDayChange: (LocalDate)
         title = "Recent readings",
         items = readings.asReversed().take(RECENT_READINGS),
         key = { it.timestamp },
-        rowContentType = "reading"
+        rowContentType = "reading",
+        expanded = listOpen,
+        onToggle = onToggleList
     ) { rate ->
         ValueRow(
             primary = formatTime(rate.timestamp, clockSecondsFormat()),
