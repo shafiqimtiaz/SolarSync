@@ -90,7 +90,9 @@ fun WatchScreen(
         onCancelUpload = viewModel::cancelWatchFaceUpload,
         onConnect = viewModel::connect,
         onDisconnect = viewModel::disconnect,
-        onForget = viewModel::forget
+        onForget = viewModel::forget,
+        onFindWatch = viewModel::findWatch,
+        onStopFindWatch = viewModel::stopFindWatch
     )
 }
 
@@ -109,6 +111,8 @@ fun WatchContent(
     onDisconnect: () -> Unit,
     onForget: () -> Unit,
     modifier: Modifier = Modifier,
+    onFindWatch: () -> Unit = {},
+    onStopFindWatch: () -> Unit = {},
     nowProvider: () -> Long = System::currentTimeMillis
 ) {
     val connected = state.connection is ConnectionState.Connected || state.connection is ConnectionState.ConnectedUnknownProtocol
@@ -182,6 +186,20 @@ fun WatchContent(
                         ActionRow("Disconnect", onClick = onDisconnect, showChevron = false)
                     } else {
                         ActionRow("Connect", onClick = onConnect, showChevron = false)
+                    }
+                }
+            }
+            if (state.canFindWatch) {
+                item(key = "find", contentType = "card") {
+                    SettingsCard("Find my watch") {
+                        if (state.ringing) {
+                            ActionRow("Ringing… Stop", onClick = onStopFindWatch, showChevron = false, titleColor = SolarAmber)
+                        } else {
+                            ActionRow(
+                                "Find watch", onClick = onFindWatch,
+                                subtitle = "Makes the watch buzz and ring for up to 30 seconds", showChevron = false
+                            )
+                        }
                     }
                 }
             }

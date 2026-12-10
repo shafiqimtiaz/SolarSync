@@ -1023,13 +1023,14 @@ class HaylouConnectionManager(private val context: Context) {
      */
     fun setUserInfo(
         heightCm: Int, weightKg: Int, screenTimeoutSec: Int, stepGoal: Int,
-        liftWrist: Boolean, age: Int, gender: Gender, languageId: Int = Ls05Language.ENGLISH, metric: Boolean = true
+        liftWrist: Boolean, age: Int, gender: Gender, languageId: Int = Ls05Language.ENGLISH, metric: Boolean = true,
+        hrHigh: Int = 255, hrLow: Int = 0, lostWarning: Boolean = false
     ) {
         when (_watchModel.value) {
             WatchModel.LS05_1 -> writeToData(
                 Ls05Protocol.buildUserProfile(
                     heightCm, weightKg, screenTimeoutSec, stepGoal, liftWrist, age,
-                    gender == Gender.MALE, languageId, metric
+                    gender == Gender.MALE, languageId, metric, hrHigh, hrLow, lostWarning
                 ),
                 "user profile", Ls05Protocol.maxPayloadBytes(negotiatedMtu)
             )
@@ -1081,6 +1082,45 @@ class HaylouConnectionManager(private val context: Context) {
         writeToData(
             Ls05Protocol.buildAlarmDisable(slot), "alarm disable",
             Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+        )
+    }
+
+    /** LS05-1 find my watch: start or stop the watch's ring/buzz. */
+    fun findWatch(start: Boolean) {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("findWatch() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        writeToData(
+            Ls05Protocol.buildFindWatch(start), if (start) "find watch" else "find watch stop",
+            Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+        )
+    }
+
+    /** LS05-1 sedentary reminder (0x14). */
+    fun setSedentaryReminder(
+        enabled: Boolean, intervalMin: Int, startHour: Int, startMinute: Int,
+        endHour: Int, endMinute: Int, skipLunch: Boolean
+    ) {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("setSedentaryReminder() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        writeToData(
+            Ls05Protocol.buildSedentaryReminder(enabled, intervalMin, startHour, startMinute, endHour, endMinute, skipLunch),
+            "sedentary reminder", Ls05Protocol.maxPayloadBytes(negotiatedMtu)
+        )
+    }
+
+    /** LS05-1 watch Do Not Disturb (0x15). */
+    fun setWatchDoNotDisturb(enabled: Boolean, startHour: Int, startMinute: Int, endHour: Int, endMinute: Int) {
+        if (_watchModel.value != WatchModel.LS05_1) {
+            debugLog.info("setWatchDoNotDisturb() ignored - watch is not LS05-1 (${_watchModel.value})")
+            return
+        }
+        writeToData(
+            Ls05Protocol.buildDoNotDisturb(enabled, startHour, startMinute, endHour, endMinute),
+            "watch do not disturb", Ls05Protocol.maxPayloadBytes(negotiatedMtu)
         )
     }
 

@@ -200,9 +200,14 @@ class WatchConnectionService : Service() {
     private fun handleWatchAction(kind: WatchAction.Kind) {
         when (kind) {
             WatchAction.Kind.FIND_PHONE -> if (settings.findPhone.value) startFindPhone()
+            WatchAction.Kind.STOP_FIND_PHONE -> stopFindPhone()
             WatchAction.Kind.PLAY_PAUSE -> mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             WatchAction.Kind.NEXT -> mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_NEXT)
             WatchAction.Kind.PREVIOUS -> mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            WatchAction.Kind.VOLUME_UP -> adjustVolume(AudioManager.ADJUST_RAISE)
+            WatchAction.Kind.VOLUME_DOWN -> adjustVolume(AudioManager.ADJUST_LOWER)
+            // The camera screen collects this itself while it is open.
+            WatchAction.Kind.CAMERA_SHUTTER -> Unit
             // Ending a call needs a dangerous permission (ANSWER_PHONE_CALLS); not supported.
             WatchAction.Kind.HANG_UP -> Log.i(TAG, "Watch asked to hang up the call (ignored)")
         }
@@ -213,6 +218,12 @@ class WatchConnectionService : Service() {
         val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (!audio.isMusicActive && macroPad.handle(kind)) return
         sendMediaKey(keyCode)
+    }
+
+    private fun adjustVolume(direction: Int) {
+        if (!settings.musicControl.value) return
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
     }
 
     private fun sendMediaKey(keyCode: Int) {

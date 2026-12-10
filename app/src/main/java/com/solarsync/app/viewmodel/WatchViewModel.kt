@@ -9,12 +9,16 @@ import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.ble.SavedDevice
 import com.solarsync.app.ble.SensorData
 import com.solarsync.app.ble.WatchFaceUploadState
+import com.solarsync.app.ble.WatchModel
 import com.solarsync.app.domain.batteryDrainPerHour
 import com.solarsync.app.domain.batteryTimeLeftText
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -46,7 +50,10 @@ data class WatchUiState(
     val mtu: Int = Ls05Protocol.DEFAULT_MTU,
     val alarms: List<AlarmSlot> = emptyList(),
     /** The last few frames the watch sent while an upload ran. */
-    val uploadFrames: List<String> = emptyList()
+    val uploadFrames: List<String> = emptyList(),
+    /** Connected to an LS05-1, the only watch that can be rung from here. */
+    val canFindWatch: Boolean = false,
+    val ringing: Boolean = false
 )
 
 @HiltViewModel
@@ -86,6 +93,9 @@ class WatchViewModel @Inject constructor(
         repository.mtu
     ) { info, upload, frames, chosen, mtu -> Face(info, upload, frames, chosen, mtu) }
 
+    private val ringing = MutableStateFlow(false)
+    private var ringJob: Job? = null
+
     val state: StateFlow<WatchUiState> = combine(
         repository.connectionState,
         repository.savedDevice,
@@ -110,6 +120,11 @@ class WatchViewModel @Inject constructor(
             mtu = f.mtu,
             uploadFrames = f.frames
         )
+    }.combine(ringing) { ui, ring ->
+        ui.copy(
+            canFindWatch = ui.connection is ConnectionState.Connected && repository.watchModel.value == WatchModel.LS05_1,
+            ringing = ring
+        )
     }.stateIn(viewModelScope, WhileUiSubscribed, WatchUiState())
 
     init {
@@ -129,6 +144,23 @@ class WatchViewModel @Inject constructor(
     fun clearWatchFaceUpload() = repository.clearWatchFaceUpload()
     fun startWatchFaceUpload() = repository.startWatchFaceUpload()
     fun cancelWatchFaceUpload() = repository.cancelWatchFaceUpload()
+    fun findWatch() {
+        repository.findWatch(true)
+        ringing.value = true
+        ringJob?.cancel()
+        ringJob = viewModelScope.launch {
+            delay(FIND_WATCH_MAX_MS)
+            stopFindWatch()
+        }
+    }
+
+    fun stopFindWatch() {
+        ringJob?.cancel()
+        ringJob = null
+        ringing.value = false
+        repository.findWatch(false)
+    }
+
     fun connect() = repository.connectSaved()
     fun disconnect() = repository.disconnect()
     fun forget() = repository.forgetDevice()
@@ -145,6 +177,7 @@ class WatchViewModel @Inject constructor(
 
     private companion object {
         /** Two weeks of readings is enough to average the drain without the first days dominating. */
+        const val FIND_WATCH_MAX_MS = 30_000L
         const val HISTORY_MS = 14L * 24 * 60 * 60 * 1000
     }
 }

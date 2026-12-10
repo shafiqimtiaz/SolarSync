@@ -40,7 +40,7 @@ sealed class SensorData {
     ) : SensorData()
 
     data class WatchAction(val kind: Kind) : SensorData() {
-        enum class Kind { FIND_PHONE, PLAY_PAUSE, NEXT, PREVIOUS, HANG_UP }
+        enum class Kind { FIND_PHONE, STOP_FIND_PHONE, PLAY_PAUSE, NEXT, PREVIOUS, HANG_UP, VOLUME_UP, VOLUME_DOWN, CAMERA_SHUTTER }
     }
 
     data class SportStart(val kind: Int, val name: String) : SensorData()

@@ -84,7 +84,11 @@ class MacroPad @Inject constructor(
         WatchAction.Kind.NEXT -> "Next"
         WatchAction.Kind.PREVIOUS -> "Previous"
         WatchAction.Kind.FIND_PHONE -> "Find phone"
+        WatchAction.Kind.STOP_FIND_PHONE -> "Stop find phone"
         WatchAction.Kind.HANG_UP -> "Hang up"
+        WatchAction.Kind.VOLUME_UP -> "Volume up"
+        WatchAction.Kind.VOLUME_DOWN -> "Volume down"
+        WatchAction.Kind.CAMERA_SHUTTER -> "Camera shutter"
     }
 
     private companion object {

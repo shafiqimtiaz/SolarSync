@@ -237,6 +237,24 @@ class SensorRepository @Inject constructor(
             combine(connected, bound, settings.alarms.debounce(SETTINGS_DEBOUNCE_MS)) { c, b, alarms -> (c && b) to alarms }
                 .collectLatest { (ready, alarms) -> if (ready) pushAlarms(alarms) }
         }
+        // LS05-1 sit-too-long reminder and watch Do Not Disturb (the phone's quiet hours).
+        scope.launch {
+            combine(connected, bound, settings.sedentary) { c, b, r -> if (c && b) r else null }
+                .collectLatest { r ->
+                    if (r != null) {
+                        connectionManager.setSedentaryReminder(
+                            r.enabled, r.intervalMin, r.startMin / 60, r.startMin % 60, r.endMin / 60, r.endMin % 60, r.skipLunch
+                        )
+                    }
+                }
+        }
+        scope.launch {
+            combine(connected, bound, settings.quietHoursEnabled, settings.quietStartMin, settings.quietEndMin) { c, b, on, start, end ->
+                if (c && b) Triple(on, start, end) else null
+            }.collectLatest { q ->
+                if (q != null) connectionManager.setWatchDoNotDisturb(q.first, q.second / 60, q.second % 60, q.third / 60, q.third % 60)
+            }
+        }
         scope.launch {
             combine(connected, bound, settings.watchLanguage) { c, b, language -> if (c && b) language else null }
                 .collectLatest { language -> if (language != null) connectionManager.setLanguage(language) }
@@ -262,7 +280,8 @@ class SensorRepository @Inject constructor(
     private fun pushSettings(w: WatchSettings, chosenLanguage: Int?) {
         val languageId = chosenLanguage ?: Ls05Protocol.languageIdFor(Locale.getDefault().language)
         connectionManager.setUserInfo(
-            w.heightCm, w.weightKg, w.screenTimeoutSec, w.stepGoal, w.liftWrist, w.age, w.gender, languageId, w.metric
+            w.heightCm, w.weightKg, w.screenTimeoutSec, w.stepGoal, w.liftWrist, w.age, w.gender, languageId, w.metric,
+            hrHigh = if (w.hrHighAlert > 0) w.hrHighAlert else 255, hrLow = w.hrLowAlert, lostWarning = w.lostWarning
         )
         connectionManager.setDisplayFormat(w.metric, w.is24h)
         connectionManager.setHeartRateMonitoring(w.hrMonitoring)
@@ -568,6 +587,7 @@ class SensorRepository @Inject constructor(
     fun setAlarm(alarm: AlarmSlot) = connectionManager.setAlarm(alarm)
     fun disableAlarm(slot: Int) = connectionManager.disableAlarm(slot)
     fun queryWatchFace() = connectionManager.queryWatchFace()
+    fun findWatch(start: Boolean) = connectionManager.findWatch(start)
     val watchFaceUploadState = connectionManager.uploadState
     val watchFaceUploadFrames = connectionManager.uploadFrames
     fun chooseWatchFaceFile(name: String, bytes: ByteArray) = connectionManager.chooseWatchFaceFile(name, bytes)

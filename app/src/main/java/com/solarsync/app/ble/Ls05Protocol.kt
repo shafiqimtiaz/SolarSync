@@ -155,9 +155,12 @@ object Ls05Protocol {
     const val CMD_FACTORY_RESET: Int = 0x07
     const val CMD_LIVE_STEPS: Int = 0x09
     const val CMD_STEP_HISTORY: Int = 0x0A
+    const val CMD_CAMERA: Int = 0x0E
     const val CMD_NOTIFY: Int = 0x0F
     const val CMD_WEATHER: Int = 0x11
     const val CMD_MUSIC: Int = 0x12
+    const val CMD_SEDENTARY: Int = 0x14
+    const val CMD_DND: Int = 0x15
     const val CMD_LIVE_HR: Int = 0x16
     /** DANGEROUS: power off. No builder exists on purpose. */
     const val CMD_POWER_OFF: Int = 0x17
@@ -194,9 +197,12 @@ object Ls05Protocol {
         CMD_FACTORY_RESET -> "factory reset (DANGEROUS)"
         CMD_LIVE_STEPS -> "live steps"
         CMD_STEP_HISTORY -> "step history (undecoded)"
+        CMD_CAMERA -> "camera key"
         CMD_NOTIFY -> "notification"
         CMD_WEATHER -> "weather"
         CMD_MUSIC -> "music key"
+        CMD_SEDENTARY -> "sedentary reminder"
+        CMD_DND -> "do not disturb"
         CMD_LIVE_HR -> "live heart rate"
         CMD_POWER_OFF -> "power off (DANGEROUS)"
         CMD_HR_PUSH -> "heart-rate push"
@@ -579,6 +585,32 @@ object Ls05Protocol {
 
     fun alarmDays(mask: Int): Set<DayOfWeek> = DayOfWeek.entries.filterTo(LinkedHashSet()) { mask and alarmDayBit(it) != 0 }
 
+    // ---- Find watch (0x06 sub-frame), sedentary reminder (0x14), do not disturb (0x15) ----
+
+    /** Start: `06 00 00 00 01 02 07 01`; stop: `06 00 00 00 00 00 00 00`. Acks are `06 ..`. */
+    fun buildFindWatch(start: Boolean): ByteArray =
+        if (start) byteArrayOf(CMD_ALARM.toByte(), 0, 0, 0, 0x01, 0x02, 0x07, 0x01)
+        else byteArrayOf(CMD_ALARM.toByte(), 0, 0, 0, 0, 0, 0, 0)
+
+    /** `14 <enabled> <intervalMin> 02 05 00 00 <startH> <startM> <endH> <endM> <skipLunch>`. */
+    fun buildSedentaryReminder(
+        enabled: Boolean, intervalMin: Int, startHour: Int, startMinute: Int,
+        endHour: Int, endMinute: Int, skipLunch: Boolean
+    ): ByteArray = byteArrayOf(
+        CMD_SEDENTARY.toByte(), if (enabled) 0x01 else 0x00, intervalMin.coerceIn(1, 255).toByte(),
+        0x02, 0x05, 0x00, 0x00,
+        startHour.toByte(), startMinute.toByte(), endHour.toByte(), endMinute.toByte(),
+        if (skipLunch) 0x01 else 0x00
+    )
+
+    /** `15 00 <startH> <startM> <endH> <endM> <enabled>`. */
+    fun buildDoNotDisturb(enabled: Boolean, startHour: Int, startMinute: Int, endHour: Int, endMinute: Int): ByteArray =
+        byteArrayOf(
+            CMD_DND.toByte(), 0x00,
+            startHour.toByte(), startMinute.toByte(), endHour.toByte(), endMinute.toByte(),
+            if (enabled) 0x01 else 0x00
+        )
+
     // ---- Watch face (0x1A): query and upload ----
 
     fun buildWatchFaceQuery(): ByteArray = byteArrayOf(CMD_WATCH_FACE.toByte(), 0x01)
@@ -650,17 +682,33 @@ object Ls05Protocol {
 
     // ---- Music keys from the watch (0x12) ----
 
-    /** `12 07` play/pause, `12 08` next, `12 09` previous. `12 0a` also seen
-     *  (probably volume) — not mapped, returns null rather than guessing. */
+    /** `12 07` play/pause, `12 08` next, `12 09` previous, `12 0a [..]` find phone, `12 0d` volume up,
+     *  `12 0e` volume down. Find phone carries a state byte (index 3, else 2); 0 stops, absent means start. */
     fun parseMusicKey(d: ByteArray): List<SensorData>? {
         if (d.u(0) != CMD_MUSIC || d.size < 2) return null
         val kind = when (d.u(1)) {
             0x07 -> SensorData.WatchAction.Kind.PLAY_PAUSE
             0x08 -> SensorData.WatchAction.Kind.NEXT
             0x09 -> SensorData.WatchAction.Kind.PREVIOUS
+            0x0A -> {
+                val state = when {
+                    d.size >= 4 -> d.u(3)
+                    d.size >= 3 -> d.u(2)
+                    else -> 1
+                }
+                if (state != 0) SensorData.WatchAction.Kind.FIND_PHONE else SensorData.WatchAction.Kind.STOP_FIND_PHONE
+            }
+            0x0D -> SensorData.WatchAction.Kind.VOLUME_UP
+            0x0E -> SensorData.WatchAction.Kind.VOLUME_DOWN
             else -> return null
         }
         return listOf(SensorData.WatchAction(kind))
+    }
+
+    /** `0e 02` camera shutter. */
+    fun parseCameraKey(d: ByteArray): List<SensorData>? {
+        if (d.u(0) != CMD_CAMERA || d.size < 2 || d.u(1) != 0x02) return null
+        return listOf(SensorData.WatchAction(SensorData.WatchAction.Kind.CAMERA_SHUTTER))
     }
 
     // ---- 6002 dispatcher ----
@@ -676,7 +724,9 @@ object Ls05Protocol {
             CMD_VERSION -> parseVersion(d)
             CMD_BATTERY -> parseBattery(d)
             CMD_SET_TIME -> emptyList() // time-set echo
-            CMD_ALARM -> if (d.size >= 2 && d.u(1) == 0x01) emptyList() else null
+            CMD_ALARM -> emptyList() // alarm and find-watch acks `06 ..`
+            CMD_SEDENTARY, CMD_DND -> emptyList() // acks
+            CMD_CAMERA -> parseCameraKey(d)
             CMD_LIVE_STEPS -> parseLiveSteps(d)
             CMD_STEP_HISTORY -> parseStepHistoryFrame(d)
             CMD_NOTIFY -> emptyList() // per-frame ack `0f <seq>`

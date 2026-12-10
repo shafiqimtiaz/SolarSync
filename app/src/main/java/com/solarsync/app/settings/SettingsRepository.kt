@@ -23,7 +23,21 @@ data class WatchSettings(
     val is24h: Boolean,
     val liftWrist: Boolean,
     val screenTimeoutSec: Int,
-    val hrMonitoring: Boolean
+    val hrMonitoring: Boolean,
+    /** Heart-rate alert thresholds in bpm; 0 means off. */
+    val hrHighAlert: Int,
+    val hrLowAlert: Int,
+    /** The watch buzzes when the phone disconnects. */
+    val lostWarning: Boolean
+)
+
+/** LS05-1 sit-too-long reminder; times are minutes after midnight. */
+data class SedentaryReminder(
+    val enabled: Boolean,
+    val intervalMin: Int,
+    val startMin: Int,
+    val endMin: Int,
+    val skipLunch: Boolean
 )
 
 private const val HEALTH_CONNECT_ENABLED = "health_connect_enabled"
@@ -77,6 +91,38 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     private val _hrMonitoring = MutableStateFlow(prefs.getBoolean(HR_MONITORING, true))
     val hrMonitoring: StateFlow<Boolean> = _hrMonitoring.asStateFlow()
     fun setHrMonitoring(v: Boolean) = put(_hrMonitoring, v) { putBoolean(HR_MONITORING, v) }
+
+    private val _hrHighAlert = MutableStateFlow(prefs.getInt(HR_HIGH_ALERT, 0))
+    val hrHighAlert: StateFlow<Int> = _hrHighAlert.asStateFlow()
+    fun setHrHighAlert(v: Int) = put(_hrHighAlert, v) { putInt(HR_HIGH_ALERT, v) }
+
+    private val _hrLowAlert = MutableStateFlow(prefs.getInt(HR_LOW_ALERT, 0))
+    val hrLowAlert: StateFlow<Int> = _hrLowAlert.asStateFlow()
+    fun setHrLowAlert(v: Int) = put(_hrLowAlert, v) { putInt(HR_LOW_ALERT, v) }
+
+    private val _lostWarning = MutableStateFlow(prefs.getBoolean(LOST_WARNING, false))
+    val lostWarning: StateFlow<Boolean> = _lostWarning.asStateFlow()
+    fun setLostWarning(v: Boolean) = put(_lostWarning, v) { putBoolean(LOST_WARNING, v) }
+
+    private val _sedentary = MutableStateFlow(
+        SedentaryReminder(
+            enabled = prefs.getBoolean(SEDENTARY_ENABLED, false),
+            intervalMin = prefs.getInt(SEDENTARY_INTERVAL_MIN, 60),
+            startMin = prefs.getInt(SEDENTARY_START_MIN, 9 * 60).coerceIn(0, MINUTES_PER_DAY - 1),
+            endMin = prefs.getInt(SEDENTARY_END_MIN, 18 * 60).coerceIn(0, MINUTES_PER_DAY - 1),
+            skipLunch = prefs.getBoolean(SEDENTARY_SKIP_LUNCH, true)
+        )
+    )
+    val sedentary: StateFlow<SedentaryReminder> = _sedentary.asStateFlow()
+    fun setSedentaryEnabled(v: Boolean) { prefs.edit().putBoolean(SEDENTARY_ENABLED, v).apply(); _sedentary.value = _sedentary.value.copy(enabled = v) }
+    fun setSedentaryIntervalMin(v: Int) { prefs.edit().putInt(SEDENTARY_INTERVAL_MIN, v).apply(); _sedentary.value = _sedentary.value.copy(intervalMin = v) }
+    fun setSedentaryStartMin(v: Int) = v.coerceIn(0, MINUTES_PER_DAY - 1).let { min ->
+        prefs.edit().putInt(SEDENTARY_START_MIN, min).apply(); _sedentary.value = _sedentary.value.copy(startMin = min)
+    }
+    fun setSedentaryEndMin(v: Int) = v.coerceIn(0, MINUTES_PER_DAY - 1).let { min ->
+        prefs.edit().putInt(SEDENTARY_END_MIN, min).apply(); _sedentary.value = _sedentary.value.copy(endMin = min)
+    }
+    fun setSedentarySkipLunch(v: Boolean) { prefs.edit().putBoolean(SEDENTARY_SKIP_LUNCH, v).apply(); _sedentary.value = _sedentary.value.copy(skipLunch = v) }
 
     private val _autoConnect = MutableStateFlow(prefs.getBoolean(AUTO_CONNECT, true))
     val autoConnect: StateFlow<Boolean> = _autoConnect.asStateFlow()
@@ -213,7 +259,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
 
     private fun snapshot() = WatchSettings(
         _heightCm.value, _weightKg.value, _age.value, _gender.value, _stepGoal.value,
-        _metric.value, _is24h.value, _liftWrist.value, _screenTimeoutSec.value, _hrMonitoring.value
+        _metric.value, _is24h.value, _liftWrist.value, _screenTimeoutSec.value, _hrMonitoring.value,
+        _hrHighAlert.value, _hrLowAlert.value, _lostWarning.value
     )
 
     private fun <T> put(flow: MutableStateFlow<T>, value: T, write: SharedPreferences.Editor.() -> Unit) {
@@ -240,6 +287,14 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val LIFT_WRIST = "lift_wrist"
         const val SCREEN_TIMEOUT_SEC = "screen_timeout_sec"
         const val HR_MONITORING = "hr_monitoring"
+        const val HR_HIGH_ALERT = "hr_high_alert"
+        const val HR_LOW_ALERT = "hr_low_alert"
+        const val LOST_WARNING = "lost_warning"
+        const val SEDENTARY_ENABLED = "sedentary_enabled"
+        const val SEDENTARY_INTERVAL_MIN = "sedentary_interval_min"
+        const val SEDENTARY_START_MIN = "sedentary_start_min"
+        const val SEDENTARY_END_MIN = "sedentary_end_min"
+        const val SEDENTARY_SKIP_LUNCH = "sedentary_skip_lunch"
         const val AUTO_CONNECT = "auto_connect"
         const val SYNC_INTERVAL_MIN = "sync_interval_min"
         const val FORWARD_NOTIFICATIONS = "forward_notifications"
