@@ -3,12 +3,16 @@ package com.solarsync.app.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
+import com.solarsync.app.ble.AlarmSlot
+import com.solarsync.app.ble.FaceFile
+import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.ble.SavedDevice
 import com.solarsync.app.ble.SensorData
 import com.solarsync.app.ble.WatchFaceUploadState
 import com.solarsync.app.domain.batteryDrainPerHour
 import com.solarsync.app.domain.batteryTimeLeftText
 import com.solarsync.app.repository.SensorRepository
+import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -36,13 +40,19 @@ data class WatchUiState(
     val isSyncing: Boolean = false,
     val watchFace: SensorData.WatchFaceInfo? = null,
     val upload: WatchFaceUploadState = WatchFaceUploadState.Idle,
+    /** The face file held for upload, also after an upload finished. */
+    val chosenFace: FaceFile? = null,
+    /** Negotiated ATT MTU; sizes the upload time estimate. */
+    val mtu: Int = Ls05Protocol.DEFAULT_MTU,
+    val alarms: List<AlarmSlot> = emptyList(),
     /** The last few frames the watch sent while an upload ran. */
     val uploadFrames: List<String> = emptyList()
 )
 
 @HiltViewModel
 class WatchViewModel @Inject constructor(
-    private val repository: SensorRepository
+    private val repository: SensorRepository,
+    settings: SettingsRepository
 ) : ViewModel() {
 
     private val batteryHistory = repository.getBatteryHistory(
@@ -64,14 +74,17 @@ class WatchViewModel @Inject constructor(
     private val details = combine(
         repository.firmwareVersion,
         repository.lastSyncMs,
-        repository.isSyncing
-    ) { firmware, lastSync, syncing -> Triple(firmware, lastSync, syncing) }
+        repository.isSyncing,
+        settings.alarms
+    ) { firmware, lastSync, syncing, alarms -> Details(firmware, lastSync, syncing, alarms) }
 
     private val face = combine(
         repository.watchFaceInfo,
         repository.watchFaceUploadState,
-        repository.watchFaceUploadFrames
-    ) { info, upload, frames -> Triple(info, upload, frames) }
+        repository.watchFaceUploadFrames,
+        repository.watchFaceChosen,
+        repository.mtu
+    ) { info, upload, frames, chosen, mtu -> Face(info, upload, frames, chosen, mtu) }
 
     val state: StateFlow<WatchUiState> = combine(
         repository.connectionState,
@@ -87,12 +100,15 @@ class WatchViewModel @Inject constructor(
             batteryAt = b.at,
             drainPerHour = b.drain,
             timeLeft = b.timeLeft,
-            firmware = d.first,
-            lastSyncMs = d.second,
-            isSyncing = d.third,
-            watchFace = f.first,
-            upload = f.second,
-            uploadFrames = f.third
+            firmware = d.firmware,
+            lastSyncMs = d.lastSyncMs,
+            isSyncing = d.isSyncing,
+            alarms = d.alarms,
+            watchFace = f.info,
+            upload = f.upload,
+            chosenFace = f.chosen,
+            mtu = f.mtu,
+            uploadFrames = f.frames
         )
     }.stateIn(viewModelScope, WhileUiSubscribed, WatchUiState())
 
@@ -117,6 +133,14 @@ class WatchViewModel @Inject constructor(
     fun disconnect() = repository.disconnect()
     fun forget() = repository.forgetDevice()
 
+    private data class Details(val firmware: String?, val lastSyncMs: Long, val isSyncing: Boolean, val alarms: List<AlarmSlot>)
+    private data class Face(
+        val info: SensorData.WatchFaceInfo?,
+        val upload: WatchFaceUploadState,
+        val frames: List<String>,
+        val chosen: FaceFile?,
+        val mtu: Int
+    )
     private data class BatteryInfo(val percent: Int?, val at: Long?, val drain: Float?, val timeLeft: String?)
 
     private companion object {

@@ -343,4 +343,29 @@ class Ls05ProtocolTest {
     }
 
     private fun ByteArray.u8(i: Int) = this[i].toInt() and 0xFF
+
+    // ---- Watch-face upload estimate ----
+
+    @Test fun chunkPayloadFollowsTheUploadMath() {
+        assertEquals(17, Ls05Protocol.watchFaceChunkPayload(Ls05Protocol.DEFAULT_MTU))
+        assertEquals(241, Ls05Protocol.watchFaceChunkPayload(247))
+        assertEquals(Ls05Protocol.MAX_FACE_CHUNK_PAYLOAD, Ls05Protocol.watchFaceChunkPayload(517))
+    }
+
+    @Test fun chunkCountMatchesBuildWatchFaceChunks() {
+        for (mtu in listOf(23, 100, 247, 517)) {
+            for (size in listOf(1, 16, 17, 18, 254, 255, 256, 1000, 4097)) {
+                val built = Ls05Protocol.buildWatchFaceChunks(ByteArray(size), Ls05Protocol.watchFaceChunkPayload(mtu)).size
+                assertEquals("mtu $mtu size $size", built, Ls05Protocol.watchFaceChunkCount(size.toLong(), mtu))
+            }
+        }
+    }
+
+    @Test fun estimateIsChunksTimesPacingPlusWrite() {
+        // 1000 bytes at MTU 23 is 59 chunks of 17 bytes.
+        assertEquals(59, Ls05Protocol.watchFaceChunkCount(1000, 23))
+        assertEquals(59L * (Ls05Protocol.FACE_CHUNK_PACING_MS + Ls05Protocol.FACE_CHUNK_WRITE_MS), Ls05Protocol.estimateWatchFaceUploadMs(1000, 23))
+        assertEquals(0L, Ls05Protocol.estimateWatchFaceUploadMs(0, 23))
+        assertTrue(Ls05Protocol.estimateWatchFaceUploadMs(183_296, 23) > Ls05Protocol.estimateWatchFaceUploadMs(183_296, 247))
+    }
 }

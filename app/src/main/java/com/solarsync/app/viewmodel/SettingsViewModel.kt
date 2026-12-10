@@ -3,6 +3,8 @@ package com.solarsync.app.viewmodel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.solarsync.app.ble.WatchModel
+import com.solarsync.app.ble.identifyWatchModel
 import com.solarsync.app.export.CsvExporter
 import com.solarsync.app.health.ConnectionHealthMonitor
 import com.solarsync.app.health.HealthConnectUi
@@ -17,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -36,6 +40,12 @@ class SettingsViewModel @Inject constructor(
     val firmwareVersion = repository.firmwareVersion
     val weatherStatus = repository.weatherStatus
     val healthItems = health.items
+
+    /** The connected watch is an LS05-1, or, while the model is not known yet, the saved watch is named like one. */
+    val watchIsLs05: StateFlow<Boolean> = combine(repository.watchModel, repository.savedDevice) { model, device ->
+        val known = if (model == WatchModel.UNKNOWN) identifyWatchModel(device?.name, null) else model
+        known == WatchModel.LS05_1
+    }.stateIn(viewModelScope, WhileUiSubscribed, false)
 
     fun refreshHealth() = health.refresh()
 

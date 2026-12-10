@@ -1,8 +1,11 @@
 package com.solarsync.app.ui.screens
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -16,29 +19,40 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
+import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.ble.WatchFaceUploadState
 import com.solarsync.app.ble.describe
+import com.solarsync.app.domain.nextAlarm
+import com.solarsync.app.domain.nextAlarmText
 import com.solarsync.app.domain.relativeTimeText
+import com.solarsync.app.ui.clockFormat
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.BatteryColor
+import com.solarsync.app.ui.theme.SolarAmber
 import com.solarsync.app.viewmodel.WatchUiState
 import com.solarsync.app.viewmodel.WatchViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
+
+private const val FIND_FACES_URL = "http://www.watchfacebook.com/haylou-solar-ls05/"
 
 @Composable
 fun WatchScreen(
@@ -65,6 +79,13 @@ fun WatchScreen(
         onReadWatchFace = viewModel::readWatchFace,
         onChooseFile = { picker.launch(arrayOf("*/*")) },
         onSendFace = viewModel::startWatchFaceUpload,
+        onFindFaces = {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FIND_FACES_URL)))
+            } catch (e: ActivityNotFoundException) {
+                Toast.makeText(context, "No browser found.", Toast.LENGTH_SHORT).show()
+            }
+        },
         onCancelUpload = viewModel::cancelWatchFaceUpload,
         onConnect = viewModel::connect,
         onDisconnect = viewModel::disconnect,
@@ -81,6 +102,7 @@ fun WatchContent(
     onReadWatchFace: () -> Unit,
     onChooseFile: () -> Unit,
     onSendFace: () -> Unit,
+    onFindFaces: () -> Unit,
     onCancelUpload: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
@@ -170,6 +192,11 @@ fun WatchContent(
                         "Last sync",
                         if (state.lastSyncMs > 0) relativeTimeText(nowProvider(), state.lastSyncMs) else "Never"
                     )
+                    val next = nextAlarm(state.alarms, Instant.ofEpochMilli(nowProvider()).atZone(ZoneId.systemDefault()).toLocalDateTime())
+                    if (next != null) {
+                        SettingsDivider()
+                        InfoRow("Next alarm", nextAlarmText(next, clockFormat()))
+                    }
                 }
             }
             item(key = "face", contentType = "card") {
@@ -198,7 +225,7 @@ fun WatchContent(
             item(key = "upload", contentType = "card") {
                 FaceUploadCard(
                     state = state, connected = connected,
-                    onChooseFile = onChooseFile, onSend = onSendFace, onCancel = onCancelUpload
+                    onChooseFile = onChooseFile, onSend = onSendFace, onFindFaces = onFindFaces, onCancel = onCancelUpload
                 )
             }
             if (state.device != null) {
@@ -217,6 +244,11 @@ fun WatchContent(
     }
 }
 
+private fun formatDuration(ms: Long): String {
+    val seconds = (ms + 500) / 1000
+    return if (seconds < 90) "About $seconds s" else "About ${(seconds + 30) / 60} min"
+}
+
 private fun formatBytes(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f))
     bytes >= 1024 -> "${bytes / 1024} KB"
@@ -229,19 +261,27 @@ private fun FaceUploadCard(
     connected: Boolean,
     onChooseFile: () -> Unit,
     onSend: () -> Unit,
+    onFindFaces: () -> Unit,
     onCancel: () -> Unit
 ) {
     val upload = state.upload
+    val chosen = state.chosenFace
     var confirming by remember { mutableStateOf(false) }
     val busy = upload is WatchFaceUploadState.Starting || upload is WatchFaceUploadState.Sending ||
         upload is WatchFaceUploadState.Finishing
     val caution = "The upload steps are only partly known, so this may not work. " +
         "If the watch shows a broken face, install a face again with the Haylou app."
 
-    if (confirming && upload is WatchFaceUploadState.FileChosen) {
+    val view = LocalView.current
+    DisposableEffect(busy) {
+        view.keepScreenOn = busy
+        onDispose { view.keepScreenOn = false }
+    }
+
+    if (confirming && chosen != null) {
         AlertDialog(
             onDismissRequest = { confirming = false },
-            title = { Text("Send ${upload.name} to the watch?") },
+            title = { Text("Send ${chosen.name} to the watch?") },
             text = { Text(caution) },
             confirmButton = { TextButton(onClick = { confirming = false; onSend() }) { Text("Send") } },
             dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } }
@@ -253,10 +293,20 @@ private fun FaceUploadCard(
         note = "Sends a face file to the watch exactly as it is. $caution " +
             "The data header used for each chunk is a guess."
     ) {
-        if (upload is WatchFaceUploadState.FileChosen) {
-            InfoRow("File", upload.name)
+        if (chosen != null && !busy) {
+            InfoRow("File", chosen.name)
             SettingsDivider()
-            InfoRow("Size", formatBytes(upload.sizeBytes))
+            InfoRow("Size", formatBytes(chosen.sizeBytes))
+            SettingsDivider()
+            InfoRow("Estimated time", formatDuration(Ls05Protocol.estimateWatchFaceUploadMs(chosen.sizeBytes, state.mtu)))
+            if (!chosen.name.endsWith(".bin", ignoreCase = true)) {
+                Text(
+                    "This is not a .bin file. The watch may reject it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SolarAmber,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                )
+            }
             SettingsDivider()
         }
         if (busy) {
@@ -297,11 +347,20 @@ private fun FaceUploadCard(
                 )
             }
             if (upload is WatchFaceUploadState.Done || upload is WatchFaceUploadState.Failed) SettingsDivider()
+            ActionRow(
+                "Find faces", onClick = onFindFaces,
+                subtitle = "Opens watchfacebook.com in the browser"
+            )
+            SettingsDivider()
             ActionRow("Choose file", onClick = onChooseFile, showChevron = false)
-            if (upload is WatchFaceUploadState.FileChosen) {
+            if (chosen != null) {
                 SettingsDivider()
                 if (connected) {
-                    ActionRow("Send to the watch", onClick = { confirming = true }, showChevron = false)
+                    val sentBefore = upload is WatchFaceUploadState.Done || upload is WatchFaceUploadState.Failed
+                    ActionRow(
+                        if (sentBefore) "Send again" else "Send to the watch",
+                        onClick = { confirming = true }, showChevron = false
+                    )
                 } else {
                     InfoRow("Status", "Connect to the watch to send")
                 }

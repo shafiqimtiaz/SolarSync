@@ -6,6 +6,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.solarsync.app.ble.LsProtocol
 import com.solarsync.app.ble.Ls05Protocol
+import com.solarsync.app.domain.isInQuietHours
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -18,6 +19,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.LocalTime
 import javax.inject.Inject
 
 /**
@@ -69,6 +71,9 @@ class WatchNotificationListener : NotificationListenerService() {
 
     private fun forward(sbn: StatusBarNotification) {
         if (!settings.forwardNotifications.value) return
+        if (settings.quietHoursEnabled.value &&
+            isInQuietHours(LocalTime.now().toSecondOfDay() / 60, settings.quietStartMin.value, settings.quietEndMin.value)
+        ) return
         val pkg = sbn.packageName ?: return
         if (pkg == packageName || pkg !in settings.forwardedApps.value) return
         val n = sbn.notification ?: return

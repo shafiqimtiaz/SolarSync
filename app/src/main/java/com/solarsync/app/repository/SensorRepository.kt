@@ -3,6 +3,7 @@ package com.solarsync.app.repository
 import android.content.Context
 import android.util.Log
 import com.solarsync.app.ble.AlarmSlot
+import com.solarsync.app.ble.BindCode
 import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.RangeWakeup
@@ -78,6 +79,8 @@ class SensorRepository @Inject constructor(
     val watchModel = connectionManager.watchModel
     val bindState = connectionManager.bindState
     val watchFaceInfo = connectionManager.watchFaceInfo
+    val watchFaceChosen = connectionManager.chosenFace
+    val mtu = connectionManager.mtu
 
     /** Raw LS05-1 sleep frames (0x1D/0x1E) as captured: layout NOT decoded yet. */
     val sleepFrames: Flow<List<SleepFrameEntity>> = sleepFrameDao.getRecent(100)
@@ -223,6 +226,19 @@ class SensorRepository @Inject constructor(
             combine(connected, settings.watchSettings.debounce(SETTINGS_DEBOUNCE_MS)) { c, w -> c to w }
                 .collectLatest { (isConnected, w) -> if (isConnected) pushSettings(w) }
         }
+
+        // LS05-1 alarms and language: sent once the bind is accepted on each connection, and again on every change.
+        val bound = connectionManager.bindState
+            .map { it == BindCode.ALREADY_BOUND || it == BindCode.CONFIRMED }
+            .distinctUntilChanged()
+        scope.launch {
+            combine(connected, bound, settings.alarms.debounce(SETTINGS_DEBOUNCE_MS)) { c, b, alarms -> (c && b) to alarms }
+                .collectLatest { (ready, alarms) -> if (ready) pushAlarms(alarms) }
+        }
+        scope.launch {
+            combine(connected, bound, settings.watchLanguage) { c, b, language -> if (c && b) language else null }
+                .collectLatest { language -> if (language != null) connectionManager.setLanguage(language) }
+        }
     }
 
     /** Writes buffered raw packets in one transaction per 50 packets or per 2 s, whichever comes first. */
@@ -252,6 +268,12 @@ class SensorRepository @Inject constructor(
         connectionManager.setUserInfo(w.heightCm, w.weightKg, w.screenTimeoutSec, w.stepGoal, w.liftWrist, w.age, w.gender)
         connectionManager.setDisplayFormat(w.metric, w.is24h)
         connectionManager.setHeartRateMonitoring(w.hrMonitoring)
+    }
+
+    private fun pushAlarms(alarms: List<AlarmSlot>) {
+        alarms.filter { settings.isAlarmSaved(it.slot) }.forEach { alarm ->
+            if (alarm.enabled && alarm.repeatMask != 0) setAlarm(alarm) else disableAlarm(alarm.slot)
+        }
     }
 
     private fun requestWatchData() {

@@ -1,5 +1,6 @@
 package com.solarsync.app.ble
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
@@ -126,6 +127,21 @@ object Ls05Language {
     const val TURKISH = 16
     const val BENGALI = 17
     const val URDU = 18
+    const val INDONESIAN = 19
+    const val PUNJABI = 20
+    const val THAI = 21
+    const val CZECH = 22
+    const val BELARUSIAN = 28
+    const val UKRAINIAN = 88
+
+    val NAMES: List<Pair<Int, String>> = listOf(
+        CHINESE to "Chinese", ENGLISH to "English", KOREAN to "Korean", JAPANESE to "Japanese",
+        GERMAN to "German", FRENCH to "French", ITALIAN to "Italian", PORTUGUESE to "Portuguese",
+        ARABIC to "Arabic", HINDI to "Hindi", POLISH to "Polish", RUSSIAN to "Russian",
+        DUTCH to "Dutch", TURKISH to "Turkish", BENGALI to "Bengali", URDU to "Urdu",
+        INDONESIAN to "Indonesian", PUNJABI to "Punjabi", THAI to "Thai", CZECH to "Czech",
+        BELARUSIAN to "Belarusian", UKRAINIAN to "Ukrainian"
+    )
 }
 
 /** Pure (no Android dependencies) LS05-1 protocol parsing and command building. */
@@ -486,6 +502,15 @@ object Ls05Protocol {
         CMD_ALARM.toByte(), 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, slot.coerceIn(1, 3).toByte()
     )
 
+    const val ALARM_EVERY_DAY: Int = 0x7F
+
+    /** GUESS: bit0 = Monday ... bit6 = Sunday. Only 0x7F (every day) is confirmed. */
+    fun alarmDayBit(day: DayOfWeek): Int = 1 shl (day.value - 1)
+
+    fun alarmMask(days: Set<DayOfWeek>): Int = days.fold(0) { mask, day -> mask or alarmDayBit(day) }
+
+    fun alarmDays(mask: Int): Set<DayOfWeek> = DayOfWeek.entries.filterTo(LinkedHashSet()) { mask and alarmDayBit(it) != 0 }
+
     // ---- Watch face (0x1A): query only — upload format NOT decoded ----
 
     fun buildWatchFaceQuery(): ByteArray = byteArrayOf(CMD_WATCH_FACE.toByte(), 0x01)
@@ -508,6 +533,24 @@ object Ls05Protocol {
             byteArrayOf((index shr 8).toByte(), index.toByte(), part.size.toByte()) + part
         }
     }
+
+    /** Pause after every chunk in the upload loop. */
+    const val FACE_CHUNK_PACING_MS: Long = 20
+
+    /** ASSUMED time for one chunk write to finish; not measured on a watch. */
+    const val FACE_CHUNK_WRITE_MS: Long = 30
+
+    /** Payload bytes per chunk at [mtu]: what the upload passes to [buildWatchFaceChunks] (3 header bytes come off). */
+    fun watchFaceChunkPayload(mtu: Int): Int = (maxPayloadBytes(mtu) - 3).coerceIn(1, MAX_FACE_CHUNK_PAYLOAD)
+
+    fun watchFaceChunkCount(fileSize: Long, mtu: Int): Int {
+        val size = watchFaceChunkPayload(mtu)
+        return ((fileSize + size - 1) / size).toInt()
+    }
+
+    /** Rough transfer time: chunks x (pacing + one write). The start and end steps are not counted. */
+    fun estimateWatchFaceUploadMs(fileSize: Long, mtu: Int): Long =
+        watchFaceChunkCount(fileSize, mtu) * (FACE_CHUNK_PACING_MS + FACE_CHUNK_WRITE_MS)
 
     /** `1a 01 <plateId u32> <width u16> <height u16> <sType> <maxSize u32>` (15 bytes).
      *  Test watch: 240x240, 1 MiB max. The face file format is not decoded. */

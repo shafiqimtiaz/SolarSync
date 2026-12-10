@@ -118,7 +118,11 @@ class HaylouConnectionManager(private val context: Context) {
 
     /** Negotiated ATT MTU (default 23 until onMtuChanged reports otherwise). LS05-1 writes
      *  are sized from this; never assume the requested 517. */
-    @Volatile private var negotiatedMtu: Int = Ls05Protocol.DEFAULT_MTU
+    private val _mtu = MutableStateFlow(Ls05Protocol.DEFAULT_MTU)
+    val mtu: StateFlow<Int> = _mtu.asStateFlow()
+    private var negotiatedMtu: Int
+        get() = _mtu.value
+        set(value) { _mtu.value = value }
 
     // ---- Device picker / saved device ----
 
@@ -1068,6 +1072,10 @@ class HaylouConnectionManager(private val context: Context) {
     /** The last few frames the watch sent on 6002/6102 during the upload. */
     val uploadFrames: StateFlow<List<String>> = _uploadFrames.asStateFlow()
 
+    private val _chosenFace = MutableStateFlow<FaceFile?>(null)
+    /** Name and size of the file held for upload; stays after an upload so it can be sent again. */
+    val chosenFace: StateFlow<FaceFile?> = _chosenFace.asStateFlow()
+
     private var pendingFace: ByteArray? = null
     @Volatile private var uploadJob: Job? = null
     /** (command byte, sub-command byte, reply) the upload is waiting for on 6002. */
@@ -1078,6 +1086,7 @@ class HaylouConnectionManager(private val context: Context) {
         if (uploadJob?.isActive == true) return
         val max = _watchFaceInfo.value?.maxSizeBytes
         pendingFace = null
+        _chosenFace.value = null
         _uploadFrames.value = emptyList()
         _uploadState.value = when {
             bytes.isEmpty() -> WatchFaceUploadState.Failed("The file is empty.")
@@ -1085,6 +1094,7 @@ class HaylouConnectionManager(private val context: Context) {
                 WatchFaceUploadState.Failed("The file is ${bytes.size} bytes; the watch accepts at most $max.")
             else -> {
                 pendingFace = bytes
+                _chosenFace.value = FaceFile(name, bytes.size.toLong())
                 WatchFaceUploadState.FileChosen(name, bytes.size.toLong())
             }
         }
@@ -1093,6 +1103,7 @@ class HaylouConnectionManager(private val context: Context) {
     fun clearWatchFaceUpload() {
         if (uploadJob?.isActive == true) return
         pendingFace = null
+        _chosenFace.value = null
         _uploadState.value = WatchFaceUploadState.Idle
     }
 
@@ -1150,7 +1161,7 @@ class HaylouConnectionManager(private val context: Context) {
         val max = _watchFaceInfo.value?.maxSizeBytes ?: return fail("The watch did not report its face size limit.")
         if (file.size > max) return fail("The file is ${file.size} bytes; the watch accepts at most $max.")
         val chunks = Ls05Protocol.buildWatchFaceChunks(
-            file, Ls05Protocol.maxPayloadBytes(negotiatedMtu) - 3
+            file, Ls05Protocol.watchFaceChunkPayload(negotiatedMtu)
         )
         if (chunks.size > 0xFFFF) return fail("The file needs more chunks than the 2-byte index can count.")
 

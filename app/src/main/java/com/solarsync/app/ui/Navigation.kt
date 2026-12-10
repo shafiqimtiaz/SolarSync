@@ -49,6 +49,7 @@ object Routes {
     const val WATCH = "watch"
     const val INSIGHTS = "insights"
     const val AUTOMATION = "automation"
+    const val ALARMS = "alarms"
     const val DAY_DETAIL = "day/{date}"
 
     fun dayDetail(date: LocalDate) = "day/$date"
@@ -71,7 +72,7 @@ private val tabs = listOf(
     TopLevelTab(Routes.TRENDS, "Trends", Icons.Rounded.Timeline, setOf(Routes.DAY_DETAIL)),
     TopLevelTab(
         Routes.MORE, "More", Icons.Rounded.MoreHoriz,
-        setOf(Routes.WATCH, Routes.INSIGHTS, Routes.WORKOUTS, Routes.AUTOMATION)
+        setOf(Routes.WATCH, Routes.INSIGHTS, Routes.WORKOUTS, Routes.AUTOMATION, Routes.ALARMS)
     )
 )
 
@@ -161,9 +162,11 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                     onOpenHealth = { navController.navigate(Routes.CONNECTION_HEALTH) },
                     onOpenDebug = { navController.navigate(Routes.DEBUG) },
-                    onOpenAutomation = { navController.navigate(Routes.AUTOMATION) }
+                    onOpenAutomation = { navController.navigate(Routes.AUTOMATION) },
+                    onOpenAlarms = { navController.navigate(Routes.ALARMS) }
                 )
             }
+            composable(Routes.ALARMS) { AlarmsScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.AUTOMATION) { AutomationScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.WATCH) {
                 WatchScreen(

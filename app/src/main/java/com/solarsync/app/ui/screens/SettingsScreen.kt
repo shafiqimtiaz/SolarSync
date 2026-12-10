@@ -36,6 +36,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.solarsync.app.settings.AppIconCache
 import androidx.compose.ui.platform.LocalDensity
 import com.solarsync.app.ble.Gender
+import com.solarsync.app.ble.Ls05Language
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.health.HealthConnectUi
 import com.solarsync.app.health.healthSummary
@@ -55,6 +57,7 @@ import com.solarsync.app.viewmodel.SettingsViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -90,7 +93,14 @@ data class SettingsState(
     val appVersion: String = "",
     /** "All set" / "2 things to fix"; null while the first check runs. */
     val healthSummary: String? = null,
-    val healthConnect: HealthConnectUi = HealthConnectUi()
+    val healthConnect: HealthConnectUi = HealthConnectUi(),
+    /** The saved or connected watch is an LS05-1, which has no published command for the LS02-only settings. */
+    val watchIsLs05: Boolean = false,
+    val watchLanguage: Int? = null,
+    val quietHoursEnabled: Boolean = false,
+    /** Minutes after midnight. */
+    val quietStartMin: Int = 22 * 60,
+    val quietEndMin: Int = 7 * 60
 )
 
 /** What the Settings screen can do. Every function defaults to doing nothing (previews, tests). */
@@ -106,6 +116,10 @@ interface SettingsActions {
     fun setScreenTimeout(v: Int) {}
     fun setHrMonitoring(v: Boolean) {}
     fun setForwardNotifications(v: Boolean) {}
+    fun setQuietHoursEnabled(v: Boolean) {}
+    fun setQuietStart(minuteOfDay: Int) {}
+    fun setQuietEnd(minuteOfDay: Int) {}
+    fun setWatchLanguage(id: Int?) {}
     fun openNotificationAccess() {}
     fun toggleApp(packageName: String) {}
     fun setFindPhone(v: Boolean) {}
@@ -157,6 +171,11 @@ fun SettingsScreen(
     val screenTimeout by s.screenTimeoutSec.collectAsStateWithLifecycle()
     val hrMonitoring by s.hrMonitoring.collectAsStateWithLifecycle()
     val forward by s.forwardNotifications.collectAsStateWithLifecycle()
+    val quietEnabled by s.quietHoursEnabled.collectAsStateWithLifecycle()
+    val quietStart by s.quietStartMin.collectAsStateWithLifecycle()
+    val quietEnd by s.quietEndMin.collectAsStateWithLifecycle()
+    val watchLanguage by s.watchLanguage.collectAsStateWithLifecycle()
+    val watchIsLs05 by viewModel.watchIsLs05.collectAsStateWithLifecycle()
     val forwardedApps by s.forwardedApps.collectAsStateWithLifecycle()
     val findPhone by s.findPhone.collectAsStateWithLifecycle()
     val musicControl by s.musicControl.collectAsStateWithLifecycle()
@@ -186,7 +205,12 @@ fun SettingsScreen(
         weatherEnabled, weatherCity, weatherStatus, sendingWeather, autoConnect, syncInterval,
         savedDevice?.name ?: savedDevice?.address, firmware, appVersionName(context),
         healthItems?.let { healthSummary(it) },
-        healthConnect = healthConnectUi
+        healthConnect = healthConnectUi,
+        watchIsLs05 = watchIsLs05,
+        watchLanguage = watchLanguage,
+        quietHoursEnabled = quietEnabled,
+        quietStartMin = quietStart,
+        quietEndMin = quietEnd
     )
 
     val actions = remember(viewModel, onOpenDebug, onOpenHealth) {
@@ -202,6 +226,10 @@ fun SettingsScreen(
             override fun setScreenTimeout(v: Int) = s.setScreenTimeoutSec(v)
             override fun setHrMonitoring(v: Boolean) = s.setHrMonitoring(v)
             override fun setForwardNotifications(v: Boolean) = s.setForwardNotifications(v)
+            override fun setQuietHoursEnabled(v: Boolean) = s.setQuietHoursEnabled(v)
+            override fun setQuietStart(minuteOfDay: Int) = s.setQuietStartMin(minuteOfDay)
+            override fun setQuietEnd(minuteOfDay: Int) = s.setQuietEndMin(minuteOfDay)
+            override fun setWatchLanguage(id: Int?) = s.setWatchLanguage(id)
             override fun openNotificationAccess() {
                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -258,6 +286,11 @@ private fun shareExport(context: Context, file: java.io.File) {
 
 private enum class Confirm { FORGET, DELETE }
 
+private enum class QuietEdge { START, END }
+
+private const val LS05_UNSUPPORTED_NOTE = "Your watch (LS05) has no published command for these settings."
+private const val LANGUAGE_NOTE = "Experimental: no change on the watch has been confirmed yet."
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsContent(
@@ -270,6 +303,7 @@ fun SettingsContent(
 ) {
     var confirm by rememberSaveable { mutableStateOf<Confirm?>(null) }
     var showApps by rememberSaveable { mutableStateOf(false) }
+    var showLanguages by rememberSaveable { mutableStateOf(false) }
 
     if (showApps) {
         ModalBottomSheet(
@@ -279,6 +313,13 @@ fun SettingsContent(
         ) {
             AppPickerContent(apps, state.forwardedApps, actions::toggleApp, modifier = Modifier.fillMaxHeight(0.92f))
         }
+    }
+    if (showLanguages) {
+        LanguageDialog(
+            state.watchLanguage,
+            onSelect = { showLanguages = false; actions.setWatchLanguage(it) },
+            onDismiss = { showLanguages = false }
+        )
     }
     confirm?.let { what ->
         val forget = what == Confirm.FORGET
@@ -313,7 +354,7 @@ fun SettingsContent(
         ) {
             item(key = "ProfileCard", contentType = "card") { ProfileCard(state, actions) }
             item(key = "GoalsCard", contentType = "card") { GoalsCard(state, actions) }
-            item(key = "WatchCard", contentType = "card") { WatchCard(state, actions) }
+            item(key = "WatchCard", contentType = "card") { WatchCard(state, actions, onPickLanguage = { showLanguages = true }) }
             item(key = "NotificationsCard", contentType = "card") { NotificationsCard(state, actions, onPickApps = { showApps = true }) }
             item(key = "PhoneCard", contentType = "card") { PhoneCard(state, actions) }
             item(key = "HealthConnectCard", contentType = "card") { HealthConnectCard(state.healthConnect, actions) }
@@ -328,7 +369,7 @@ fun SettingsContent(
 
 @Composable
 private fun ProfileCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Profile", note = "Used for distance, calories and heart-rate zones. Sent to your watch.") {
+    SettingsCard("Profile", note = "Used for distance, calories and heart-rate zones in this app.") {
         StepperRow(
             "Height", "${state.heightCm} cm",
             onMinus = { actions.setHeight(state.heightCm - 1) }, onPlus = { actions.setHeight(state.heightCm + 1) },
@@ -386,11 +427,12 @@ private fun GoalsCard(state: SettingsState, actions: SettingsActions) {
 }
 
 @Composable
-private fun WatchCard(state: SettingsState, actions: SettingsActions) {
+private fun WatchCard(state: SettingsState, actions: SettingsActions, onPickLanguage: () -> Unit) {
+    val ls02Only = !state.watchIsLs05
     SettingsCard("Watch") {
         ChoiceRow(
             title = "Units",
-            subtitle = "For distance on the watch and in this app",
+            subtitle = "For distance in this app",
             options = listOf(true to "Metric", false to "Imperial"),
             selected = state.metric,
             onSelect = actions::setMetric
@@ -401,20 +443,72 @@ private fun WatchCard(state: SettingsState, actions: SettingsActions) {
             subtitle = "Times in the app. Sending it to the watch is experimental."
         )
         SettingsDivider()
-        SwitchRow("Raise to wake", state.liftWrist, actions::setLiftWrist, subtitle = "Turns the screen on when you lift your wrist")
+        ActionRow(
+            "Watch language", onClick = onPickLanguage,
+            subtitle = (Ls05Language.NAMES.firstOrNull { it.first == state.watchLanguage }?.second ?: "Not set. Nothing is sent.") +
+                "\n$LANGUAGE_NOTE"
+        )
+        SettingsDivider()
+        SwitchRow(
+            "Raise to wake", state.liftWrist, actions::setLiftWrist, enabled = ls02Only,
+            subtitle = "Turns the screen on when you lift your wrist"
+        )
         SettingsDivider()
         ChoiceRow(
             title = "Screen on time",
             options = listOf(5 to "5 s", 10 to "10 s", 15 to "15 s"),
             selected = state.screenTimeoutSec,
-            onSelect = actions::setScreenTimeout
+            onSelect = actions::setScreenTimeout,
+            enabled = ls02Only
         )
         SettingsDivider()
         SwitchRow(
-            "Continuous heart-rate monitoring", state.hrMonitoring, actions::setHrMonitoring,
+            "Continuous heart-rate monitoring", state.hrMonitoring, actions::setHrMonitoring, enabled = ls02Only,
             subtitle = "Lets the watch measure heart rate by itself through the day"
         )
+        if (state.watchIsLs05) {
+            Text(
+                LS05_UNSUPPORTED_NOTE,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)
+            )
+        }
     }
+}
+
+@Composable
+private fun LanguageDialog(selected: Int?, onSelect: (Int?) -> Unit, onDismiss: () -> Unit) {
+    val options = listOf<Pair<Int?, String>>(null to "Not set (send nothing)") + Ls05Language.NAMES
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Watch language") },
+        text = {
+            LazyColumn {
+                item {
+                    Text(
+                        LANGUAGE_NOTE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+                items(options, key = { it.first ?: 0 }) { (id, name) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .selectable(selected = id == selected, role = Role.RadioButton, onClick = { onSelect(id) }),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = id == selected, onClick = null)
+                        Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
 }
 
 @Composable
@@ -431,6 +525,38 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions, on
             )
         }
         if (state.forwardNotifications) {
+            SettingsDivider()
+            SwitchRow(
+                "Quiet hours", state.quietHoursEnabled, actions::setQuietHoursEnabled,
+                subtitle = "Nothing is sent to the watch in this window, calls included"
+            )
+            if (state.quietHoursEnabled) {
+                var picking by rememberSaveable { mutableStateOf<QuietEdge?>(null) }
+                val clock = clockFormat()
+                SettingsDivider()
+                ActionRow(
+                    "Starts", onClick = { picking = QuietEdge.START },
+                    subtitle = LocalTime.ofSecondOfDay(state.quietStartMin * 60L).format(clock), showChevron = false
+                )
+                SettingsDivider()
+                ActionRow(
+                    "Ends", onClick = { picking = QuietEdge.END },
+                    subtitle = LocalTime.ofSecondOfDay(state.quietEndMin * 60L).format(clock), showChevron = false
+                )
+                picking?.let { edge ->
+                    val start = edge == QuietEdge.START
+                    val minute = if (start) state.quietStartMin else state.quietEndMin
+                    TimePickerDialog(
+                        title = if (start) "Quiet hours start" else "Quiet hours end",
+                        hour = minute / 60, minute = minute % 60, is24h = LocalIs24Hour.current,
+                        onConfirm = { h, m ->
+                            picking = null
+                            if (start) actions.setQuietStart(h * 60 + m) else actions.setQuietEnd(h * 60 + m)
+                        },
+                        onDismiss = { picking = null }
+                    )
+                }
+            }
             SettingsDivider()
             ActionRow(
                 title = "Apps",

@@ -2,7 +2,9 @@ package com.solarsync.app.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.Gender
+import com.solarsync.app.ble.Ls05Protocol
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,6 +89,52 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     private val _forwardNotifications = MutableStateFlow(prefs.getBoolean(FORWARD_NOTIFICATIONS, false))
     val forwardNotifications: StateFlow<Boolean> = _forwardNotifications.asStateFlow()
     fun setForwardNotifications(v: Boolean) = put(_forwardNotifications, v) { putBoolean(FORWARD_NOTIFICATIONS, v) }
+
+    private val _quietHoursEnabled = MutableStateFlow(prefs.getBoolean(QUIET_HOURS_ENABLED, false))
+    val quietHoursEnabled: StateFlow<Boolean> = _quietHoursEnabled.asStateFlow()
+    fun setQuietHoursEnabled(v: Boolean) = put(_quietHoursEnabled, v) { putBoolean(QUIET_HOURS_ENABLED, v) }
+
+    private val _quietStartMin = MutableStateFlow(prefs.getInt(QUIET_START_MIN, DEFAULT_QUIET_START_MIN).coerceIn(0, MINUTES_PER_DAY - 1))
+    /** Start of the quiet hours, in minutes after midnight. */
+    val quietStartMin: StateFlow<Int> = _quietStartMin.asStateFlow()
+    fun setQuietStartMin(v: Int) = v.coerceIn(0, MINUTES_PER_DAY - 1).let { min -> put(_quietStartMin, min) { putInt(QUIET_START_MIN, min) } }
+
+    private val _quietEndMin = MutableStateFlow(prefs.getInt(QUIET_END_MIN, DEFAULT_QUIET_END_MIN).coerceIn(0, MINUTES_PER_DAY - 1))
+    /** End of the quiet hours, in minutes after midnight. May be earlier than the start (the window crosses midnight). */
+    val quietEndMin: StateFlow<Int> = _quietEndMin.asStateFlow()
+    fun setQuietEndMin(v: Int) = v.coerceIn(0, MINUTES_PER_DAY - 1).let { min -> put(_quietEndMin, min) { putInt(QUIET_END_MIN, min) } }
+
+    private val _watchLanguage = MutableStateFlow(prefs.getInt(WATCH_LANGUAGE, 0).takeIf { it > 0 })
+    /** LS05-1 language id the user picked; null means nothing is ever sent. */
+    val watchLanguage: StateFlow<Int?> = _watchLanguage.asStateFlow()
+    fun setWatchLanguage(v: Int?) = put(_watchLanguage, v) { if (v == null) remove(WATCH_LANGUAGE) else putInt(WATCH_LANGUAGE, v) }
+
+    private val _alarms = MutableStateFlow(List(ALARM_SLOTS) { loadAlarm(it + 1) })
+    /** The three LS05-1 alarm slots as the phone has them. The watch cannot be read back, so this is the source of truth. */
+    val alarms: StateFlow<List<AlarmSlot>> = _alarms.asStateFlow()
+
+    fun setAlarm(alarm: AlarmSlot) {
+        prefs.edit().apply {
+            putBoolean(alarmKey(alarm.slot, "enabled"), alarm.enabled)
+            putInt(alarmKey(alarm.slot, "hour"), alarm.hour)
+            putInt(alarmKey(alarm.slot, "minute"), alarm.minute)
+            putInt(alarmKey(alarm.slot, "repeat"), alarm.repeatMask)
+        }.apply()
+        _alarms.value = _alarms.value.map { if (it.slot == alarm.slot) alarm else it }
+    }
+
+    /** False until the user has saved this slot once; an untouched slot is not sent, so alarms set elsewhere survive. */
+    fun isAlarmSaved(slot: Int): Boolean = prefs.contains(alarmKey(slot, "enabled"))
+
+    private fun alarmKey(slot: Int, field: String) = "alarm_${slot}_$field"
+
+    private fun loadAlarm(slot: Int) = AlarmSlot(
+        slot = slot,
+        repeatMask = prefs.getInt(alarmKey(slot, "repeat"), Ls05Protocol.ALARM_EVERY_DAY) and Ls05Protocol.ALARM_EVERY_DAY,
+        hour = prefs.getInt(alarmKey(slot, "hour"), 7).coerceIn(0, 23),
+        minute = prefs.getInt(alarmKey(slot, "minute"), 0).coerceIn(0, 59),
+        enabled = prefs.getBoolean(alarmKey(slot, "enabled"), false)
+    )
 
     private val _forwardedApps = MutableStateFlow(prefs.getStringSet(FORWARDED_APPS, emptySet())?.toSet() ?: emptySet())
     val forwardedApps: StateFlow<Set<String>> = _forwardedApps.asStateFlow()
@@ -177,6 +225,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     private companion object {
         const val MIN_STEP_GOAL = 500
         const val MAX_STEP_GOAL = 100_000
+        const val ALARM_SLOTS = 3
+        const val MINUTES_PER_DAY = 24 * 60
+        const val DEFAULT_QUIET_START_MIN = 22 * 60
+        const val DEFAULT_QUIET_END_MIN = 7 * 60
         const val PREFS_NAME = "solarsync_settings"
         const val HEIGHT_CM = "height_cm"
         const val WEIGHT_KG = "weight_kg"
@@ -192,6 +244,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val SYNC_INTERVAL_MIN = "sync_interval_min"
         const val FORWARD_NOTIFICATIONS = "forward_notifications"
         const val FORWARDED_APPS = "forwarded_apps"
+        const val QUIET_HOURS_ENABLED = "quiet_hours_enabled"
+        const val QUIET_START_MIN = "quiet_start_min"
+        const val QUIET_END_MIN = "quiet_end_min"
+        const val WATCH_LANGUAGE = "watch_language"
         const val FIND_PHONE = "find_phone"
         const val MUSIC_CONTROL = "music_control"
         const val INACTIVITY_REMINDER = "inactivity_reminder"
