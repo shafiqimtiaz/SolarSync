@@ -24,12 +24,21 @@ android {
         getByName("debug") {
             storeFile = file("debug.keystore")
         }
-        // Same key as debug on purpose: the app is sideloaded and must install over existing copies.
+        // CI can supply a real key through the environment. Otherwise the build falls back to the
+        // debug key on purpose: the app is sideloaded and must install over existing copies.
         create("release") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            val envStore = System.getenv("SOLARSYNC_KEYSTORE")
+            if (!envStore.isNullOrBlank()) {
+                storeFile = file(envStore)
+                storePassword = System.getenv("SOLARSYNC_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SOLARSYNC_KEY_ALIAS")
+                keyPassword = System.getenv("SOLARSYNC_KEY_PASSWORD")
+            } else {
+                storeFile = file("debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 
@@ -105,11 +114,11 @@ dependencies {
     implementation(libs.play.services.location)
     implementation(libs.androidx.health.connect)
 
-    // Camera remote (watch shutter button)
-    implementation(libs.androidx.camera.core)
+    // Camera remote: preview and a still photo taken from the watch's shutter button
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+    implementation(libs.androidx.concurrent.futures.ktx)
     implementation(libs.guava)
 
     testImplementation(libs.junit)

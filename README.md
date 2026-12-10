@@ -45,10 +45,13 @@ before sending anything model-specific, and LS02 code runs only for an LS02 watc
 | `0x1D` / `0x1E` | R (pushed) | Sleep history frames, observed but **not decoded**; no sleep request command is published. Stored raw, never invented into stages. |
 | `0x0F` | W | Notification (UTF-16BE, first frame <= 16 B, next <= 18 B, end `0F FD`) |
 | `0x11` | W | Weather, 7 days in 3 frames (temps are sign-magnitude) |
-| `0x06` | W | Alarm (3 slots, set / disable) |
-| `0x1A` | W/R | Watch-face query (240x240, 1 MiB max). Upload format is **not decoded**, so upload is not implemented. |
+| `0x06` | W | Alarm (3 slots, set / disable) and find-my-watch (ring / stop) |
+| `0x0E` | R | Camera shutter key from the watch (`0e 02`); the app's camera screen takes the photo |
+| `0x1A` | W/R | Watch-face query (240x240, 1 MiB max) and upload (packets on 6101, `HSWT` face files) |
 | `0x25` | W | Language (sent, no visible effect observed yet) |
-| `0x12` | R | Music keys from the watch (play/pause, next, previous) |
+| `0x12` | R | Music keys from the watch (play/pause, next, previous, volume up/down, find phone) |
+| `0x14` | W | Sit-too-long reminder (`14 <on> <intervalMin> … <start> <end> <skipLunch>`) |
+| `0x15` | W | Do Not Disturb window (`15 00 <startH> <startM> <endH> <endM> <on>`), sent from the app's quiet hours |
 
 Dangerous commands `0x07 0x00` (factory reset) and `0x17 0x11` (power off) are never
 sent. MTU: `requestMtu(517)` after discovery, writes sized from `onMtuChanged`;
@@ -60,8 +63,9 @@ write note does not apply.
 Only two hardware sensors: optical PPG heart rate and accelerometer. **No SpO2,
 GPS, gyroscope, barometer, or compass.** Steps, distance, calories, sleep, and
 workouts are software-derived. SpO2 and stress are not supported on LS05-1
-(LS04 is the SpO2 model) and the app does not build them. DND, event reminders,
-and call-reject have no published LS05-1 command and are not sent.
+(LS04 is the SpO2 model) and the app does not build them. DND is supported
+(0x15, driven by the app's quiet hours); event reminders and call-reject have no
+published LS05-1 command and are not sent.
 
 ## Data Model
 

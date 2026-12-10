@@ -112,7 +112,7 @@ fun SolarSyncNavGraph(navController: NavHostController) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val showBottomBar = currentDestination?.route != Routes.DEBUG && currentDestination?.route != Routes.SETTINGS &&
-        currentDestination?.route != Routes.CONNECTION_HEALTH
+        currentDestination?.route != Routes.CONNECTION_HEALTH && currentDestination?.route != Routes.CAMERA
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -164,19 +164,19 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onOpenHealth = { navController.navigate(Routes.CONNECTION_HEALTH) },
                     onOpenDebug = { navController.navigate(Routes.DEBUG) },
                     onOpenAutomation = { navController.navigate(Routes.AUTOMATION) },
-                    onOpenAlarms = { navController.navigate(Routes.ALARMS) },
-                    onOpenCamera = { navController.navigate(Routes.CAMERA) }
+                    onOpenAlarms = { navController.navigate(Routes.ALARMS) }
                 )
             }
-            composable(Routes.CAMERA) { CameraRemoteScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.ALARMS) { AlarmsScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.AUTOMATION) { AutomationScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.WATCH) {
                 WatchScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenHealth = { navController.navigate(Routes.CONNECTION_HEALTH) }
+                    onOpenHealth = { navController.navigate(Routes.CONNECTION_HEALTH) },
+                    onOpenCamera = { navController.navigate(Routes.CAMERA) }
                 )
             }
+            composable(Routes.CAMERA) { CameraRemoteScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.INSIGHTS) { InsightsScreen(onBack = { navController.popBackStack() }) }
             composable(Routes.HEART_RATE) { HeartRateScreen() }
             composable(Routes.STEPS) { StepsScreen() }

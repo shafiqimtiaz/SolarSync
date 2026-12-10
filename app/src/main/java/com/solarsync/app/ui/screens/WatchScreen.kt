@@ -59,6 +59,7 @@ const val AMAZFIT_FACES_URL = "https://amazfitwatchfaces.com/haylou/fresh?compat
 fun WatchScreen(
     onBack: () -> Unit,
     onOpenHealth: () -> Unit,
+    onOpenCamera: () -> Unit = {},
     viewModel: WatchViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -92,7 +93,8 @@ fun WatchScreen(
         onDisconnect = viewModel::disconnect,
         onForget = viewModel::forget,
         onFindWatch = viewModel::findWatch,
-        onStopFindWatch = viewModel::stopFindWatch
+        onStopFindWatch = viewModel::stopFindWatch,
+        onOpenCamera = onOpenCamera
     )
 }
 
@@ -113,6 +115,7 @@ fun WatchContent(
     modifier: Modifier = Modifier,
     onFindWatch: () -> Unit = {},
     onStopFindWatch: () -> Unit = {},
+    onOpenCamera: () -> Unit = {},
     nowProvider: () -> Long = System::currentTimeMillis
 ) {
     val connected = state.connection is ConnectionState.Connected || state.connection is ConnectionState.ConnectedUnknownProtocol
@@ -200,6 +203,17 @@ fun WatchContent(
                                 subtitle = "Makes the watch buzz and ring for up to 30 seconds", showChevron = false
                             )
                         }
+                    }
+                }
+            }
+            if (state.canFindWatch) {
+                item(key = "camera", contentType = "card") {
+                    SettingsCard("Camera remote") {
+                        ActionRow(
+                            "Open camera", onClick = onOpenCamera,
+                            subtitle = "The shutter button on the watch takes a photo while this screen is open",
+                            showChevron = false
+                        )
                     }
                 }
             }

@@ -43,14 +43,15 @@
     <!-- Do Not Disturb rules and macros; the user grants this in system settings -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
-    <!-- Camera remote: the watch triggers the phone camera shutter -->
+    <!-- Camera remote: the shutter button on the watch takes a photo while the app's camera screen is open -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Only older Android versions need this to add the photo to the gallery -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <!-- Declare BLE feature -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Lets the notification app picker list launchable apps -->
     <queries>

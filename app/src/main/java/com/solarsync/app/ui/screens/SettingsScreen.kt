@@ -101,15 +101,17 @@ data class SettingsState(
     /** Minutes after midnight. */
     val quietStartMin: Int = 22 * 60,
     val quietEndMin: Int = 7 * 60,
-    /** Heart-rate alert thresholds in bpm; 0 means off. */
-    val hrHighAlert: Int = 0,
-    val hrLowAlert: Int = 0,
-    val lostWarning: Boolean = false,
+    /** Sit-too-long reminder on the watch; times are minutes after midnight. */
     val sedentaryEnabled: Boolean = false,
     val sedentaryIntervalMin: Int = 60,
     val sedentaryStartMin: Int = 9 * 60,
     val sedentaryEndMin: Int = 18 * 60,
-    val sedentarySkipLunch: Boolean = true
+    val sedentarySkipLunch: Boolean = true,
+    /** Heart-rate alert in bpm; 0 means off. */
+    val hrHighAlert: Int = 0,
+    val hrLowAlert: Int = 0,
+    /** The watch buzzes when it loses the phone. */
+    val lostWarning: Boolean = false
 )
 
 /** What the Settings screen can do. Every function defaults to doing nothing (previews, tests). */
@@ -129,14 +131,6 @@ interface SettingsActions {
     fun setQuietStart(minuteOfDay: Int) {}
     fun setQuietEnd(minuteOfDay: Int) {}
     fun setWatchLanguage(id: Int?) {}
-    fun setHrHighAlert(v: Int) {}
-    fun setHrLowAlert(v: Int) {}
-    fun setLostWarning(v: Boolean) {}
-    fun setSedentaryEnabled(v: Boolean) {}
-    fun setSedentaryInterval(v: Int) {}
-    fun setSedentaryStart(minuteOfDay: Int) {}
-    fun setSedentaryEnd(minuteOfDay: Int) {}
-    fun setSedentarySkipLunch(v: Boolean) {}
     fun openNotificationAccess() {}
     fun toggleApp(packageName: String) {}
     fun setFindPhone(v: Boolean) {}
@@ -147,6 +141,14 @@ interface SettingsActions {
     fun sendWeatherNow() {}
     fun setAutoConnect(v: Boolean) {}
     fun setSyncInterval(v: Int) {}
+    fun setSedentaryEnabled(v: Boolean) {}
+    fun setSedentaryInterval(v: Int) {}
+    fun setSedentaryStart(minuteOfDay: Int) {}
+    fun setSedentaryEnd(minuteOfDay: Int) {}
+    fun setSedentarySkipLunch(v: Boolean) {}
+    fun setHrHighAlert(bpm: Int) {}
+    fun setHrLowAlert(bpm: Int) {}
+    fun setLostWarning(v: Boolean) {}
     fun openBluetoothLog() {}
     fun openConnectionHealth() {}
     fun openAutomation() {}
@@ -191,11 +193,11 @@ fun SettingsScreen(
     val quietEnabled by s.quietHoursEnabled.collectAsStateWithLifecycle()
     val quietStart by s.quietStartMin.collectAsStateWithLifecycle()
     val quietEnd by s.quietEndMin.collectAsStateWithLifecycle()
-    val watchLanguage by s.watchLanguage.collectAsStateWithLifecycle()
+    val sedentary by s.sedentary.collectAsStateWithLifecycle()
     val hrHighAlert by s.hrHighAlert.collectAsStateWithLifecycle()
     val hrLowAlert by s.hrLowAlert.collectAsStateWithLifecycle()
     val lostWarning by s.lostWarning.collectAsStateWithLifecycle()
-    val sedentary by s.sedentary.collectAsStateWithLifecycle()
+    val watchLanguage by s.watchLanguage.collectAsStateWithLifecycle()
     val watchIsLs05 by viewModel.watchIsLs05.collectAsStateWithLifecycle()
     val forwardedApps by s.forwardedApps.collectAsStateWithLifecycle()
     val findPhone by s.findPhone.collectAsStateWithLifecycle()
@@ -232,14 +234,14 @@ fun SettingsScreen(
         quietHoursEnabled = quietEnabled,
         quietStartMin = quietStart,
         quietEndMin = quietEnd,
-        hrHighAlert = hrHighAlert,
-        hrLowAlert = hrLowAlert,
-        lostWarning = lostWarning,
         sedentaryEnabled = sedentary.enabled,
         sedentaryIntervalMin = sedentary.intervalMin,
         sedentaryStartMin = sedentary.startMin,
         sedentaryEndMin = sedentary.endMin,
-        sedentarySkipLunch = sedentary.skipLunch
+        sedentarySkipLunch = sedentary.skipLunch,
+        hrHighAlert = hrHighAlert,
+        hrLowAlert = hrLowAlert,
+        lostWarning = lostWarning
     )
 
     val actions = remember(viewModel, onOpenDebug, onOpenHealth) {
@@ -259,14 +261,6 @@ fun SettingsScreen(
             override fun setQuietStart(minuteOfDay: Int) = s.setQuietStartMin(minuteOfDay)
             override fun setQuietEnd(minuteOfDay: Int) = s.setQuietEndMin(minuteOfDay)
             override fun setWatchLanguage(id: Int?) = s.setWatchLanguage(id)
-            override fun setHrHighAlert(v: Int) = s.setHrHighAlert(v)
-            override fun setHrLowAlert(v: Int) = s.setHrLowAlert(v)
-            override fun setLostWarning(v: Boolean) = s.setLostWarning(v)
-            override fun setSedentaryEnabled(v: Boolean) = s.setSedentaryEnabled(v)
-            override fun setSedentaryInterval(v: Int) = s.setSedentaryIntervalMin(v)
-            override fun setSedentaryStart(minuteOfDay: Int) = s.setSedentaryStartMin(minuteOfDay)
-            override fun setSedentaryEnd(minuteOfDay: Int) = s.setSedentaryEndMin(minuteOfDay)
-            override fun setSedentarySkipLunch(v: Boolean) = s.setSedentarySkipLunch(v)
             override fun openNotificationAccess() {
                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -282,6 +276,14 @@ fun SettingsScreen(
             override fun sendWeatherNow() = viewModel.sendWeatherNow()
             override fun setAutoConnect(v: Boolean) = s.setAutoConnect(v)
             override fun setSyncInterval(v: Int) = s.setSyncIntervalMin(v)
+            override fun setSedentaryEnabled(v: Boolean) = s.setSedentaryEnabled(v)
+            override fun setSedentaryInterval(v: Int) = s.setSedentaryIntervalMin(v)
+            override fun setSedentaryStart(minuteOfDay: Int) = s.setSedentaryStartMin(minuteOfDay)
+            override fun setSedentaryEnd(minuteOfDay: Int) = s.setSedentaryEndMin(minuteOfDay)
+            override fun setSedentarySkipLunch(v: Boolean) = s.setSedentarySkipLunch(v)
+            override fun setHrHighAlert(bpm: Int) = s.setHrHighAlert(bpm)
+            override fun setHrLowAlert(bpm: Int) = s.setHrLowAlert(bpm)
+            override fun setLostWarning(v: Boolean) = s.setLostWarning(v)
             override fun openBluetoothLog() = onOpenDebug()
             override fun openConnectionHealth() = onOpenHealth()
             override fun openAutomation() = onOpenAutomation()
@@ -324,10 +326,6 @@ private fun shareExport(context: Context, file: java.io.File) {
 private enum class Confirm { FORGET, DELETE }
 
 private enum class QuietEdge { START, END }
-
-private val SEDENTARY_INTERVALS = listOf(30, 45, 60, 90, 120)
-private val HR_HIGH_OPTIONS = listOf(0 to "Off") + (100..180 step 10).map { it to "$it bpm" }
-private val HR_LOW_OPTIONS = listOf(0 to "Off") + (40..60 step 5).map { it to "$it bpm" }
 
 private const val LANGUAGE_NOTE = "Experimental: no change on the watch has been confirmed yet."
 
@@ -395,11 +393,11 @@ fun SettingsContent(
             item(key = "ProfileCard", contentType = "card") { ProfileCard(state, actions) }
             item(key = "GoalsCard", contentType = "card") { GoalsCard(state, actions) }
             item(key = "WatchCard", contentType = "card") { WatchCard(state, actions, onPickLanguage = { showLanguages = true }) }
+            item(key = "WatchAlertsCard", contentType = "card") { WatchAlertsCard(state, actions) }
             item(key = "NotificationsCard", contentType = "card") { NotificationsCard(state, actions, onPickApps = { showApps = true }) }
             item(key = "PhoneCard", contentType = "card") { PhoneCard(state, actions) }
             item(key = "HealthConnectCard", contentType = "card") { HealthConnectCard(state.healthConnect, actions) }
             item(key = "RemindersCard", contentType = "card") { RemindersCard(state, actions) }
-            item(key = "WatchRemindersCard", contentType = "card") { WatchRemindersCard(state, actions) }
             item(key = "WeatherCard", contentType = "card") { WeatherCard(state, actions) }
             item(key = "ConnectionCard", contentType = "card") { ConnectionCard(state, actions, onForget = { confirm = Confirm.FORGET }) }
             item(key = "DataCard", contentType = "card") { DataCard(actions, onDelete = { confirm = Confirm.DELETE }) }
@@ -505,118 +503,6 @@ private fun WatchCard(state: SettingsState, actions: SettingsActions, onPickLang
             "Continuous heart-rate monitoring", state.hrMonitoring, actions::setHrMonitoring,
             subtitle = "Lets the watch measure heart rate by itself through the day"
         )
-        var picking by rememberSaveable { mutableStateOf<HrAlert?>(null) }
-        SettingsDivider()
-        ActionRow(
-            "High heart-rate alert", onClick = { picking = HrAlert.HIGH },
-            subtitle = HR_HIGH_OPTIONS.firstOrNull { it.first == state.hrHighAlert }?.second ?: "Off"
-        )
-        SettingsDivider()
-        ActionRow(
-            "Low heart-rate alert", onClick = { picking = HrAlert.LOW },
-            subtitle = HR_LOW_OPTIONS.firstOrNull { it.first == state.hrLowAlert }?.second ?: "Off"
-        )
-        SettingsDivider()
-        SwitchRow(
-            "Out-of-range alert", state.lostWarning, actions::setLostWarning,
-            subtitle = "Buzz the watch when the phone is out of range"
-        )
-        picking?.let { alert ->
-            val high = alert == HrAlert.HIGH
-            ChoiceDialog(
-                title = if (high) "High heart-rate alert" else "Low heart-rate alert",
-                options = if (high) HR_HIGH_OPTIONS else HR_LOW_OPTIONS,
-                selected = if (high) state.hrHighAlert else state.hrLowAlert,
-                onSelect = { picking = null; if (high) actions.setHrHighAlert(it) else actions.setHrLowAlert(it) },
-                onDismiss = { picking = null }
-            )
-        }
-    }
-}
-
-private enum class HrAlert { HIGH, LOW }
-
-private enum class SedentaryEdge { START, END }
-
-@Composable
-private fun ChoiceDialog(title: String, options: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            LazyColumn {
-                items(options, key = { it.first }) { (value, name) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(selected = value == selected, role = Role.RadioButton, onClick = { onSelect(value) }),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = value == selected, onClick = null)
-                        Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
-    )
-}
-
-@Composable
-private fun WatchRemindersCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Watch reminders", note = "Sent to the LS05 watch when it connects and whenever you change them.") {
-        SwitchRow(
-            "Sit-too-long reminder", state.sedentaryEnabled, actions::setSedentaryEnabled,
-            subtitle = "The watch nudges you to move"
-        )
-        if (state.sedentaryEnabled) {
-            var pickingInterval by rememberSaveable { mutableStateOf(false) }
-            var picking by rememberSaveable { mutableStateOf<SedentaryEdge?>(null) }
-            val clock = clockFormat()
-            SettingsDivider()
-            ActionRow(
-                "Remind every", onClick = { pickingInterval = true },
-                subtitle = "${state.sedentaryIntervalMin} min"
-            )
-            SettingsDivider()
-            ActionRow(
-                "From", onClick = { picking = SedentaryEdge.START },
-                subtitle = LocalTime.ofSecondOfDay(state.sedentaryStartMin * 60L).format(clock), showChevron = false
-            )
-            SettingsDivider()
-            ActionRow(
-                "Until", onClick = { picking = SedentaryEdge.END },
-                subtitle = LocalTime.ofSecondOfDay(state.sedentaryEndMin * 60L).format(clock), showChevron = false
-            )
-            SettingsDivider()
-            SwitchRow(
-                "Skip lunch break", state.sedentarySkipLunch, actions::setSedentarySkipLunch,
-                subtitle = "No reminders over lunchtime"
-            )
-            if (pickingInterval) {
-                ChoiceDialog(
-                    title = "Remind every",
-                    options = SEDENTARY_INTERVALS.map { it to "$it min" },
-                    selected = state.sedentaryIntervalMin,
-                    onSelect = { pickingInterval = false; actions.setSedentaryInterval(it) },
-                    onDismiss = { pickingInterval = false }
-                )
-            }
-            picking?.let { edge ->
-                val start = edge == SedentaryEdge.START
-                val minute = if (start) state.sedentaryStartMin else state.sedentaryEndMin
-                TimePickerDialog(
-                    title = if (start) "Reminders start" else "Reminders end",
-                    hour = minute / 60, minute = minute % 60, is24h = LocalIs24Hour.current,
-                    onConfirm = { h, m ->
-                        picking = null
-                        if (start) actions.setSedentaryStart(h * 60 + m) else actions.setSedentaryEnd(h * 60 + m)
-                    },
-                    onDismiss = { picking = null }
-                )
-            }
-        }
     }
 }
 
@@ -669,38 +555,6 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions, on
         }
         if (state.forwardNotifications) {
             SettingsDivider()
-            SwitchRow(
-                "Quiet hours", state.quietHoursEnabled, actions::setQuietHoursEnabled,
-                subtitle = "Nothing is sent to the watch in this window, calls included. The watch is silenced too."
-            )
-            if (state.quietHoursEnabled) {
-                var picking by rememberSaveable { mutableStateOf<QuietEdge?>(null) }
-                val clock = clockFormat()
-                SettingsDivider()
-                ActionRow(
-                    "Starts", onClick = { picking = QuietEdge.START },
-                    subtitle = LocalTime.ofSecondOfDay(state.quietStartMin * 60L).format(clock), showChevron = false
-                )
-                SettingsDivider()
-                ActionRow(
-                    "Ends", onClick = { picking = QuietEdge.END },
-                    subtitle = LocalTime.ofSecondOfDay(state.quietEndMin * 60L).format(clock), showChevron = false
-                )
-                picking?.let { edge ->
-                    val start = edge == QuietEdge.START
-                    val minute = if (start) state.quietStartMin else state.quietEndMin
-                    TimePickerDialog(
-                        title = if (start) "Quiet hours start" else "Quiet hours end",
-                        hour = minute / 60, minute = minute % 60, is24h = LocalIs24Hour.current,
-                        onConfirm = { h, m ->
-                            picking = null
-                            if (start) actions.setQuietStart(h * 60 + m) else actions.setQuietEnd(h * 60 + m)
-                        },
-                        onDismiss = { picking = null }
-                    )
-                }
-            }
-            SettingsDivider()
             ActionRow(
                 title = "Apps",
                 subtitle = when (val n = state.forwardedApps.size) {
@@ -711,6 +565,69 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions, on
                 onClick = onPickApps
             )
         }
+        // Quiet hours also switch the watch itself to Do Not Disturb, so they are shown even when
+        // notifications are not forwarded.
+        SettingsDivider()
+        SwitchRow(
+            "Quiet hours", state.quietHoursEnabled, actions::setQuietHoursEnabled,
+            subtitle = "Nothing is sent to the watch in this window, calls included. The watch also stays quiet."
+        )
+        if (state.quietHoursEnabled) {
+            var picking by rememberSaveable { mutableStateOf<QuietEdge?>(null) }
+            val clock = clockFormat()
+            SettingsDivider()
+            ActionRow(
+                "Starts", onClick = { picking = QuietEdge.START },
+                subtitle = LocalTime.ofSecondOfDay(state.quietStartMin * 60L).format(clock), showChevron = false
+            )
+            SettingsDivider()
+            ActionRow(
+                "Ends", onClick = { picking = QuietEdge.END },
+                subtitle = LocalTime.ofSecondOfDay(state.quietEndMin * 60L).format(clock), showChevron = false
+            )
+            picking?.let { edge ->
+                val start = edge == QuietEdge.START
+                val minute = if (start) state.quietStartMin else state.quietEndMin
+                TimePickerDialog(
+                    title = if (start) "Quiet hours start" else "Quiet hours end",
+                    hour = minute / 60, minute = minute % 60, is24h = LocalIs24Hour.current,
+                    onConfirm = { h, m ->
+                        picking = null
+                        if (start) actions.setQuietStart(h * 60 + m) else actions.setQuietEnd(h * 60 + m)
+                    },
+                    onDismiss = { picking = null }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchAlertsCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard(
+        "Alerts on the watch",
+        note = "The watch buzzes for these. Press − to set an alert to Off."
+    ) {
+        StepperRow(
+            "Heart rate above",
+            if (state.hrHighAlert > 0) "${state.hrHighAlert} bpm" else "Off",
+            onMinus = { actions.setHrHighAlert(if (state.hrHighAlert <= 105) 0 else state.hrHighAlert - 5) },
+            onPlus = { actions.setHrHighAlert(if (state.hrHighAlert == 0) 150 else minOf(220, state.hrHighAlert + 5)) },
+            canPlus = state.hrHighAlert < 220
+        )
+        SettingsDivider()
+        StepperRow(
+            "Heart rate below",
+            if (state.hrLowAlert > 0) "${state.hrLowAlert} bpm" else "Off",
+            onMinus = { actions.setHrLowAlert(if (state.hrLowAlert <= 45) 0 else state.hrLowAlert - 5) },
+            onPlus = { actions.setHrLowAlert(if (state.hrLowAlert == 0) 50 else minOf(100, state.hrLowAlert + 5)) },
+            canPlus = state.hrLowAlert < 100
+        )
+        SettingsDivider()
+        SwitchRow(
+            "Phone disconnect alert", state.lostWarning, actions::setLostWarning,
+            subtitle = "The watch buzzes when it loses this phone"
+        )
     }
 }
 
@@ -730,10 +647,54 @@ private fun PhoneCard(state: SettingsState, actions: SettingsActions) {
 
 @Composable
 private fun RemindersCard(state: SettingsState, actions: SettingsActions) {
+    var picking by rememberSaveable { mutableStateOf<QuietEdge?>(null) }
+    val clock = clockFormat()
     SettingsCard("Reminders") {
         SwitchRow(
             "Move reminder", state.inactivityReminder, actions::setInactivityReminder,
             subtitle = if (LocalIs24Hour.current) "09:00–21:00, after an hour with no steps" else "9 AM–9 PM, after an hour with no steps"
+        )
+        SettingsDivider()
+        SwitchRow(
+            "Sit-too-long reminder on the watch", state.sedentaryEnabled, actions::setSedentaryEnabled,
+            subtitle = "The watch buzzes when you have not stood up for a while"
+        )
+        if (state.sedentaryEnabled) {
+            SettingsDivider()
+            ChoiceRow(
+                title = "Remind me every",
+                options = listOf(30 to "30 min", 45 to "45 min", 60 to "1 h", 90 to "1.5 h"),
+                selected = state.sedentaryIntervalMin,
+                onSelect = actions::setSedentaryInterval
+            )
+            SettingsDivider()
+            ActionRow(
+                "Active from", onClick = { picking = QuietEdge.START },
+                subtitle = LocalTime.ofSecondOfDay(state.sedentaryStartMin * 60L).format(clock), showChevron = false
+            )
+            SettingsDivider()
+            ActionRow(
+                "Active until", onClick = { picking = QuietEdge.END },
+                subtitle = LocalTime.ofSecondOfDay(state.sedentaryEndMin * 60L).format(clock), showChevron = false
+            )
+            SettingsDivider()
+            SwitchRow(
+                "Skip lunch", state.sedentarySkipLunch, actions::setSedentarySkipLunch,
+                subtitle = "No reminder during the lunch hour"
+            )
+        }
+    }
+    picking?.let { edge ->
+        val start = edge == QuietEdge.START
+        val minute = if (start) state.sedentaryStartMin else state.sedentaryEndMin
+        TimePickerDialog(
+            title = if (start) "Reminders start" else "Reminders end",
+            hour = minute / 60, minute = minute % 60, is24h = LocalIs24Hour.current,
+            onConfirm = { h, m ->
+                picking = null
+                if (start) actions.setSedentaryStart(h * 60 + m) else actions.setSedentaryEnd(h * 60 + m)
+            },
+            onDismiss = { picking = null }
         )
     }
 }

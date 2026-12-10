@@ -20,7 +20,7 @@ glance = "1.1.1"
 profileinstaller = "1.4.1"
 playServicesLocation = "21.3.0"
 healthConnect = "1.1.0"
-camerax = "1.4.2"
+camera = "1.4.1"
 
 [libraries]
 # Core
@@ -68,11 +68,13 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 androidx-health-connect = { group = "androidx.health.connect", name = "connect-client", version.ref = "healthConnect" }
 
-# Camera remote
-androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
-androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
-androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
-androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+# Camera remote (the watch shutter takes a photo)
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camera" }
+androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camera" }
+androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camera" }
+androidx-concurrent-futures-ktx = { group = "androidx.concurrent", name = "concurrent-futures-ktx", version = "1.2.0" }
+# CameraX's ProcessCameraProvider returns a ListenableFuture; the empty listenablefuture stub that
+# camera-core pulls in does not contain the type, so the real Guava class is on the classpath
 guava = { group = "com.google.guava", name = "guava", version = "33.3.1-android" }
 
 # Testing
