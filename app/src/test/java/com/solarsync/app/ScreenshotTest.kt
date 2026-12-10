@@ -591,7 +591,7 @@ class ScreenshotTest {
     fun settingsNotifications() = capture("settings_notifications") {
         SettingsContent(
             settingsState, object : SettingsActions {}, fakeApps, onBack = {},
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 3)
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 4)
         )
     }
 
@@ -600,7 +600,46 @@ class ScreenshotTest {
     fun settingsBottom() = capture("settings_bottom") {
         SettingsContent(
             settingsState, object : SettingsActions {}, fakeApps, onBack = {},
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 6)
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 9)
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
+    fun settingsWatchAlerts() = capture("settings_watch_alerts") {
+        SettingsContent(
+            settingsState.copy(hrHighAlert = 150, hrLowAlert = 50, lostWarning = true),
+            object : SettingsActions {}, fakeApps, onBack = {},
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 3)
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun settingsReminders() = capture("settings_reminders") {
+        SettingsContent(
+            settingsState.copy(
+                sedentaryEnabled = true, sedentaryIntervalMin = 45,
+                sedentaryStartMin = 9 * 60, sedentaryEndMin = 18 * 60, sedentarySkipLunch = true
+            ),
+            object : SettingsActions {}, fakeApps, onBack = {},
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 7)
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp-xxhdpi")
+    fun cameraRemoteNeedsPermission() = capture("camera_remote_permission") {
+        CameraRemoteContent(granted = false, message = null, capturing = false, onTakePhoto = {}, onBack = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp-xxhdpi")
+    fun cameraRemoteReady() = capture("camera_remote_ready") {
+        CameraRemoteContent(
+            granted = true, message = "Photo saved in Pictures/SolarSync.", capturing = false,
+            onTakePhoto = {}, onBack = {},
+            preview = { Box(modifier = Modifier.fillMaxSize().background(DeepSpace)) }
         )
     }
 
@@ -621,7 +660,7 @@ class ScreenshotTest {
                 healthConnect = com.solarsync.app.health.HealthConnectUi(enabled = true, granted = false)
             ),
             object : SettingsActions {}, fakeApps, onBack = {},
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 4)
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 6)
         )
     }
 

@@ -14,7 +14,6 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.concurrent.futures.await
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.concurrent.futures.await
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -130,7 +130,28 @@ fun CameraRemoteScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    CameraRemoteContent(
+        granted = granted,
+        message = message,
+        capturing = capturing,
+        onTakePhoto = { latestTakePhoto() },
+        onBack = onBack,
+        preview = { AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize()) }
+    )
+}
+
+/** The camera screen without the camera itself, so previews and tests can draw it. */
+@Composable
+fun CameraRemoteContent(
+    granted: Boolean,
+    message: String?,
+    capturing: Boolean,
+    onTakePhoto: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    preview: @Composable () -> Unit = {}
+) {
+    Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Camera remote",
             subtitle = "The watch shutter takes a photo while this screen is open",
@@ -144,7 +165,7 @@ fun CameraRemoteScreen(
                 .background(Color.Black)
         ) {
             if (granted) {
-                AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+                preview()
             } else {
                 Text(
                     "Allow camera access to use the remote.",
@@ -173,7 +194,7 @@ fun CameraRemoteScreen(
                     Spacer(Modifier.height(12.dp))
                 }
                 Button(
-                    onClick = { latestTakePhoto() },
+                    onClick = onTakePhoto,
                     enabled = granted && !capturing,
                     shape = CircleShape,
                     modifier = Modifier
