@@ -1,5 +1,6 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.ui.clockSecondsFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -93,7 +94,7 @@ fun SleepContent(
                     SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
                         ValueRow(
                             primary = if (frame.kind == "SLEEP_HEADER") "Sleep header (0x1D)" else "Sleep record (0x1E)",
-                            secondary = formatTime(frame.timestamp),
+                            secondary = formatTime(frame.timestamp, clockSecondsFormat()),
                             value = ""
                         )
                         Spacer(Modifier.height(8.dp))

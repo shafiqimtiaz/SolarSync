@@ -11,3 +11,6 @@ sealed class WatchFaceUploadState {
     data class Done(val replyHex: String) : WatchFaceUploadState()
     data class Failed(val reason: String) : WatchFaceUploadState()
 }
+
+/** The face file the app is holding for upload. */
+data class FaceFile(val name: String, val sizeBytes: Long)

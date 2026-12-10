@@ -1,5 +1,8 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.ui.LocalIs24Hour
+import com.solarsync.app.ui.hourLabel
+import com.solarsync.app.ui.clockFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -135,7 +138,7 @@ private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit)
             ChartCard(title = "Steps per hour") {
                 BarChart(
                     values = values,
-                    labels = remember(steps) { steps.map { String.format(Locale.US, "%02d", it.hour) } },
+                    labels = LocalIs24Hour.current.let { is24h -> remember(steps, is24h) { steps.map { hourLabel(it.hour, is24h) } } },
                     color = StepsColor,
                     labelEvery = if (steps.size > 12) 3 else 1,
                     description = barChartDescription("Steps per hour today", values, "steps")
@@ -149,7 +152,7 @@ private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit)
             rowContentType = "hour"
         ) { step ->
             ValueRow(
-                primary = formatTime(step.timestamp, HOUR_TIME),
+                primary = formatTime(step.timestamp, clockFormat()),
                 secondary = if (step.runSteps > 0 || step.walkSteps > 0) "Run ${step.runSteps} · Walk ${step.walkSteps}" else null,
                 value = "${step.steps} steps"
             )
@@ -158,7 +161,6 @@ private fun LazyListScope.dayItems(state: StepsUiState, onSyncClick: () -> Unit)
 }
 
 private const val HOURLY_ROWS = 50
-private val HOUR_TIME = DateTimeFormatter.ofPattern("HH:mm")
 
 private fun LazyListScope.periodItems(state: StepsUiState) {
     val days = state.range.days

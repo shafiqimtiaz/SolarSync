@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.solarsync.app.settings.SettingsRepository
+import com.solarsync.app.ui.LocalIs24Hour
 import com.solarsync.app.ui.SolarSyncNavGraph
 import com.solarsync.app.ui.theme.SolarSyncTheme
 import com.solarsync.app.repository.SensorRepository
@@ -24,6 +29,7 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var repository: SensorRepository
+    @Inject lateinit var settings: SettingsRepository
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -43,10 +49,13 @@ class MainActivity : ComponentActivity() {
         repository.autoConnectIfNeeded()
 
         setContent {
-            SolarSyncTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    val navController = rememberNavController()
-                    SolarSyncNavGraph(navController = navController)
+            val is24h by settings.is24h.collectAsStateWithLifecycle()
+            CompositionLocalProvider(LocalIs24Hour provides is24h) {
+                SolarSyncTheme {
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        val navController = rememberNavController()
+                        SolarSyncNavGraph(navController = navController)
+                    }
                 }
             }
         }

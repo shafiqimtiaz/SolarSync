@@ -25,7 +25,8 @@ fun <T> SegmentedToggle(
     selected: T,
     onSelect: (T) -> Unit,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = modifier
@@ -45,7 +46,7 @@ fun <T> SegmentedToggle(
                     .clip(CircleShape)
                     .background(if (isSelected) accent.copy(alpha = 0.22f) else Color.Transparent)
                     .then(if (isSelected) Modifier.border(1.dp, accent.copy(alpha = 0.6f), CircleShape) else Modifier)
-                    .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(value) })
+                    .selectable(selected = isSelected, enabled = enabled, role = Role.Tab, onClick = { onSelect(value) })
                     .heightIn(min = 48.dp) // minimum touch target
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center

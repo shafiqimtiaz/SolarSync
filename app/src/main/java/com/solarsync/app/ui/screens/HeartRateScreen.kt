@@ -1,5 +1,7 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.ui.clockSecondsFormat
+import com.solarsync.app.ui.clockFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -50,12 +52,10 @@ fun HeartRateScreen(
     )
 }
 
-private val TIME_SECONDS = DateTimeFormatter.ofPattern("HH:mm:ss")
-private val TIME_SHORT = DateTimeFormatter.ofPattern("HH:mm")
 private val DAY_TITLE = DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.ENGLISH)
 private val DAY_SUBTITLE = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)
 
-internal fun formatTime(millis: Long, formatter: DateTimeFormatter = TIME_SECONDS): String =
+internal fun formatTime(millis: Long, formatter: DateTimeFormatter): String =
     formatter.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
 private fun parseDay(date: String): LocalDate? = runCatching { LocalDate.parse(date) }.getOrNull()
@@ -156,9 +156,9 @@ private fun LazyListScope.dayItems(state: HeartUiState, onDayChange: (LocalDate)
                         values, "bpm"
                     ),
                     xLabels = listOf(
-                        formatTime(readings.first().timestamp, TIME_SHORT),
-                        formatTime(readings[readings.size / 2].timestamp, TIME_SHORT),
-                        formatTime(readings.last().timestamp, TIME_SHORT)
+                        formatTime(readings.first().timestamp, clockFormat()),
+                        formatTime(readings[readings.size / 2].timestamp, clockFormat()),
+                        formatTime(readings.last().timestamp, clockFormat())
                     )
                 )
             }
@@ -173,7 +173,7 @@ private fun LazyListScope.dayItems(state: HeartUiState, onDayChange: (LocalDate)
         rowContentType = "reading"
     ) { rate ->
         ValueRow(
-            primary = formatTime(rate.timestamp),
+            primary = formatTime(rate.timestamp, clockSecondsFormat()),
             value = "${rate.bpm} bpm",
             valueColor = if (rate.bpm > 100) HeartColor else MaterialTheme.colorScheme.onSurface
         )

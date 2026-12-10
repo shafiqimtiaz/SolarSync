@@ -1,5 +1,6 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.ui.clockFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.describe
 import com.solarsync.app.data.entity.WorkoutEntity
@@ -31,13 +33,17 @@ import com.solarsync.app.domain.durationText
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.domain.goalPercent
 import com.solarsync.app.domain.goalProgress
+import com.solarsync.app.domain.nextAlarm
+import com.solarsync.app.domain.nextAlarmText
 import com.solarsync.app.domain.relativeTimeText
 import com.solarsync.app.repository.SensorRepository.TodayStats
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.*
 import com.solarsync.app.viewmodel.DashboardViewModel
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 const val ACTIVE_MINUTES_GOAL = 30
 const val HR_HOURS_GOAL = 12
@@ -71,6 +77,7 @@ fun DashboardScreen(
     val weightKg by viewModel.weightKg.collectAsStateWithLifecycle()
     val metric by viewModel.metric.collectAsStateWithLifecycle()
     val lastSyncMs by viewModel.lastSyncMs.collectAsStateWithLifecycle()
+    val alarms by viewModel.alarms.collectAsStateWithLifecycle()
 
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
@@ -114,6 +121,7 @@ fun DashboardScreen(
         weightKg = weightKg,
         metric = metric,
         lastSyncMs = lastSyncMs,
+        alarms = alarms,
         onConnectClick = {
             if (savedDevice != null) {
                 viewModel.connectSaved()
@@ -174,6 +182,7 @@ fun DashboardContent(
     weightKg: Int = 70,
     metric: Boolean = true,
     lastSyncMs: Long = 0L,
+    alarms: List<AlarmSlot> = emptyList(),
     /** The clock behind "Last synced"; tests pass a fixed one. */
     nowProvider: () -> Long = System::currentTimeMillis,
     showHealthBanner: Boolean = false,
@@ -296,6 +305,9 @@ fun DashboardContent(
                         LastSyncedText(lastSyncMs, Modifier.fillMaxWidth(), nowProvider)
                     }
                 }
+                if (alarms.any { it.enabled }) {
+                    NextAlarmText(alarms, Modifier.fillMaxWidth(), nowProvider)
+                }
             }
         }
 
@@ -377,6 +389,25 @@ internal fun LastSyncedText(lastSyncMs: Long, modifier: Modifier = Modifier, now
     }
     Text(
         text = "Last synced ${relativeTimeText(nowMs, lastSyncMs)}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+    )
+}
+
+/** "Next alarm Tue 07:30", or nothing when no enabled alarm has a day chosen. */
+@Composable
+internal fun NextAlarmText(alarms: List<AlarmSlot>, modifier: Modifier = Modifier, nowProvider: () -> Long = System::currentTimeMillis) {
+    val nowMs by produceState(nowProvider()) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            value = nowProvider()
+        }
+    }
+    val next = nextAlarm(alarms, Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDateTime()) ?: return
+    Text(
+        text = "Next alarm ${nextAlarmText(next, clockFormat())}",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -607,7 +638,7 @@ private fun WorkoutsToday(
                 val end = w.endTime
                 ValueRow(
                     primary = w.sportName,
-                    secondary = "Started ${formatTime(w.startTime, WORKOUT_TIME)}",
+                    secondary = "Started ${formatTime(w.startTime, clockFormat())}",
                     value = if (end == null) "In progress" else durationText(((end - w.startTime) / 60_000L).toInt().coerceAtLeast(0))
                 )
             }
@@ -672,4 +703,3 @@ private fun EmptyDashboard(
     }
 }
 
-private val WORKOUT_TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm")

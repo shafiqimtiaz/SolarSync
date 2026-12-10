@@ -1,5 +1,6 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.ui.clockFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -118,8 +119,8 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
                                 color = HeartColor,
                                 height = 150.dp,
                                 xLabels = listOf(
-                                    formatTime(hr.first().timestamp, DateTimeFormatter.ofPattern("HH:mm")),
-                                    formatTime(hr.last().timestamp, DateTimeFormatter.ofPattern("HH:mm"))
+                                    formatTime(hr.first().timestamp, clockFormat()),
+                                    formatTime(hr.last().timestamp, clockFormat())
                                 )
                             )
                         }

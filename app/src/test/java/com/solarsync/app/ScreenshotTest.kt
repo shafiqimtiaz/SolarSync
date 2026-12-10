@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.solarsync.app.ble.AlarmSlot
+import com.solarsync.app.ble.FaceFile
 import com.solarsync.app.ble.GattCharInfo
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.LogEntry
@@ -33,6 +35,7 @@ import com.solarsync.app.domain.weekInsight
 import com.solarsync.app.domain.workoutStats
 import com.solarsync.app.domain.zoneMinutes
 import com.solarsync.app.viewmodel.InsightsUiState
+import com.solarsync.app.viewmodel.AlarmsUiState
 import com.solarsync.app.viewmodel.WatchUiState
 import com.solarsync.app.settings.AppEntry
 import com.solarsync.app.health.AutostartHelp
@@ -164,6 +167,12 @@ class ScreenshotTest {
         summaries = fakeSummaries(), goal = 8000, heightCm = 172, weightKg = 68, metric = true
     )
 
+    private val alarmSlots = listOf(
+        AlarmSlot(1, 0x7F, 7, 30, true),
+        AlarmSlot(2, 0x15, 18, 0, true),
+        AlarmSlot(3, 0, 6, 0, false)
+    )
+
     private val stats = TodayStats(
         totalSteps = 6420, avgHeartRate = 72f, maxHeartRate = 150, minHeartRate = 54,
         runSteps = 980, walkSteps = 5440
@@ -195,7 +204,8 @@ class ScreenshotTest {
         battery: Int? = 84,
         saved: Boolean = true,
         workouts: List<WorkoutEntity> = emptyList(),
-        healthBanner: Boolean = false
+        healthBanner: Boolean = false,
+        alarms: List<AlarmSlot> = emptyList()
     ) {
         DashboardContent(
             connectionState = state,
@@ -219,7 +229,8 @@ class ScreenshotTest {
             onNavigateToHeartRate = {}, onNavigateToSteps = {}, onNavigateToBattery = {}, onNavigateToWorkouts = {}, onNavigateToSettings = {}, onNavigateToDebug = {},
             hour = hour,
             date = today,
-            showHealthBanner = healthBanner
+            showHealthBanner = healthBanner,
+            alarms = alarms
         )
     }
 
@@ -227,6 +238,12 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun dashboardMorning() = capture("dashboard_morning") {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 8) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun dashboardNextAlarm() = capture("dashboard_next_alarm") {
+        Framed(Routes.DASHBOARD) { Dashboard(hour = 8, alarms = alarmSlots) }
     }
 
     @Test
@@ -411,7 +428,9 @@ class ScreenshotTest {
         timeLeft = "About 8 days left",
         firmware = "RH208DV000924",
         lastSyncMs = millis(14, 2),
-        watchFace = SensorData.WatchFaceInfo(plateId = 3, width = 240, height = 240, type = 1, maxSizeBytes = 1_048_576)
+        watchFace = SensorData.WatchFaceInfo(plateId = 3, width = 240, height = 240, type = 1, maxSizeBytes = 1_048_576),
+        alarms = alarmSlots,
+        mtu = 247
     )
 
     private fun insightsState(): InsightsUiState {
@@ -460,12 +479,56 @@ class ScreenshotTest {
     fun watch() = capture("watch") {
         Framed(Routes.WATCH) {
             WatchContent(
-                watchState.copy(upload = WatchFaceUploadState.FileChosen("aurora_240.bin", 183_296)),
+                watchState.copy(
+                    upload = WatchFaceUploadState.FileChosen("aurora_240.bin", 183_296),
+                    chosenFace = FaceFile("aurora_240.bin", 183_296)
+                ),
                 onBack = {}, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
-                onChooseFile = {}, onSendFace = {}, onCancelUpload = {},
+                onChooseFile = {}, onSendFace = {}, onFindFaces = {}, onCancelUpload = {},
                 onConnect = {}, onDisconnect = {}, onForget = {},
                 nowProvider = { millis(14, 10) }
             )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
+    fun watchUploadDoneNotBin() = capture("watch_upload_done") {
+        Framed(Routes.WATCH) {
+            WatchContent(
+                watchState.copy(
+                    upload = WatchFaceUploadState.Done("1A 03 00"),
+                    chosenFace = FaceFile("aurora_240.zip", 183_296)
+                ),
+                onBack = {}, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
+                onChooseFile = {}, onSendFace = {}, onFindFaces = {}, onCancelUpload = {},
+                onConnect = {}, onDisconnect = {}, onForget = {},
+                nowProvider = { millis(14, 10) }
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun alarms() = capture("alarms") {
+        Framed(Routes.ALARMS) {
+            AlarmsContent(AlarmsUiState(alarmSlots, watchReady = true), onChange = {}, onBack = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun alarmsOffline() = capture("alarms_offline") {
+        Framed(Routes.ALARMS) {
+            AlarmsContent(AlarmsUiState(alarmSlots, watchReady = false), onChange = {}, onBack = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1450dp-xxhdpi")
+    fun alarmsFontScale15() = capture("alarms_font_1_5", fontScale = 1.5f) {
+        Framed(Routes.ALARMS) {
+            AlarmsContent(AlarmsUiState(alarmSlots, watchReady = true), onChange = {}, onBack = {})
         }
     }
 
@@ -538,6 +601,16 @@ class ScreenshotTest {
         SettingsContent(
             settingsState, object : SettingsActions {}, fakeApps, onBack = {},
             listState = rememberLazyListState(initialFirstVisibleItemIndex = 6)
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1450dp-xxhdpi")
+    fun settingsWatchLs05() = capture("settings_watch_ls05") {
+        SettingsContent(
+            settingsState.copy(watchIsLs05 = true, watchLanguage = 5, quietHoursEnabled = true),
+            object : SettingsActions {}, fakeApps, onBack = {},
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 2)
         )
     }
 
