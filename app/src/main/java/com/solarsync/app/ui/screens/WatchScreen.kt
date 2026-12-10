@@ -176,7 +176,7 @@ fun WatchContent(
                 val face = state.watchFace
                 SettingsCard(
                     "Watch face",
-                    note = "Changing the face from SolarSync is not available yet. Use the Haylou app for now."
+                    note = "Use the Haylou app to change the face reliably. Uploading from SolarSync is experimental."
                 ) {
                     if (face != null) {
                         InfoRow("Face ID", face.plateId.toString())

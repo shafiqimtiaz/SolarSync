@@ -456,7 +456,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
     fun watch() = capture("watch") {
         Framed(Routes.WATCH) {
             WatchContent(
