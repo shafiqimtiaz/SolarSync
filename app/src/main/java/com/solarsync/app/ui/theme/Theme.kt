@@ -6,7 +6,12 @@ import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
@@ -119,13 +124,97 @@ private val SolarShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+/** Light, dark, or whatever the phone is set to. */
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"), LIGHT("Light"), DARK("Dark");
+
+    companion object {
+        fun from(name: String?): ThemeMode = entries.firstOrNull { it.name == name } ?: SYSTEM
+    }
+}
+
+/** The app's accent: buttons, switches, the selected tab and other controls. Metric colours stay fixed. */
+enum class Accent(val label: String, val color: Color) {
+    SUN("Sun", SolarOrange),
+    SUNFLOWER("Sunflower", SolarAmber),
+    BUBBLEGUM("Bubblegum", Color(0xFFFF6FB5)),
+    MINT("Mint", Color(0xFF3DDC97)),
+    SKY("Sky", Color(0xFF4DB8FF)),
+    GRAPE("Grape", Color(0xFFA98BFF));
+
+    companion object {
+        fun from(name: String?): Accent = entries.firstOrNull { it.name == name } ?: SUN
+    }
+}
+
+// Dark Solar Pop: warm charcoal paper with cream outlines and cream shadows, so cards still read as stickers.
+val NightPaper = Color(0xFF181411)
+val NightCard = Color(0xFF241E19)
+val NightDeep = Color(0xFF302821)
+val Cream = Color(0xFFF6E7D2)
+val CreamSoft = Color(0xFFBDAE9C)
+val NightRule = Color(0xFF3D332B)
+
+private val NightColorScheme = darkColorScheme(
+    primary = SolarOrange,
+    onPrimary = Ink,
+    primaryContainer = Color(0xFF5A2A0C),
+    onPrimaryContainer = Cream,
+    secondary = SolarAmber,
+    onSecondary = Ink,
+    secondaryContainer = Color(0xFF5A4410),
+    onSecondaryContainer = Cream,
+    tertiary = SleepColor,
+    onTertiary = Ink,
+    tertiaryContainer = Color(0xFF2E3466),
+    background = NightPaper,
+    onBackground = Cream,
+    surface = NightPaper,
+    onSurface = Cream,
+    surfaceVariant = NightDeep,
+    onSurfaceVariant = CreamSoft,
+    surfaceContainerLowest = NightCard,
+    surfaceContainerLow = NightCard,
+    surfaceContainer = NightCard,
+    surfaceContainerHigh = NightDeep,
+    surfaceContainerHighest = NightDeep,
+    outline = Cream,
+    outlineVariant = NightRule,
+    error = Color(0xFFFF6B5E),
+    onError = Ink
+)
+
+private fun ColorScheme.withAccent(accent: Color, dark: Boolean): ColorScheme = copy(
+    primary = accent,
+    onPrimary = Ink,
+    primaryContainer = if (dark) lerp(NightCard, accent, 0.35f) else lerp(CardPaper, accent, 0.45f),
+    onPrimaryContainer = if (dark) Cream else Ink,
+    secondary = accent,
+    onSecondary = Ink
+)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SolarSyncTheme(dynamicColor: Boolean = true, content: @Composable () -> Unit) {
+fun SolarSyncTheme(
+    dynamicColor: Boolean = false,
+    themeMode: ThemeMode = ThemeMode.LIGHT,
+    accent: Accent = Accent.SUN,
+    content: @Composable () -> Unit
+) {
+    val dark = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
     val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        dynamicLightColorScheme(LocalContext.current).copy(outline = Ink, onSurface = Ink, onBackground = Ink)
+        val context = LocalContext.current
+        if (dark) {
+            dynamicDarkColorScheme(context).copy(outline = Cream, onSurface = Cream, onBackground = Cream)
+        } else {
+            dynamicLightColorScheme(context).copy(outline = Ink, onSurface = Ink, onBackground = Ink)
+        }
     } else {
-        PopColorScheme
+        (if (dark) NightColorScheme else PopColorScheme).withAccent(accent.color, dark)
     }
     MaterialExpressiveTheme(
         colorScheme = colorScheme,

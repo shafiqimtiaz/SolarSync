@@ -1,5 +1,12 @@
 package com.solarsync.app.ui.screens
 
+import androidx.compose.ui.draw.alpha
+import com.solarsync.app.ui.theme.Ink
+import com.solarsync.app.ui.theme.ThemeMode
+import com.solarsync.app.ui.theme.Accent
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectableGroup
 import com.solarsync.app.ui.LocalIs24Hour
 import com.solarsync.app.ui.clockFormat
 import android.content.Context
@@ -111,7 +118,9 @@ data class SettingsState(
     val hrLowAlert: Int = 0,
     /** The watch buzzes when it loses the phone. */
     val lostWarning: Boolean = false,
-    val useWallpaperColors: Boolean = false
+    val useWallpaperColors: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val accent: Accent = Accent.SUN
 )
 
 /** What the Settings screen can do. Every function defaults to doing nothing (previews, tests). */
@@ -124,6 +133,8 @@ interface SettingsActions {
     fun setMetric(v: Boolean) {}
     fun setIs24h(v: Boolean) {}
     fun setUseWallpaperColors(v: Boolean) {}
+    fun setThemeMode(v: ThemeMode) {}
+    fun setAccent(v: Accent) {}
     fun setLiftWrist(v: Boolean) {}
     fun setScreenTimeout(v: Int) {}
     fun setHrMonitoring(v: Boolean) {}
@@ -188,6 +199,8 @@ fun SettingsScreen(
     val metric by s.metric.collectAsStateWithLifecycle()
     val is24h by s.is24h.collectAsStateWithLifecycle()
     val useWallpaperColors by s.useWallpaperColors.collectAsStateWithLifecycle()
+    val themeMode by s.themeMode.collectAsStateWithLifecycle()
+    val accent by s.accent.collectAsStateWithLifecycle()
     val liftWrist by s.liftWrist.collectAsStateWithLifecycle()
     val screenTimeout by s.screenTimeoutSec.collectAsStateWithLifecycle()
     val hrMonitoring by s.hrMonitoring.collectAsStateWithLifecycle()
@@ -244,7 +257,9 @@ fun SettingsScreen(
         hrHighAlert = hrHighAlert,
         hrLowAlert = hrLowAlert,
         lostWarning = lostWarning,
-        useWallpaperColors = useWallpaperColors
+        useWallpaperColors = useWallpaperColors,
+        themeMode = themeMode,
+        accent = accent
     )
 
     val actions = remember(viewModel, onOpenDebug, onOpenHealth) {
@@ -257,6 +272,8 @@ fun SettingsScreen(
             override fun setMetric(v: Boolean) = s.setMetric(v)
             override fun setIs24h(v: Boolean) = s.setIs24h(v)
             override fun setUseWallpaperColors(v: Boolean) = s.setUseWallpaperColors(v)
+            override fun setThemeMode(v: ThemeMode) = s.setThemeMode(v)
+            override fun setAccent(v: Accent) = s.setAccent(v)
             override fun setLiftWrist(v: Boolean) = s.setLiftWrist(v)
             override fun setScreenTimeout(v: Int) = s.setScreenTimeoutSec(v)
             override fun setHrMonitoring(v: Boolean) = s.setHrMonitoring(v)
@@ -475,10 +492,70 @@ private fun GoalsCard(state: SettingsState, actions: SettingsActions) {
 @Composable
 private fun AppearanceCard(state: SettingsState, actions: SettingsActions) {
     SettingsCard("Appearance") {
+        ChoiceRow(
+            title = "Theme",
+            options = ThemeMode.entries.map { it to it.label },
+            selected = state.themeMode,
+            onSelect = actions::setThemeMode
+        )
+        SettingsDivider()
+        AccentRow(
+            selected = state.accent,
+            onSelect = actions::setAccent,
+            enabled = !state.useWallpaperColors
+        )
+        SettingsDivider()
         SwitchRow(
             "Wallpaper colours", state.useWallpaperColors, actions::setUseWallpaperColors,
-            subtitle = "Match the app to your wallpaper (Android 12+)"
+            subtitle = "Match the app to your wallpaper (Android 12+). Replaces the accent colour."
         )
+    }
+}
+
+@Composable
+private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit, enabled: Boolean) {
+    val ink = MaterialTheme.colorScheme.outline
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.4f)
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+    ) {
+        Text("Accent", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            if (enabled) selected.label else "Off while wallpaper colours are on",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Accent.entries.forEach { accent ->
+                val chosen = accent == selected
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .popShadow(CircleShape, if (chosen) 0.dp else 3.dp, ink)
+                        .clip(CircleShape)
+                        .background(accent.color)
+                        .border(if (chosen) 4.dp else PopBorder, ink, CircleShape)
+                        .selectable(
+                            selected = chosen,
+                            enabled = enabled,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(accent) }
+                        )
+                        .semantics { contentDescription = "${accent.label} accent" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (chosen) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Ink, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
+        }
     }
 }
 

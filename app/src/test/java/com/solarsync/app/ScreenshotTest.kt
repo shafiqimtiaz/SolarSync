@@ -1,5 +1,6 @@
 package com.solarsync.app
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -55,7 +56,8 @@ import com.solarsync.app.repository.SensorRepository.TodayStats
 import com.solarsync.app.ui.Routes
 import com.solarsync.app.ui.SolarBottomBar
 import com.solarsync.app.ui.screens.*
-import com.solarsync.app.ui.theme.Paper
+import com.solarsync.app.ui.theme.Accent
+import com.solarsync.app.ui.theme.ThemeMode
 import com.solarsync.app.ui.theme.SolarSyncTheme
 import org.junit.Rule
 import org.junit.Test
@@ -178,12 +180,18 @@ class ScreenshotTest {
         runSteps = 980, walkSteps = 5440
     )
 
-    private fun capture(name: String, fontScale: Float = 1f, content: @Composable ColumnScope.() -> Unit) {
+    private fun capture(
+        name: String,
+        fontScale: Float = 1f,
+        themeMode: ThemeMode = ThemeMode.LIGHT,
+        accent: Accent = Accent.SUN,
+        content: @Composable ColumnScope.() -> Unit
+    ) {
         composeRule.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
-                SolarSyncTheme(dynamicColor = false) {
-                    Column(modifier = Modifier.fillMaxSize().background(Paper)) { content() }
+                SolarSyncTheme(dynamicColor = false, themeMode = themeMode, accent = accent) {
+                    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content() }
                 }
             }
         }
@@ -606,6 +614,42 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun dashboardDark() = capture("dashboard_dark", themeMode = ThemeMode.DARK) {
+        Framed(Routes.DASHBOARD) { Dashboard(hour = 14) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun heartRateDark() = capture("heart_rate_dark", themeMode = ThemeMode.DARK, accent = Accent.SKY) {
+        Framed(Routes.HEART_RATE) {
+            HeartRateContent(heartState(StatsRange.DAY), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun settingsAppearanceDark() = capture("settings_appearance_dark", themeMode = ThemeMode.DARK, accent = Accent.BUBBLEGUM) {
+        SettingsContent(
+            settingsState.copy(themeMode = ThemeMode.DARK, accent = Accent.BUBBLEGUM), object : SettingsActions {}, fakeApps, onBack = {},
+            listState = rememberLazyListState(initialFirstVisibleItemIndex = 2)
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun watchMint() = capture("watch_mint", accent = Accent.MINT) {
+        Framed(Routes.WATCH) {
+            WatchContent(
+                watchState,
+                onBack = null, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
+                onChooseFile = {}, onSendFace = {}, onFindFaces = { _ -> }, onCancelUpload = {},
+                onConnect = {}, onDisconnect = {}, onForget = {}
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun settingsNotifications() = capture("settings_notifications") {
         SettingsContent(
             settingsState, object : SettingsActions {}, fakeApps, onBack = {},
@@ -657,7 +701,7 @@ class ScreenshotTest {
         CameraRemoteContent(
             granted = true, message = "Photo saved in Pictures/SolarSync.", capturing = false,
             onTakePhoto = {}, onBack = {},
-            preview = { Box(modifier = Modifier.fillMaxSize().background(Paper)) }
+            preview = { Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) }
         )
     }
 

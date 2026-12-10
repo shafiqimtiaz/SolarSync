@@ -1,5 +1,8 @@
 package com.solarsync.app
 
+import com.solarsync.app.ui.theme.ThemeMode
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.isSystemInDarkTheme
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -51,8 +54,25 @@ class MainActivity : ComponentActivity() {
         setContent {
             val is24h by settings.is24h.collectAsStateWithLifecycle()
             val useWallpaperColors by settings.useWallpaperColors.collectAsStateWithLifecycle()
+            val themeMode by settings.themeMode.collectAsStateWithLifecycle()
+            val accent by settings.accent.collectAsStateWithLifecycle()
+            val dark = when (themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            // Status and navigation bar icons follow the app's theme, not the phone's.
+            DisposableEffect(dark) {
+                val style = if (dark) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose {}
+            }
             CompositionLocalProvider(LocalIs24Hour provides is24h) {
-                SolarSyncTheme(dynamicColor = useWallpaperColors) {
+                SolarSyncTheme(dynamicColor = useWallpaperColors, themeMode = themeMode, accent = accent) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         val navController = rememberNavController()
                         SolarSyncNavGraph(navController = navController)

@@ -1,5 +1,7 @@
 package com.solarsync.app.settings
 
+import com.solarsync.app.ui.theme.Accent
+import com.solarsync.app.ui.theme.ThemeMode
 import android.content.Context
 import android.content.SharedPreferences
 import com.solarsync.app.ble.AlarmSlot
@@ -83,6 +85,14 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     private val _useWallpaperColors = MutableStateFlow(prefs.getBoolean(USE_WALLPAPER_COLORS, false))
     val useWallpaperColors: StateFlow<Boolean> = _useWallpaperColors.asStateFlow()
     fun setUseWallpaperColors(v: Boolean) = put(_useWallpaperColors, v) { putBoolean(USE_WALLPAPER_COLORS, v) }
+
+    private val _themeMode = MutableStateFlow(ThemeMode.from(prefs.getString(THEME_MODE, null)))
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+    fun setThemeMode(v: ThemeMode) = put(_themeMode, v) { putString(THEME_MODE, v.name) }
+
+    private val _accent = MutableStateFlow(Accent.from(prefs.getString(ACCENT, null)))
+    val accent: StateFlow<Accent> = _accent.asStateFlow()
+    fun setAccent(v: Accent) = put(_accent, v) { putString(ACCENT, v.name) }
 
     /** Order and visibility of the cards on Today, as [com.solarsync.app.domain.TodayLayout.encode] writes it. */
     private val _todayLayout = MutableStateFlow(prefs.getString(TODAY_LAYOUT, null) ?: "")
@@ -295,6 +305,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val IS_24H = "is_24h"
         const val TODAY_LAYOUT = "today_layout"
         const val USE_WALLPAPER_COLORS = "use_wallpaper_colors"
+        const val THEME_MODE = "theme_mode"
+        const val ACCENT = "accent"
         const val LIFT_WRIST = "lift_wrist"
         const val SCREEN_TIMEOUT_SEC = "screen_timeout_sec"
         const val HR_MONITORING = "hr_monitoring"
