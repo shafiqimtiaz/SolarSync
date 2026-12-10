@@ -544,17 +544,53 @@ private fun HeartCard(
     restingHeartRate: Int,
     onClick: (() -> Unit)?
 ) {
-    StatTile(
-        icon = Icons.Rounded.Favorite,
-        label = "Heart rate",
-        value = if (stats.avgHeartRate > 0f) "${stats.avgHeartRate.toInt()}" else "--",
-        unit = "bpm avg",
-        color = HeartColor,
-        subtitle = if (restingHeartRate > 0) "Resting $restingHeartRate bpm" else "Resting --",
-        secondSubtitle = "Max ${stats.maxHeartRate} · Min ${stats.minHeartRate}",
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth()
-    )
+    SolarCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconChip(Icons.Rounded.Favorite)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Heart rate",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            if (onClick != null) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                if (stats.avgHeartRate > 0f) "${stats.avgHeartRate.toInt()}" else "--",
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "bpm average",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            listOf(
+                "Resting" to restingHeartRate,
+                "Max" to stats.maxHeartRate,
+                "Min" to stats.minHeartRate
+            ).forEach { (label, bpm) ->
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (bpm > 0) "$bpm" else "--",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
