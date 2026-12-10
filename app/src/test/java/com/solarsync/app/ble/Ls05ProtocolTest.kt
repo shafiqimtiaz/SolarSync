@@ -368,4 +368,25 @@ class Ls05ProtocolTest {
         assertEquals(0L, Ls05Protocol.estimateWatchFaceUploadMs(0, 23))
         assertTrue(Ls05Protocol.estimateWatchFaceUploadMs(183_296, 23) > Ls05Protocol.estimateWatchFaceUploadMs(183_296, 247))
     }
+
+    @Test
+    fun `face upload start can carry the file size`() {
+        assertArrayEquals(b(0x1A, 0x02, 0x00, 0x03, 0x4C, 0x2A), Ls05Protocol.buildWatchFaceUploadStart(216_106))
+    }
+
+    @Test
+    fun `face chunk header layouts`() {
+        val file = ByteArray(600) { it.toByte() }
+        fun heads(h: Ls05Protocol.FaceChunkHeader) =
+            Ls05Protocol.buildWatchFaceChunks(file, 255, h).map { it.copyOfRange(0, 3).toList() }
+        fun bytes(vararg v: Int) = v.map { it.toByte() }
+        assertEquals(listOf(bytes(0, 0, 255), bytes(0, 1, 255), bytes(0, 2, 90)), heads(Ls05Protocol.FaceChunkHeader.INDEX_U16_LENGTH))
+        assertEquals(listOf(bytes(0, 0, 0), bytes(0, 0, 255), bytes(0, 1, 254)), heads(Ls05Protocol.FaceChunkHeader.OFFSET_U24))
+        assertEquals(listOf(bytes(0, 0, 0), bytes(0, 0, 1), bytes(0, 0, 2)), heads(Ls05Protocol.FaceChunkHeader.INDEX_U24))
+        assertEquals(listOf(bytes(0, 0, 255), bytes(1, 0, 255), bytes(2, 0, 90)), heads(Ls05Protocol.FaceChunkHeader.INDEX_U16_LE_LENGTH))
+        for (h in Ls05Protocol.FaceChunkHeader.entries) {
+            val payload = Ls05Protocol.buildWatchFaceChunks(file, 255, h).flatMap { it.copyOfRange(3, it.size).toList() }
+            assertEquals(file.toList(), payload)
+        }
+    }
 }

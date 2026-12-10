@@ -518,19 +518,38 @@ object Ls05Protocol {
     /** Largest payload per 6101 chunk: the length byte of the guessed header is a u8. */
     const val MAX_FACE_CHUNK_PAYLOAD: Int = 255
 
-    fun buildWatchFaceUploadStart(): ByteArray = byteArrayOf(CMD_WATCH_FACE.toByte(), 0x02)
+    /** `1a 02`, optionally followed by the file size as u32 BE (a guess to try). */
+    fun buildWatchFaceUploadStart(sizeBytes: Int? = null): ByteArray =
+        byteArrayOf(CMD_WATCH_FACE.toByte(), 0x02) + (sizeBytes?.let {
+            byteArrayOf((it shr 24).toByte(), (it shr 16).toByte(), (it shr 8).toByte(), it.toByte())
+        } ?: ByteArray(0))
 
     fun buildWatchFaceUploadEnd(): ByteArray = byteArrayOf(CMD_WATCH_FACE.toByte(), 0x03, 0x00)
 
-    /**
-     * Splits a face file into 6101 writes of `<header 3 B><payload>`. The protocol only says the header is
-     * 3 bytes; `<chunk index u16 BE> <payload length u8>` is a GUESS. The file bytes are never altered.
-     */
-    fun buildWatchFaceChunks(file: ByteArray, maxPayload: Int): List<ByteArray> {
+    /** The protocol only says each 6101 write has a 3-byte header. Every layout here is a GUESS to try. */
+    enum class FaceChunkHeader(val label: String) {
+        INDEX_U16_LENGTH("Chunk number (2 bytes) + length"),
+        OFFSET_U24("Byte offset (3 bytes)"),
+        INDEX_U24("Chunk number (3 bytes)"),
+        INDEX_U16_LE_LENGTH("Chunk number (2 bytes, low byte first) + length")
+    }
+
+    /** Splits a face file into 6101 writes of `<header 3 B><payload>`. The file bytes are never altered. */
+    fun buildWatchFaceChunks(
+        file: ByteArray,
+        maxPayload: Int,
+        header: FaceChunkHeader = FaceChunkHeader.INDEX_U16_LENGTH
+    ): List<ByteArray> {
         val size = maxPayload.coerceIn(1, MAX_FACE_CHUNK_PAYLOAD)
         return (file.indices step size).mapIndexed { index, start ->
             val part = file.copyOfRange(start, minOf(start + size, file.size))
-            byteArrayOf((index shr 8).toByte(), index.toByte(), part.size.toByte()) + part
+            val head = when (header) {
+                FaceChunkHeader.INDEX_U16_LENGTH -> byteArrayOf((index shr 8).toByte(), index.toByte(), part.size.toByte())
+                FaceChunkHeader.OFFSET_U24 -> byteArrayOf((start shr 16).toByte(), (start shr 8).toByte(), start.toByte())
+                FaceChunkHeader.INDEX_U24 -> byteArrayOf((index shr 16).toByte(), (index shr 8).toByte(), index.toByte())
+                FaceChunkHeader.INDEX_U16_LE_LENGTH -> byteArrayOf(index.toByte(), (index shr 8).toByte(), part.size.toByte())
+            }
+            head + part
         }
     }
 

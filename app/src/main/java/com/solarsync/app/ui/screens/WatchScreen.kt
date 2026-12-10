@@ -18,6 +18,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +53,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 
-private const val FIND_FACES_URL = "http://www.watchfacebook.com/haylou-solar-ls05/"
+const val WATCHFACEBOOK_URL = "http://www.watchfacebook.com/haylou-solar-ls05/"
+const val AMAZFIT_FACES_URL = "https://amazfitwatchfaces.com/haylou/fresh?compatible=Solar_LS05"
 
 @Composable
 fun WatchScreen(
@@ -79,9 +81,9 @@ fun WatchScreen(
         onReadWatchFace = viewModel::readWatchFace,
         onChooseFile = { picker.launch(arrayOf("*/*")) },
         onSendFace = viewModel::startWatchFaceUpload,
-        onFindFaces = {
+        onFindFaces = { url ->
             try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FIND_FACES_URL)))
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             } catch (e: ActivityNotFoundException) {
                 Toast.makeText(context, "No browser found.", Toast.LENGTH_SHORT).show()
             }
@@ -101,8 +103,8 @@ fun WatchContent(
     onSync: () -> Unit,
     onReadWatchFace: () -> Unit,
     onChooseFile: () -> Unit,
-    onSendFace: () -> Unit,
-    onFindFaces: () -> Unit,
+    onSendFace: (Ls05Protocol.FaceChunkHeader, Boolean) -> Unit,
+    onFindFaces: (String) -> Unit,
     onCancelUpload: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
@@ -260,13 +262,15 @@ private fun FaceUploadCard(
     state: WatchUiState,
     connected: Boolean,
     onChooseFile: () -> Unit,
-    onSend: () -> Unit,
-    onFindFaces: () -> Unit,
+    onSend: (Ls05Protocol.FaceChunkHeader, Boolean) -> Unit,
+    onFindFaces: (String) -> Unit,
     onCancel: () -> Unit
 ) {
     val upload = state.upload
     val chosen = state.chosenFace
     var confirming by remember { mutableStateOf(false) }
+    var header by rememberSaveable { mutableStateOf(Ls05Protocol.FaceChunkHeader.INDEX_U16_LENGTH) }
+    var sendSize by rememberSaveable { mutableStateOf(false) }
     val busy = upload is WatchFaceUploadState.Starting || upload is WatchFaceUploadState.Sending ||
         upload is WatchFaceUploadState.Finishing
     val caution = "The upload steps are only partly known, so this may not work. " +
@@ -283,7 +287,7 @@ private fun FaceUploadCard(
             onDismissRequest = { confirming = false },
             title = { Text("Send ${chosen.name} to the watch?") },
             text = { Text(caution) },
-            confirmButton = { TextButton(onClick = { confirming = false; onSend() }) { Text("Send") } },
+            confirmButton = { TextButton(onClick = { confirming = false; onSend(header, sendSize) }) { Text("Send") } },
             dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } }
         )
     }
@@ -348,11 +352,29 @@ private fun FaceUploadCard(
             }
             if (upload is WatchFaceUploadState.Done || upload is WatchFaceUploadState.Failed) SettingsDivider()
             ActionRow(
-                "Find faces", onClick = onFindFaces,
-                subtitle = "Opens watchfacebook.com in the browser"
+                "Find faces on Amazfit Watch Faces", onClick = { onFindFaces(AMAZFIT_FACES_URL) },
+                subtitle = "amazfitwatchfaces.com, filtered to the Solar LS05"
+            )
+            SettingsDivider()
+            ActionRow(
+                "Find faces on WatchFaceBook", onClick = { onFindFaces(WATCHFACEBOOK_URL) },
+                subtitle = "watchfacebook.com"
             )
             SettingsDivider()
             ActionRow("Choose file", onClick = onChooseFile, showChevron = false)
+            SettingsDivider()
+            ActionRow(
+                "Chunk header", subtitle = "${header.label}. Tap to try the next layout.",
+                onClick = {
+                    if (!busy) header = Ls05Protocol.FaceChunkHeader.entries[(header.ordinal + 1) % Ls05Protocol.FaceChunkHeader.entries.size]
+                },
+                showChevron = false
+            )
+            SettingsDivider()
+            SwitchRow(
+                "Send file size with the start", sendSize, { if (!busy) sendSize = it },
+                subtitle = "Adds the size after 1A 02"
+            )
             if (chosen != null) {
                 SettingsDivider()
                 if (connected) {
