@@ -5,7 +5,6 @@ import android.util.Log
 import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.BindCode
 import com.solarsync.app.ble.HaylouConnectionManager
-import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.RangeWakeup
 import com.solarsync.app.ble.RangeWakeupPolicy
@@ -575,8 +574,7 @@ class SensorRepository @Inject constructor(
     val watchFaceUploadFrames = connectionManager.uploadFrames
     fun chooseWatchFaceFile(name: String, bytes: ByteArray) = connectionManager.chooseWatchFaceFile(name, bytes)
     fun clearWatchFaceUpload() = connectionManager.clearWatchFaceUpload()
-    fun startWatchFaceUpload(header: Ls05Protocol.FaceChunkHeader, sendSize: Boolean, slow: Boolean) =
-        connectionManager.startWatchFaceUpload(header, sendSize, slow)
+    fun startWatchFaceUpload() = connectionManager.startWatchFaceUpload()
     fun cancelWatchFaceUpload() = connectionManager.cancelWatchFaceUpload()
     fun retryBind() = connectionManager.bind()
 

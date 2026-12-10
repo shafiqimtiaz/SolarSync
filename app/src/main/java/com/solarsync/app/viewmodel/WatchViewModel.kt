@@ -127,8 +127,7 @@ class WatchViewModel @Inject constructor(
     fun readWatchFace() = repository.queryWatchFace()
     fun chooseWatchFaceFile(name: String, bytes: ByteArray) = repository.chooseWatchFaceFile(name, bytes)
     fun clearWatchFaceUpload() = repository.clearWatchFaceUpload()
-    fun startWatchFaceUpload(header: Ls05Protocol.FaceChunkHeader, sendSize: Boolean, slow: Boolean) =
-        repository.startWatchFaceUpload(header, sendSize, slow)
+    fun startWatchFaceUpload() = repository.startWatchFaceUpload()
     fun cancelWatchFaceUpload() = repository.cancelWatchFaceUpload()
     fun connect() = repository.connectSaved()
     fun disconnect() = repository.disconnect()

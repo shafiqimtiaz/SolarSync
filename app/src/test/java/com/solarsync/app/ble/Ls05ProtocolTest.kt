@@ -321,82 +321,43 @@ class Ls05ProtocolTest {
         assertArrayEquals(b(0x1A, 0x03, 0x00), Ls05Protocol.buildWatchFaceUploadEnd())
     }
 
-    @Test fun watchFaceChunks() {
-        val file = ByteArray(10) { (it + 1).toByte() }
-        val chunks = Ls05Protocol.buildWatchFaceChunks(file, 4)
-        assertEquals(3, chunks.size)
-        assertArrayEquals(b(0x00, 0x00, 0x04, 1, 2, 3, 4), chunks[0])
-        assertArrayEquals(b(0x00, 0x01, 0x04, 5, 6, 7, 8), chunks[1])
-        assertArrayEquals(b(0x00, 0x02, 0x02, 9, 10), chunks[2])
-        assertArrayEquals(file, chunks.flatMap { it.drop(3) }.toByteArray())
+    @Test fun watchFacePacketSizeUsesWantAndMtu() {
+        assertEquals(125, Ls05Protocol.watchFacePacketSize(null, 247))
+        assertEquals(244, Ls05Protocol.watchFacePacketSize(512, 247))
+        assertEquals(20, Ls05Protocol.watchFacePacketSize(128, 23))
+        assertEquals(125, Ls05Protocol.watchFacePacketSize(0, 247))
     }
 
-    @Test fun watchFaceChunkIndexIsBigEndianAndLengthCapped() {
-        val file = ByteArray(300 * 255)
-        val chunks = Ls05Protocol.buildWatchFaceChunks(file, 1000)
-        assertEquals(300, chunks.size)
-        assertEquals(0x01, chunks[299].u8(0))
-        assertEquals(0x2B, chunks[299].u8(1))
-        assertEquals(255, chunks[299].u8(2))
-        assertEquals(258, chunks[0].size)
-        assertTrue(Ls05Protocol.buildWatchFaceChunks(ByteArray(0), 10).isEmpty())
-    }
-
-    private fun ByteArray.u8(i: Int) = this[i].toInt() and 0xFF
-
-    // ---- Watch-face upload estimate ----
-
-    @Test fun chunkPayloadFollowsTheUploadMath() {
-        assertEquals(17, Ls05Protocol.watchFaceChunkPayload(Ls05Protocol.DEFAULT_MTU))
-        assertEquals(241, Ls05Protocol.watchFaceChunkPayload(247))
-        assertEquals(Ls05Protocol.MAX_FACE_CHUNK_PAYLOAD, Ls05Protocol.watchFaceChunkPayload(517))
-    }
-
-    @Test fun chunkCountMatchesBuildWatchFaceChunks() {
-        for (mtu in listOf(23, 100, 247, 517)) {
-            for (size in listOf(1, 16, 17, 18, 254, 255, 256, 1000, 4097)) {
-                val built = Ls05Protocol.buildWatchFaceChunks(ByteArray(size), Ls05Protocol.watchFaceChunkPayload(mtu)).size
-                assertEquals("mtu $mtu size $size", built, Ls05Protocol.watchFaceChunkCount(size.toLong(), mtu))
-            }
+    @Test fun splitWatchFaceNeverCrossesBlocks() {
+        val file = ByteArray(10_000) { it.toByte() }
+        val parts = Ls05Protocol.splitWatchFace(file, 125)
+        assertArrayEquals(file, parts.fold(ByteArray(0)) { acc, p -> acc + p })
+        var pos = 0
+        for (p in parts) {
+            assertTrue(p.size in 1..125)
+            assertEquals(pos / 4096, (pos + p.size - 1) / 4096)
+            pos += p.size
         }
+        assertEquals(33, parts.take(33).size)
+        assertEquals(List(32) { 125 } + 96, parts.take(33).map { it.size })
+        assertEquals(4096, parts.take(33).sumOf { it.size })
+        assertTrue(Ls05Protocol.splitWatchFace(ByteArray(0), 125).isEmpty())
     }
 
-    @Test fun estimateIsChunksTimesPacingPlusWrite() {
-        // 1000 bytes at MTU 23 is 59 chunks of 17 bytes.
-        assertEquals(59, Ls05Protocol.watchFaceChunkCount(1000, 23))
-        assertEquals(59L * (Ls05Protocol.FACE_CHUNK_PACING_MS + Ls05Protocol.FACE_CHUNK_WRITE_MS), Ls05Protocol.estimateWatchFaceUploadMs(1000, 23))
+    @Test fun watchFacePacketHasBigEndianIndex() {
+        assertArrayEquals(b(0x1B, 0x01, 0x02, 0x09), Ls05Protocol.buildWatchFacePacket(0x0102, b(0x09)))
+    }
+
+    @Test fun watchFaceReplyDetection() {
+        assertTrue(Ls05Protocol.isWatchFaceReply(b(0x1A, 0x02)))
+        assertTrue(Ls05Protocol.isWatchFaceReply(b(0x26, 0x03, 0x04)))
+        assertFalse(Ls05Protocol.isWatchFaceReply(b(0x1A)))
+        assertFalse(Ls05Protocol.isWatchFaceReply(b(0x25, 0x02)))
+    }
+
+    @Test fun uploadEstimateGrowsWithSizeAndShrinksWithMtu() {
         assertEquals(0L, Ls05Protocol.estimateWatchFaceUploadMs(0, 23))
         assertTrue(Ls05Protocol.estimateWatchFaceUploadMs(183_296, 23) > Ls05Protocol.estimateWatchFaceUploadMs(183_296, 247))
-    }
-
-    @Test
-    fun `face upload start can carry the file size`() {
-        assertArrayEquals(b(0x1A, 0x02, 0x00, 0x03, 0x4C, 0x2A), Ls05Protocol.buildWatchFaceUploadStart(216_106))
-    }
-
-    @Test
-    fun `face chunk header layouts`() {
-        val file = ByteArray(600) { it.toByte() }
-        fun heads(h: Ls05Protocol.FaceChunkHeader) =
-            Ls05Protocol.buildWatchFaceChunks(file, 255, h).map { it.copyOfRange(0, 3).toList() }
-        fun bytes(vararg v: Int) = v.map { it.toByte() }
-        assertEquals(listOf(bytes(0, 0, 255), bytes(0, 1, 255), bytes(0, 2, 90)), heads(Ls05Protocol.FaceChunkHeader.INDEX_U16_LENGTH))
-        assertEquals(listOf(bytes(0, 0, 0), bytes(0, 0, 255), bytes(0, 1, 254)), heads(Ls05Protocol.FaceChunkHeader.OFFSET_U24))
-        assertEquals(listOf(bytes(0, 0, 0), bytes(0, 0, 1), bytes(0, 0, 2)), heads(Ls05Protocol.FaceChunkHeader.INDEX_U24))
-        assertEquals(listOf(bytes(0, 0, 255), bytes(1, 0, 255), bytes(2, 0, 90)), heads(Ls05Protocol.FaceChunkHeader.INDEX_U16_LE_LENGTH))
-        for (h in Ls05Protocol.FaceChunkHeader.entries - Ls05Protocol.FaceChunkHeader.SIZE_ONCE_U24) {
-            val payload = Ls05Protocol.buildWatchFaceChunks(file, 255, h).flatMap { it.copyOfRange(3, it.size).toList() }
-            assertEquals(file.toList(), payload)
-        }
-    }
-
-    @Test
-    fun `size-once layout sends the u24 size then the raw file`() {
-        val file = ByteArray(600) { it.toByte() }
-        val writes = Ls05Protocol.buildWatchFaceChunks(file, 241, Ls05Protocol.FaceChunkHeader.SIZE_ONCE_U24)
-        assertEquals(listOf(244, 244, 115), writes.map { it.size })
-        val stream = writes.flatMap { it.toList() }
-        assertEquals(listOf<Byte>(0x00, 0x02, 0x58), stream.take(3))
-        assertEquals(file.toList(), stream.drop(3))
+        assertTrue(Ls05Protocol.estimateWatchFaceUploadMs(200_000, 247) > Ls05Protocol.estimateWatchFaceUploadMs(100_000, 247))
     }
 }

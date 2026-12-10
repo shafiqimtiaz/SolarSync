@@ -171,12 +171,15 @@ class HaylouConnectionManager(private val context: Context) {
         /** [action] is the user-level trigger ("sync", "manual send", ...) for the packet capture log. */
         class Write(val characteristic: BluetoothGattCharacteristic, val data: ByteArray, val action: String? = null) : GattOp()
         class EnableNotify(val characteristic: BluetoothGattCharacteristic) : GattOp()
+        class Read(val characteristic: BluetoothGattCharacteristic) : GattOp()
     }
 
     private val opLock = Any()
     private val opQueue = ArrayDeque<GattOp>()
     private var opInFlight = false
     private var opToken = 0
+    @Volatile private var pendingRead: CompletableDeferred<ByteArray?>? = null
+    @Volatile private var pendingMtu: CompletableDeferred<Unit>? = null
 
     private val bluetoothStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -554,6 +557,7 @@ class HaylouConnectionManager(private val context: Context) {
                     negotiatedMtu = mtu
                     debugLog.info("MTU negotiated: $mtu (payload ${Ls05Protocol.maxPayloadBytes(mtu)} B)")
                 }
+                pendingMtu?.complete(Unit)
             }
 
             @Suppress("DEPRECATION")
@@ -563,6 +567,17 @@ class HaylouConnectionManager(private val context: Context) {
                     debugLog.info("Write failed for ${shortUuid(characteristic.uuid)}: status=$status")
                 }
                 onOperationComplete()
+            }
+
+            @Deprecated("Deprecated in API 33")
+            override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+                @Suppress("DEPRECATION")
+                val data = if (status == BluetoothGatt.GATT_SUCCESS) characteristic.value else null
+                completeRead(data)
+            }
+
+            override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+                completeRead(if (status == BluetoothGatt.GATT_SUCCESS) value else null)
             }
 
             override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
@@ -690,6 +705,7 @@ class HaylouConnectionManager(private val context: Context) {
                     }
                     if (stalled) {
                         debugLog.info("GATT operation timed out")
+                        pendingRead?.complete(null)
                         drainQueue()
                     }
                 }
@@ -697,6 +713,11 @@ class HaylouConnectionManager(private val context: Context) {
             }
             synchronized(opLock) { opInFlight = false }
         }
+    }
+
+    private fun completeRead(data: ByteArray?) {
+        pendingRead?.complete(data)
+        onOperationComplete()
     }
 
     private fun onOperationComplete() {
@@ -731,6 +752,7 @@ class HaylouConnectionManager(private val context: Context) {
                 }
                 ok
             }
+            is GattOp.Read -> g.readCharacteristic(op.characteristic)
             is GattOp.EnableNotify -> {
                 val c = op.characteristic
                 g.setCharacteristicNotification(c, true)
@@ -768,15 +790,7 @@ class HaylouConnectionManager(private val context: Context) {
         if (uploadJob?.isActive == true && (charUuid == CHAR_DATA_NOTIFY || charUuid == CHAR_FACE_NOTIFY)) {
             _uploadFrames.value = (_uploadFrames.value + "${shortUuid(charUuid)}: ${data.toSpacedHex()}").takeLast(5)
             val wait = uploadReplyWait
-            if (wait != null && charUuid == CHAR_DATA_NOTIFY && data.size >= 2 &&
-                data[0] == wait.first.toByte() && data[1] == wait.second.toByte()
-            ) {
-                wait.third.complete(data)
-            } else if (wait == null && charUuid == CHAR_DATA_NOTIFY && data.size >= 2 &&
-                data[0] == Ls05Protocol.CMD_WATCH_FACE.toByte() && data[1] == 0x03.toByte()
-            ) {
-                watchStoppedUpload = data
-            }
+            if (wait != null && charUuid == CHAR_DATA_NOTIFY && wait.first(data)) wait.second.complete(data)
         }
 
         // Route by watch model AND characteristic. LS05-1 speaks only on 6001/6002;
@@ -1067,7 +1081,7 @@ class HaylouConnectionManager(private val context: Context) {
         )
     }
 
-    // ---- Experimental watch-face upload (1a 02, chunks on 6101, 1a 03 00) ----
+    // ---- Watch-face upload (1a 02, 1b-indexed packets on 6101 with 4 KiB block acks, 1a 03 00) ----
 
     private val _uploadState = MutableStateFlow<WatchFaceUploadState>(WatchFaceUploadState.Idle)
     val uploadState: StateFlow<WatchFaceUploadState> = _uploadState.asStateFlow()
@@ -1082,10 +1096,8 @@ class HaylouConnectionManager(private val context: Context) {
 
     private var pendingFace: ByteArray? = null
     @Volatile private var uploadJob: Job? = null
-    /** A `1a 03 ..` the watch sent on its own while chunks were still going out. */
-    @Volatile private var watchStoppedUpload: ByteArray? = null
-    /** (command byte, sub-command byte, reply) the upload is waiting for on 6002. */
-    @Volatile private var uploadReplyWait: Triple<Int, Int, CompletableDeferred<ByteArray>>? = null
+    /** The 6002 frame the upload is waiting for: (matches, reply). */
+    @Volatile private var uploadReplyWait: Pair<(ByteArray) -> Boolean, CompletableDeferred<ByteArray>>? = null
 
     /** Accepts [bytes] for upload if they fit the watch's limit; the contents are never inspected. */
     fun chooseWatchFaceFile(name: String, bytes: ByteArray) {
@@ -1119,13 +1131,13 @@ class HaylouConnectionManager(private val context: Context) {
         uploadJob?.cancel()
     }
 
-    fun startWatchFaceUpload(header: Ls05Protocol.FaceChunkHeader, sendSize: Boolean, slow: Boolean) {
+    fun startWatchFaceUpload() {
         val file = pendingFace ?: return
         if (uploadJob?.isActive == true) return
         uploadJob = scope.launch {
             try {
                 _uploadFrames.value = emptyList()
-                _uploadState.value = runWatchFaceUpload(file, header, sendSize, slow)
+                _uploadState.value = runWatchFaceUpload(file)
             } catch (e: CancellationException) {
                 _uploadState.value = WatchFaceUploadState.Failed("Cancelled. No further data was sent.")
                 throw e
@@ -1135,16 +1147,16 @@ class HaylouConnectionManager(private val context: Context) {
         }
     }
 
-    private val SLOW_FACE_CHUNK_PACING_MS = 150L
-
     private fun uploadConnected() = gatt != null && _connectionState.value == ConnectionState.Connected
 
-    private suspend fun awaitReply(cmd: Int, sub: Int, timeoutMs: Long, send: () -> Unit): ByteArray? {
+    private fun expectUploadReply(matches: (ByteArray) -> Boolean): CompletableDeferred<ByteArray> {
         val reply = CompletableDeferred<ByteArray>()
-        uploadReplyWait = Triple(cmd, sub, reply)
-        send()
-        return withTimeoutOrNull(timeoutMs) { reply.await() }.also { uploadReplyWait = null }
+        uploadReplyWait = matches to reply
+        return reply
     }
+
+    private suspend fun awaitUploadReply(reply: CompletableDeferred<ByteArray>, timeoutMs: Long): ByteArray? =
+        withTimeoutOrNull(timeoutMs) { reply.await() }.also { uploadReplyWait = null }
 
     private suspend fun awaitQueueIdle() {
         withTimeoutOrNull(OP_TIMEOUT_MS) {
@@ -1152,12 +1164,30 @@ class HaylouConnectionManager(private val context: Context) {
         }
     }
 
-    private suspend fun runWatchFaceUpload(
-        file: ByteArray,
-        header: Ls05Protocol.FaceChunkHeader,
-        sendSize: Boolean,
-        slow: Boolean
-    ): WatchFaceUploadState {
+    private suspend fun readCharacteristic(c: BluetoothGattCharacteristic): ByteArray? {
+        awaitQueueIdle()
+        val read = CompletableDeferred<ByteArray?>()
+        pendingRead = read
+        enqueue(GattOp.Read(c))
+        return withTimeoutOrNull(OP_TIMEOUT_MS) { read.await() }.also { pendingRead = null }
+    }
+
+    private suspend fun requestMtuAndWait(mtu: Int) {
+        awaitQueueIdle()
+        val changed = CompletableDeferred<Unit>()
+        pendingMtu = changed
+        try {
+            if (gatt?.requestMtu(mtu) == true) withTimeoutOrNull(5_000) { changed.await() }
+        } catch (e: SecurityException) {
+            onSecurityException(e)
+        } finally {
+            pendingMtu = null
+        }
+    }
+
+    private enum class FaceSendOutcome { DONE, RETRY, DROPPED }
+
+    private suspend fun runWatchFaceUpload(file: ByteArray): WatchFaceUploadState {
         fun fail(reason: String): WatchFaceUploadState {
             debugLog.info("Watch-face upload failed: $reason")
             return WatchFaceUploadState.Failed(reason)
@@ -1173,38 +1203,102 @@ class HaylouConnectionManager(private val context: Context) {
         }
         val max = _watchFaceInfo.value?.maxSizeBytes ?: return fail("The watch did not report its face size limit.")
         if (file.size > max) return fail("The file is ${file.size} bytes; the watch accepts at most $max.")
-        val chunks = Ls05Protocol.buildWatchFaceChunks(
-            file, Ls05Protocol.watchFaceChunkPayload(negotiatedMtu), header
-        )
-        debugLog.info("Watch-face upload: ${file.size} bytes, ${chunks.size} chunks, header ${header.name}, size in start: $sendSize, slow: $slow")
-        if (chunks.size > 0xFFFF) return fail("The file needs more chunks than the 2-byte index can count.")
 
-        val startReply = awaitReply(Ls05Protocol.CMD_WATCH_FACE, 0x02, 5_000) {
-            writeToData(
-                Ls05Protocol.buildWatchFaceUploadStart(if (sendSize) file.size else null),
-                "watch-face upload start", Ls05Protocol.maxPayloadBytes(negotiatedMtu)
-            )
-        } ?: return fail("The watch did not accept the upload start.")
-        debugLog.info("Watch-face upload start reply: ${startReply.toSpacedHex()}")
+        val reported = readCharacteristic(writer)
+        val want = if (reported != null && reported.size >= 2) {
+            ((reported[0].toInt() and 0xFF) shl 8) or (reported[1].toInt() and 0xFF)
+        } else null
+        val wanted = want?.takeIf { it > 0 } ?: Ls05Protocol.DEFAULT_FACE_PACKET_SIZE
+        if (negotiatedMtu < wanted) requestMtuAndWait(minOf(wanted, 517))
+        val payload = Ls05Protocol.watchFacePacketSize(want, negotiatedMtu)
+        debugLog.info("Watch-face packet size: watch wants $wanted, link MTU $negotiatedMtu, payload $payload B")
+        if (payload < 17) return fail("The Bluetooth packet size is too small ($negotiatedMtu).")
 
-        watchStoppedUpload = null
-        chunks.forEachIndexed { i, chunk ->
-            watchStoppedUpload?.let {
-                return fail("The watch stopped the transfer after $i of ${chunks.size} chunks with ${it.toSpacedHex()}.")
+        val packets = Ls05Protocol.splitWatchFace(file, payload)
+        debugLog.info("Watch-face upload: ${file.size} bytes, ${packets.size} packets")
+        if (packets.size > 0xFFFF) return fail("The file needs more packets than the 2-byte index can count.")
+
+        val pacing = listOf(10 to 30L, 5 to 30L, 2 to 20L)
+        var lastReason = "no answer"
+        for ((attempt, pace) in pacing.withIndex()) {
+            if (attempt > 0) {
+                debugLog.info("Watch-face upload interrupted ($lastReason), retrying (${attempt + 1}/${pacing.size})")
+                _uploadState.value = WatchFaceUploadState.Starting
+                delay(3_000)
             }
-            if (!uploadConnected()) return fail("The connection dropped after $i of ${chunks.size} chunks.")
-            _uploadState.value = WatchFaceUploadState.Sending(i, chunks.size)
-            enqueue(GattOp.Write(writer, chunk, "watch-face chunk ${i + 1}/${chunks.size}"))
-            awaitQueueIdle()
-            delay(if (slow) SLOW_FACE_CHUNK_PACING_MS else Ls05Protocol.FACE_CHUNK_PACING_MS)
+            if (!uploadConnected()) return fail("The connection dropped before the transfer started.")
+            val ready = expectUploadReply { Ls05Protocol.isWatchFaceReply(it) && it[1] == 0x02.toByte() }
+            writeToData(Ls05Protocol.buildWatchFaceUploadStart(), "watch-face upload start", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+            val startReply = awaitUploadReply(ready, 10_000) ?: return fail("The watch did not get ready for the upload.")
+            debugLog.info("Watch-face upload start reply: ${startReply.toSpacedHex()}")
+
+            var reason = "no answer"
+            val outcome = sendFacePackets(writer, packets, pace.first, pace.second) { reason = it }
+            when (outcome) {
+                FaceSendOutcome.DONE -> break
+                FaceSendOutcome.DROPPED -> return fail("The connection dropped during the transfer.")
+                FaceSendOutcome.RETRY -> {
+                    lastReason = reason
+                    if (attempt == pacing.lastIndex) {
+                        return fail("The transfer was interrupted ${pacing.size} times (last: $lastReason). Keep the watch close to the phone and try again.")
+                    }
+                }
+            }
         }
         if (!uploadConnected()) return fail("The connection dropped before the last step.")
 
         _uploadState.value = WatchFaceUploadState.Finishing
-        val endReply = awaitReply(Ls05Protocol.CMD_WATCH_FACE, 0x03, 10_000) {
-            writeToData(Ls05Protocol.buildWatchFaceUploadEnd(), "watch-face upload end", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
-        } ?: return fail("All chunks were sent, but the watch did not answer the final step.")
-        return WatchFaceUploadState.Done(endReply.toSpacedHex())
+        delay(1_000)
+        val result = expectUploadReply {
+            Ls05Protocol.isWatchFaceReply(it) && it.size >= 3 && it[1] == 0x03.toByte() && (it[2].toInt() and 0xFF) in 0..2
+        }
+        writeToData(Ls05Protocol.buildWatchFaceUploadEnd(), "watch-face upload end", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+        val endReply = awaitUploadReply(result, 20_000) ?: return fail("The watch did not report the result.")
+        debugLog.info("Watch-face upload result: ${endReply.toSpacedHex()}")
+        return when (endReply[2].toInt() and 0xFF) {
+            0 -> WatchFaceUploadState.Done(endReply.toSpacedHex())
+            1 -> fail("The watch rejected the file: checksum (file check) failed.")
+            else -> fail("The watch rejected the file: it is too big.")
+        }
+    }
+
+    private suspend fun sendFacePackets(
+        writer: BluetoothGattCharacteristic,
+        packets: List<ByteArray>,
+        every: Int,
+        pauseMs: Long,
+        onReason: (String) -> Unit
+    ): FaceSendOutcome {
+        val n = packets.size
+        var idx = 0
+        var inBlock = 0
+        while (idx < n) {
+            if (!uploadConnected()) return FaceSendOutcome.DROPPED
+            _uploadState.value = WatchFaceUploadState.Sending(idx, n)
+            val data = packets[idx]
+            val blockEnd = inBlock + data.size >= Ls05Protocol.FACE_BLOCK_BYTES && idx + 1 < n
+            val reply = if (blockEnd) expectUploadReply { Ls05Protocol.isWatchFaceReply(it) } else null
+            enqueue(GattOp.Write(writer, Ls05Protocol.buildWatchFacePacket(idx, data), "watch-face packet ${idx + 1}/$n"))
+            awaitQueueIdle()
+            inBlock += data.size
+            if (idx % every == every - 1) delay(pauseMs)
+            if (reply == null) {
+                idx++
+                continue
+            }
+            val ack = awaitUploadReply(reply, 12_000)
+            if (ack != null && ack.size >= 3 && ack[1] == 0x03.toByte() && ack[2] == 0x04.toByte()) {
+                inBlock = 0
+                idx++
+            } else if (ack != null && ack.size >= 5 && ack[1] == 0x03.toByte() && ack[2] == 0x03.toByte()) {
+                idx = ((ack[3].toInt() and 0xFF) shl 8) or (ack[4].toInt() and 0xFF)
+                inBlock = 0
+            } else {
+                onReason(ack?.toSpacedHex() ?: "no answer")
+                return FaceSendOutcome.RETRY
+            }
+        }
+        return FaceSendOutcome.DONE
     }
 
     /** LS05-1 language (0x25). Sent, but no visible effect has been observed yet. */
@@ -1288,6 +1382,8 @@ class HaylouConnectionManager(private val context: Context) {
         dataWriteChar = null
         dataNotifyChar = null
         faceWriteChar = null
+        pendingRead?.complete(null)
+        pendingMtu?.complete(Unit)
         synchronized(opLock) {
             opQueue.clear()
             opInFlight = false

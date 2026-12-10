@@ -484,7 +484,7 @@ class ScreenshotTest {
                     chosenFace = FaceFile("aurora_240.bin", 183_296)
                 ),
                 onBack = {}, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
-                onChooseFile = {}, onSendFace = { _, _, _ -> }, onFindFaces = { _ -> }, onCancelUpload = {},
+                onChooseFile = {}, onSendFace = {}, onFindFaces = { _ -> }, onCancelUpload = {},
                 onConnect = {}, onDisconnect = {}, onForget = {},
                 nowProvider = { millis(14, 10) }
             )
@@ -501,7 +501,7 @@ class ScreenshotTest {
                     chosenFace = FaceFile("aurora_240.zip", 183_296)
                 ),
                 onBack = {}, onOpenHealth = {}, onSync = {}, onReadWatchFace = {},
-                onChooseFile = {}, onSendFace = { _, _, _ -> }, onFindFaces = { _ -> }, onCancelUpload = {},
+                onChooseFile = {}, onSendFace = {}, onFindFaces = { _ -> }, onCancelUpload = {},
                 onConnect = {}, onDisconnect = {}, onForget = {},
                 nowProvider = { millis(14, 10) }
             )

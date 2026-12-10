@@ -18,7 +18,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -103,7 +102,7 @@ fun WatchContent(
     onSync: () -> Unit,
     onReadWatchFace: () -> Unit,
     onChooseFile: () -> Unit,
-    onSendFace: (Ls05Protocol.FaceChunkHeader, Boolean, Boolean) -> Unit,
+    onSendFace: () -> Unit,
     onFindFaces: (String) -> Unit,
     onCancelUpload: () -> Unit,
     onConnect: () -> Unit,
@@ -262,20 +261,17 @@ private fun FaceUploadCard(
     state: WatchUiState,
     connected: Boolean,
     onChooseFile: () -> Unit,
-    onSend: (Ls05Protocol.FaceChunkHeader, Boolean, Boolean) -> Unit,
+    onSend: () -> Unit,
     onFindFaces: (String) -> Unit,
     onCancel: () -> Unit
 ) {
     val upload = state.upload
     val chosen = state.chosenFace
     var confirming by remember { mutableStateOf(false) }
-    var header by rememberSaveable { mutableStateOf(Ls05Protocol.FaceChunkHeader.INDEX_U16_LENGTH) }
-    var sendSize by rememberSaveable { mutableStateOf(false) }
-    var slow by rememberSaveable { mutableStateOf(false) }
     val busy = upload is WatchFaceUploadState.Starting || upload is WatchFaceUploadState.Sending ||
         upload is WatchFaceUploadState.Finishing
-    val caution = "The upload steps are only partly known, so this may not work. " +
-        "If the watch shows a broken face, install a face again with the Haylou app."
+    val caution = "A wrong file can leave the watch showing a broken face. " +
+        "If that happens, install a face again with the Haylou app."
 
     val view = LocalView.current
     DisposableEffect(busy) {
@@ -288,15 +284,14 @@ private fun FaceUploadCard(
             onDismissRequest = { confirming = false },
             title = { Text("Send ${chosen.name} to the watch?") },
             text = { Text(caution) },
-            confirmButton = { TextButton(onClick = { confirming = false; onSend(header, sendSize, slow) }) { Text("Send") } },
+            confirmButton = { TextButton(onClick = { confirming = false; onSend() }) { Text("Send") } },
             dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } }
         )
     }
 
     SettingsCard(
         "Upload a face (experimental)",
-        note = "Sends a face file to the watch exactly as it is. $caution " +
-            "The data header used for each chunk is a guess."
+        note = "Sends a face file to the watch exactly as it is. $caution"
     ) {
         if (chosen != null && !busy) {
             InfoRow("File", chosen.name)
@@ -320,7 +315,7 @@ private fun FaceUploadCard(
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text(
                     when (upload) {
-                        is WatchFaceUploadState.Sending -> "Sending chunk ${upload.sentChunks + 1} of ${upload.totalChunks}"
+                        is WatchFaceUploadState.Sending -> "Sending… ${upload.sentChunks + 1} of ${upload.totalChunks} packets"
                         is WatchFaceUploadState.Finishing -> "Waiting for the watch to finish"
                         else -> "Waiting for the watch to accept the start"
                     },
@@ -339,21 +334,17 @@ private fun FaceUploadCard(
             }
         } else {
             when (upload) {
-                is WatchFaceUploadState.Done -> InfoRow("The watch answered", upload.replyHex)
+                is WatchFaceUploadState.Done -> Text(
+                    "Watch face installed.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                )
                 is WatchFaceUploadState.Failed -> Text(
                     "Not sent. ${upload.reason}",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
                 )
                 else -> Unit
-            }
-            if (upload is WatchFaceUploadState.Done) {
-                Text(
-                    "Check the watch screen. SolarSync cannot tell what this answer means.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                )
             }
             if (upload is WatchFaceUploadState.Done || upload is WatchFaceUploadState.Failed) SettingsDivider()
             ActionRow(
@@ -368,23 +359,6 @@ private fun FaceUploadCard(
             SettingsDivider()
             ActionRow("Choose file", onClick = onChooseFile, showChevron = false)
             SettingsDivider()
-            ActionRow(
-                "Chunk header", subtitle = "${header.label}. Tap to try the next layout.",
-                onClick = {
-                    if (!busy) header = Ls05Protocol.FaceChunkHeader.entries[(header.ordinal + 1) % Ls05Protocol.FaceChunkHeader.entries.size]
-                },
-                showChevron = false
-            )
-            SettingsDivider()
-            SwitchRow(
-                "Send file size with the start", sendSize, { if (!busy) sendSize = it },
-                subtitle = "Adds the size after 1A 02"
-            )
-            SettingsDivider()
-            SwitchRow(
-                "Send slowly", slow, { if (!busy) slow = it },
-                subtitle = "150 ms between pieces instead of 20 ms"
-            )
             if (chosen != null) {
                 SettingsDivider()
                 if (connected) {

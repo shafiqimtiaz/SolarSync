@@ -511,75 +511,57 @@ object Ls05Protocol {
 
     fun alarmDays(mask: Int): Set<DayOfWeek> = DayOfWeek.entries.filterTo(LinkedHashSet()) { mask and alarmDayBit(it) != 0 }
 
-    // ---- Watch face (0x1A): query only — upload format NOT decoded ----
+    // ---- Watch face (0x1A): query and upload ----
 
     fun buildWatchFaceQuery(): ByteArray = byteArrayOf(CMD_WATCH_FACE.toByte(), 0x01)
 
-    /** Largest payload per 6101 chunk: the length byte of the guessed header is a u8. */
-    const val MAX_FACE_CHUNK_PAYLOAD: Int = 255
-
-    /** `1a 02`, optionally followed by the file size as u32 BE (a guess to try). */
-    fun buildWatchFaceUploadStart(sizeBytes: Int? = null): ByteArray =
-        byteArrayOf(CMD_WATCH_FACE.toByte(), 0x02) + (sizeBytes?.let {
-            byteArrayOf((it shr 24).toByte(), (it shr 16).toByte(), (it shr 8).toByte(), it.toByte())
-        } ?: ByteArray(0))
+    /** `1a 02`: the watch answers `1a 02 ..` when it is ready for packets on 6101. */
+    fun buildWatchFaceUploadStart(): ByteArray = byteArrayOf(CMD_WATCH_FACE.toByte(), 0x02)
 
     fun buildWatchFaceUploadEnd(): ByteArray = byteArrayOf(CMD_WATCH_FACE.toByte(), 0x03, 0x00)
 
-    /** The protocol only says each 6101 write has a 3-byte header. Every layout here is a GUESS to try. */
-    enum class FaceChunkHeader(val label: String) {
-        INDEX_U16_LENGTH("Chunk number (2 bytes) + length"),
-        OFFSET_U24("Byte offset (3 bytes)"),
-        INDEX_U24("Chunk number (3 bytes)"),
-        INDEX_U16_LE_LENGTH("Chunk number (2 bytes, low byte first) + length"),
-        /** One header for the whole transfer: the file size as u24 BE, then the raw file. */
-        SIZE_ONCE_U24("File size (3 bytes) once, then the raw file")
-    }
+    /** The watch acknowledges the file in blocks of this many bytes. */
+    const val FACE_BLOCK_BYTES: Int = 4096
 
-    /** Splits a face file into 6101 writes of `<header 3 B><payload>`. The file bytes are never altered. */
-    fun buildWatchFaceChunks(
-        file: ByteArray,
-        maxPayload: Int,
-        header: FaceChunkHeader = FaceChunkHeader.INDEX_U16_LENGTH
-    ): List<ByteArray> {
-        val size = maxPayload.coerceIn(1, MAX_FACE_CHUNK_PAYLOAD)
-        if (header == FaceChunkHeader.SIZE_ONCE_U24) {
-            if (file.isEmpty()) return emptyList()
-            val n = file.size
-            val stream = byteArrayOf((n shr 16).toByte(), (n shr 8).toByte(), n.toByte()) + file
-            val write = size + 3
-            return (stream.indices step write).map { stream.copyOfRange(it, minOf(it + write, stream.size)) }
-        }
-        return (file.indices step size).mapIndexed { index, start ->
-            val part = file.copyOfRange(start, minOf(start + size, file.size))
-            val head = when (header) {
-                FaceChunkHeader.INDEX_U16_LENGTH -> byteArrayOf((index shr 8).toByte(), index.toByte(), part.size.toByte())
-                FaceChunkHeader.OFFSET_U24 -> byteArrayOf((start shr 16).toByte(), (start shr 8).toByte(), start.toByte())
-                FaceChunkHeader.INDEX_U24 -> byteArrayOf((index shr 16).toByte(), (index shr 8).toByte(), index.toByte())
-                FaceChunkHeader.INDEX_U16_LE_LENGTH -> byteArrayOf(index.toByte(), (index shr 8).toByte(), part.size.toByte())
-                FaceChunkHeader.SIZE_ONCE_U24 -> error("handled above")
+    /** Packet size assumed when 6101 does not report one. */
+    const val DEFAULT_FACE_PACKET_SIZE: Int = 128
+
+    /** Data bytes per 6101 write: the watch's wanted packet size, capped by the link [mtu], minus the 3-byte `1b` packet header. */
+    fun watchFacePacketSize(want: Int?, mtu: Int): Int = minOf(want?.takeIf { it > 0 } ?: DEFAULT_FACE_PACKET_SIZE, mtu) - 3
+
+    /** Splits [file] into data parts of at most [payload] bytes that never straddle a [FACE_BLOCK_BYTES] boundary. */
+    fun splitWatchFace(file: ByteArray, payload: Int): List<ByteArray> {
+        val parts = ArrayList<ByteArray>()
+        var blockStart = 0
+        while (blockStart < file.size) {
+            val blockEnd = minOf(blockStart + FACE_BLOCK_BYTES, file.size)
+            var pos = blockStart
+            while (pos < blockEnd) {
+                val end = minOf(pos + payload, blockEnd)
+                parts.add(file.copyOfRange(pos, end))
+                pos = end
             }
-            head + part
+            blockStart = blockEnd
         }
+        return parts
     }
 
-    /** Pause after every chunk in the upload loop. */
-    const val FACE_CHUNK_PACING_MS: Long = 20
+    /** `1b <index u16 BE> <data>`. */
+    fun buildWatchFacePacket(index: Int, data: ByteArray): ByteArray =
+        byteArrayOf(0x1B, (index shr 8).toByte(), index.toByte()) + data
 
-    /** ASSUMED time for one chunk write to finish; not measured on a watch. */
-    const val FACE_CHUNK_WRITE_MS: Long = 30
+    /** A 6002 frame of the watch-face command (0x1A, or 0x26 as some firmware answers). */
+    fun isWatchFaceReply(d: ByteArray): Boolean =
+        d.size >= 2 && (d.u(0) == CMD_WATCH_FACE || d.u(0) == 0x26)
 
-    /** Payload bytes per chunk at [mtu]: what the upload passes to [buildWatchFaceChunks] (3 header bytes come off). */
-    fun watchFaceChunkPayload(mtu: Int): Int = (maxPayloadBytes(mtu) - 3).coerceIn(1, MAX_FACE_CHUNK_PAYLOAD)
-
-    fun watchFaceChunkCount(fileSize: Long, mtu: Int): Int {
-        val size = watchFaceChunkPayload(mtu)
-        return ((fileSize + size - 1) / size).toInt()
+    /** Rough transfer time: a block ack round trip per 4 KiB, a pause every 10 packets and a write per packet. */
+    fun estimateWatchFaceUploadMs(sizeBytes: Long, mtu: Int): Long {
+        if (sizeBytes <= 0) return 0
+        val payload = watchFacePacketSize(null, mtu).coerceAtLeast(1)
+        val packets = (sizeBytes + payload - 1) / payload
+        val blocks = (sizeBytes + FACE_BLOCK_BYTES - 1) / FACE_BLOCK_BYTES
+        return blocks * 150 + packets / 10 * 30 + packets * 8
     }
-
-    /** Rough transfer time: chunks x (pacing + one write). The start and end steps are not counted. */
-    fun estimateWatchFaceUploadMs(fileSize: Long, mtu: Int): Long =
-        watchFaceChunkCount(fileSize, mtu) * (FACE_CHUNK_PACING_MS + FACE_CHUNK_WRITE_MS)
 
     /** `1a 01 <plateId u32> <width u16> <height u16> <sType> <maxSize u32>` (15 bytes).
      *  Test watch: 240x240, 1 MiB max. The face file format is not decoded. */
