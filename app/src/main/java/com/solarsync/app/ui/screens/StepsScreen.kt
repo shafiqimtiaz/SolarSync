@@ -76,6 +76,7 @@ fun StepsContent(
             onBack = onBack
         )
         SyncRefreshBox(isSyncing = isSyncing, enabled = canSync, onSync = onSyncClick, modifier = Modifier.weight(1f)) {
+        SwipeSwitcher(StatsRange.entries, state.range, onRangeChange, Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
@@ -90,6 +91,7 @@ fun StepsContent(
                 )
             }
             if (state.range == StatsRange.DAY) dayItems(state, onSyncClick, currentHour, listOpen) { listOpen = !listOpen } else periodItems(state)
+        }
         }
         }
     }

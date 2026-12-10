@@ -97,6 +97,7 @@ fun HeartRateContent(
             onBack = onBack
         )
         SyncRefreshBox(isSyncing = isSyncing, enabled = canSync, onSync = onSyncClick, modifier = Modifier.weight(1f)) {
+        SwipeSwitcher(StatsRange.entries, state.range, onRangeChange, Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -112,6 +113,7 @@ fun HeartRateContent(
                 )
             }
             if (isDay) dayItems(state, onDayChange, onSyncClick, listOpen) { listOpen = !listOpen } else periodItems(state)
+        }
         }
         }
     }
