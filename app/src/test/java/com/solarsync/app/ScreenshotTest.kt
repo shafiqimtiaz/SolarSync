@@ -187,7 +187,7 @@ class ScreenshotTest {
     private fun capture(
         name: String,
         fontScale: Float = 1f,
-        themeMode: ThemeMode = ThemeMode.LIGHT,
+        themeMode: ThemeMode = ThemeMode.DARK,
         accent: Accent = Accent.SUN,
         content: @Composable ColumnScope.() -> Unit
     ) {
@@ -619,6 +619,12 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun dashboardDark() = capture("dashboard_dark", themeMode = ThemeMode.DARK) {
+        Framed(Routes.DASHBOARD) { Dashboard(hour = 14) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun dashboardLight() = capture("dashboard_light", themeMode = ThemeMode.LIGHT) {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 14) }
     }
 

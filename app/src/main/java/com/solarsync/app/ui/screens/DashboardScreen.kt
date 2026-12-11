@@ -20,17 +20,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -484,42 +476,42 @@ private fun RingsSection(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        val rays = LocalHeroRays.current
-        val spin by rememberInfiniteTransition(label = "sun").animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(durationMillis = 90_000, easing = LinearEasing)),
-            label = "rays"
-        )
+        val face = MaterialTheme.colorScheme.surfaceContainer
+        val tick = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
         ActivityRings(
             rings = listOf(RingSpec(goalProgress(steps, stepGoal), StepsColor)),
             description = "${formatCount(steps)} of ${formatCount(stepGoal)} steps",
             modifier = Modifier
                 .widthIn(max = 240.dp)
                 .fillMaxWidth(0.7f)
-                .drawBehind { drawSun(rays, spin) }
+                .drawBehind { drawGaugeFace(face, tick) }
                 .clip(CircleShape)
                 .clickable(onClickLabel = "Open steps", onClick = onClick)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(0.7f)) {
+                Text(
+                    text = "STEPS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StepsColor
+                )
                 FitText(
                     text = formatCount(steps),
-                    style = MaterialTheme.typography.displayMedium.copy(fontSize = 44.sp),
-                    color = Ink
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 56.sp, lineHeight = 60.sp),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "of ${formatCount(stepGoal)} steps",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = InkSoft,
+                    text = "of ${formatCount(stepGoal)}".uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
             }
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "$distance $distanceUnit · ${formatCount(caloriesKcal(steps, weightKg))} kcal",
-            style = MaterialTheme.typography.titleMedium,
-            color = LocalHeroInk.current
+            text = "$distance $distanceUnit · ${formatCount(caloriesKcal(steps, weightKg))} kcal".uppercase(),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(16.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -541,19 +533,18 @@ private fun GoalBar(label: String, value: String, progress: Float, color: Color,
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
 
-            Text(label, style = MaterialTheme.typography.labelMedium, color = LocalHeroInk.current, modifier = Modifier.weight(1f))
+            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Text(value, style = MaterialTheme.typography.labelMedium, color = LocalHeroInk.current, maxLines = 1)
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         LinearProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(12.dp)
-                .clip(CircleShape)
-                .border(PopBorder, Ink.copy(alpha = 0.15f), CircleShape),
+                .height(6.dp)
+                .clip(CircleShape),
             color = color,
-            trackColor = CardPaper,
+            trackColor = color.copy(alpha = 0.14f),
             gapSize = 0.dp,
             drawStopIndicator = {}
         )
@@ -643,20 +634,20 @@ private fun SleepCard(lastNightAsleepMin: Int?, onClick: (() -> Unit)?) {
 private fun StreakChip(days: Int, modifier: Modifier = Modifier) {
     Surface(
         shape = CircleShape,
-        color = SolarAmber,
-        border = androidx.compose.foundation.BorderStroke(PopBorder, Ink.copy(alpha = 0.12f)),
-        modifier = modifier.popShadow(CircleShape, PopShadow, Ink.copy(alpha = 0.12f))
+        color = SolarAmber.copy(alpha = 0.16f),
+        border = androidx.compose.foundation.BorderStroke(PopBorder, SolarAmber.copy(alpha = 0.35f)),
+        modifier = modifier
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = Ink, modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(5.dp))
             Text(
                 text = "$days-day streak",
                 style = MaterialTheme.typography.labelLarge,
-                color = Ink,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
             )
         }
@@ -755,26 +746,25 @@ private fun EmptyDashboard(
     }
 }
 
-private const val SUN_RAYS = 12
+private const val GAUGE_TICKS = 60
 
-/** Sunburst behind the steps ring, an inked ring band and a paper face for the numbers. */
-private fun DrawScope.drawSun(rays: Color, spin: Float) {
+/** A graphite dial behind the steps ring: a filled face inside the ring and fine minute ticks around it. */
+private fun DrawScope.drawGaugeFace(face: Color, tick: Color) {
     val r = size.minDimension / 2f
-    val band = size.minDimension * 0.066f
-    val line = PopBorder.toPx()
+    val band = size.minDimension * 0.08f
     val c = center
-    rotate(spin, c) {
-        val reach = r * 1.26f
-        val wedge = 360f / (SUN_RAYS * 2)
-        for (i in 0 until SUN_RAYS) {
-            drawArc(
-                rays, startAngle = i * wedge * 2f, sweepAngle = wedge, useCenter = true,
-                topLeft = Offset(c.x - reach, c.y - reach), size = Size(reach * 2f, reach * 2f)
+    drawCircle(face, r - band * 1.4f, c)
+    val outer = r - band * 1.4f - 6.dp.toPx()
+    val inner = outer - 4.dp.toPx()
+    val long = outer - 8.dp.toPx()
+    for (i in 0 until GAUGE_TICKS) {
+        rotate(i * 360f / GAUGE_TICKS, c) {
+            drawLine(
+                tick,
+                Offset(c.x, c.y - outer),
+                Offset(c.x, c.y - if (i % 5 == 0) long else inner),
+                strokeWidth = if (i % 5 == 0) 1.5.dp.toPx() else 1.dp.toPx()
             )
         }
     }
-    drawCircle(Paper, r, c)
-    drawCircle(Ink.copy(alpha = 0.15f), r, c, style = Stroke(line))
-    drawCircle(CardPaper, r - band, c)
-    drawCircle(Ink.copy(alpha = 0.15f), r - band, c, style = Stroke(line))
 }

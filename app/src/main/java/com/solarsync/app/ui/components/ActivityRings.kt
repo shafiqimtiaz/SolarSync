@@ -56,7 +56,7 @@ fun ActivityRings(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
-                    val stroke = size.minDimension * 0.066f
+                    val stroke = size.minDimension * 0.08f
                     val gap = size.minDimension * 0.024f
                     val trackStyle = Stroke(width = stroke)
                     val progressStyle = Stroke(width = stroke, cap = StrokeCap.Round)
@@ -66,7 +66,8 @@ fun ActivityRings(
                         val diameter = size.minDimension - 2 * inset
                         Offset(inset, inset) to (if (diameter > 0f) Size(diameter, diameter) else full)
                     }
-                    val trackColors = rings.map { it.color.copy(alpha = 0.18f) }
+                    val trackColors = rings.map { it.color.copy(alpha = 0.12f) }
+                    val glowStyle = Stroke(width = stroke * 1.7f, cap = StrokeCap.Round)
                     onDrawBehind {
                         rings.forEachIndexed { i, ring ->
                             val (topLeft, arcSize) = geometry[i]
@@ -74,6 +75,11 @@ fun ActivityRings(
                             drawArc(trackColors[i], 0f, 360f, false, topLeft, arcSize, style = trackStyle)
                             val progress = sweeps[i].value // read while drawing: only the draw phase re-runs
                             if (progress > 0f) {
+                                // A wide, faint copy under the arc reads as a soft glow on dark surfaces.
+                                drawArc(
+                                    ring.color.copy(alpha = 0.14f), -90f, (progress * 360f).coerceAtLeast(1f), false,
+                                    topLeft, arcSize, style = glowStyle
+                                )
                                 drawArc(
                                     ring.color, -90f, (progress * 360f).coerceAtLeast(1f), false,
                                     topLeft, arcSize, style = progressStyle

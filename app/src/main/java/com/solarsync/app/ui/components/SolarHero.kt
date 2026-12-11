@@ -15,36 +15,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import com.solarsync.app.ui.theme.BatteryColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.solarsync.app.ui.theme.CardPaper
-import com.solarsync.app.ui.theme.Ink
-import com.solarsync.app.ui.theme.Paper
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Flat sky colours for the Today hero; [rays] is the sunburst tone and [ink] the text colour on top. */
-enum class DayPhase(val sky: Color, val rays: Color, val ink: Color) {
-    Dawn(Color(0xFFFFB199), Color(0xFFFF9C80), Ink),
-    Day(Color(0xFFFFD23F), Color(0xFFFFC414), Ink),
-    Dusk(Color(0xFFFF8C4B), Color(0xFFFF7A35), Ink),
-    Night(Color(0xFF3B2F8F), Color(0xFF4A3DA6), Paper)
+/** The light that glows from the top of the Today hero, by time of day. */
+enum class DayPhase(val glow: Color) {
+    Dawn(Color(0xFFFF8A65)),
+    Day(Color(0xFFFFC727)),
+    Dusk(Color(0xFFFF6B1A)),
+    Night(Color(0xFF6C7BFF))
 }
 
-/** Text colour for anything drawn on the hero sky. */
-val LocalHeroInk = staticCompositionLocalOf { Ink }
-
-/** Sunburst colour for whatever sits at the centre of the hero (the steps ring). */
-val LocalHeroRays = staticCompositionLocalOf { Color.Transparent }
-
-private val WAVE_HEIGHT = 10.dp
-private const val WAVES = 7
+/** Text colour for anything drawn on the hero. */
+val LocalHeroInk = staticCompositionLocalOf { Color.Unspecified }
 
 fun dayPhaseFor(hour: Int): DayPhase = when (hour) {
     in 5..9 -> DayPhase.Dawn
@@ -63,51 +55,36 @@ fun SolarHero(
     content: @Composable ColumnScope.() -> Unit = {}
 ) {
     val phase = dayPhaseFor(hour)
-    val ink = MaterialTheme.colorScheme.outline
+    val ink = MaterialTheme.colorScheme.onBackground
     Column(
         modifier = modifier
             .fillMaxWidth()
             .drawWithCache {
-                // The sky ends in a hand-drawn wave with an ink line along it.
-                val amp = WAVE_HEIGHT.toPx() / 2f
-                val wave = Path().apply {
-                    val mid = size.height - amp * 2f
-                    val half = size.width / (WAVES * 2)
-                    moveTo(0f, mid)
-                    for (j in 0 until WAVES * 2) {
-                        val x = j * half
-                        val sign = if (j % 2 == 0) 1f else -1f
-                        quadraticTo(x + half / 2f, mid + sign * 2f * amp, x + half, mid)
-                    }
-                }
-                val sky = Path().apply {
-                    addPath(wave)
-                    lineTo(size.width, 0f)
-                    lineTo(0f, 0f)
-                    close()
-                }
-                val line = Stroke(width = PopBorder.toPx())
-                onDrawBehind {
-                    drawPath(sky, phase.sky)
-                    drawPath(wave, ink.copy(alpha = 0.6f), style = line)
-                }
+                // A soft pool of the time of day's light behind the date and the ring, fading into the background.
+                val glow = Brush.radialGradient(
+                    colors = listOf(phase.glow.copy(alpha = 0.28f), phase.glow.copy(alpha = 0.08f), Color.Transparent),
+                    center = Offset(size.width * 0.5f, size.height * 0.42f),
+                    radius = size.width * 0.75f
+                )
+                onDrawBehind { drawRect(glow) }
             }
             .statusBarsPadding()
             .padding(horizontal = ScreenGutter)
-            .padding(top = 14.dp, bottom = 8.dp + WAVE_HEIGHT)
+            .padding(top = 14.dp, bottom = 8.dp)
     ) {
-        CompositionLocalProvider(LocalHeroInk provides phase.ink, LocalHeroRays provides phase.rays) {
+        CompositionLocalProvider(LocalHeroInk provides ink) {
         Row(verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)),
-                    style = MaterialTheme.typography.displaySmall,
-                    color = phase.ink
+                    text = date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH)).uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = date.format(DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH)),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = phase.ink
+                    text = "Today",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = ink
                 )
             }
             topActions()
@@ -127,13 +104,13 @@ fun ConnectionChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val ink = MaterialTheme.colorScheme.onSurface
     Surface(
         shape = CircleShape,
-        color = CardPaper,
-        border = BorderStroke(PopBorder, Ink.copy(alpha = 0.12f)),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(PopBorder, MaterialTheme.colorScheme.outline),
         modifier = modifier
             .minimumInteractiveComponentSize() // 48 dp touch target around the 36 dp pill
-            .popShadow(CircleShape, PopShadow, Ink.copy(alpha = 0.12f))
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
     ) {
@@ -151,7 +128,7 @@ fun ConnectionChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = Ink,
+                color = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
@@ -161,15 +138,15 @@ fun ConnectionChip(
                 Box(
                     modifier = Modifier
                         .size(width = 1.dp, height = 12.dp)
-                        .background(Ink.copy(alpha = 0.3f))
+                        .background(ink.copy(alpha = 0.3f))
                 )
                 Spacer(Modifier.width(10.dp))
-                BatteryGlyph(percent = batteryPercent, color = Ink)
+                BatteryGlyph(percent = batteryPercent, color = BatteryColor)
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "$batteryPercent%",
                     style = MaterialTheme.typography.labelLarge,
-                    color = Ink
+                    color = ink
                 )
             }
         }

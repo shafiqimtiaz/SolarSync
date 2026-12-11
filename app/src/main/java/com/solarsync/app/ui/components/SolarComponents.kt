@@ -9,7 +9,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
-import com.solarsync.app.ui.theme.Ink
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -45,8 +44,8 @@ import androidx.compose.ui.unit.sp
 
 val ScreenGutter = 16.dp
 
-/** How far a card's hard shadow sits below and to the right of it. */
-val PopShadow = 3.dp
+/** How far a card's hard shadow sits below and to the right of it. Zero: cards are flat, edged by a hairline. */
+val PopShadow = 0.dp
 val PopBorder = 1.dp
 
 /** A solid, offset copy of [shape] behind the element: the flat "sticker" shadow used across the app. */
@@ -65,7 +64,7 @@ fun SolarCard(
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // A soft outline and a faint offset shadow. A tappable card sinks into its shadow while pressed.
+    // A flat graphite slab with a hairline edge.
     val shape = MaterialTheme.shapes.large
     val ink = MaterialTheme.colorScheme.outline
     val shadow = MaterialTheme.colorScheme.scrim
@@ -97,14 +96,14 @@ fun IconChip(
     size: Dp = 36.dp,
     color: Color = MaterialTheme.colorScheme.primary
 ) {
-    // A round sticker: the metric's colour and an ink glyph.
+    // A dim disc of the metric's colour with the glyph lit in that colour.
     Box(
         modifier = modifier
             .size(size)
-            .background(color, CircleShape),
+            .background(color.copy(alpha = 0.16f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(size * 0.55f))
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(size * 0.55f))
     }
 }
 
@@ -112,9 +111,9 @@ fun IconChip(
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            text = text.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f).semantics { heading() }
         )
         if (trailing != null) {
@@ -143,11 +142,11 @@ fun StatTile(
 ) {
     SolarCard(modifier = modifier, onClick = onClick, contentPadding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(icon, color = color)
+            IconChip(icon, color = color, size = 32.dp)
             Spacer(Modifier.width(10.dp))
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
+                text = label.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -165,10 +164,10 @@ fun StatTile(
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                text = unit,
-                style = MaterialTheme.typography.labelMedium,
+                text = unit.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 6.dp)
+                modifier = Modifier.padding(bottom = 7.dp)
             )
         }
         if (subtitle != null) {
