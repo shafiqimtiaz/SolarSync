@@ -148,14 +148,19 @@ private fun LazyListScope.dayItems(
     val bpm = readings.map { it.bpm }
     val average = bpm.average().toInt()
     item(key = "headline", contentType = "card") {
-        HeadlineMetricCard(
-            icon = Icons.Rounded.Favorite,
-            label = if (state.day == state.today) "Average today" else "Average",
-            value = "$average",
-            unit = "bpm",
-            color = HeartColor,
-            secondary = listOf("Max" to "${bpm.max()} bpm", "Min" to "${bpm.min()} bpm")
-        )
+        val maxHr = maxHeartRate(state.age)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ArcGauge(
+                progress = (average - GAUGE_FLOOR_BPM).toFloat() / (maxHr - GAUGE_FLOOR_BPM),
+                value = "${countUp(average)}",
+                label = if (state.day == state.today) "bpm average today" else "bpm average",
+                color = HeartColor,
+                description = "Average heart rate $average bpm",
+                minLabel = "$GAUGE_FLOOR_BPM",
+                maxLabel = "$maxHr"
+            )
+            GaugeStats(listOf("Max bpm" to "${bpm.max()}", "Min bpm" to "${bpm.min()}", "Readings" to "${readings.size}"))
+        }
     }
     if (readings.size >= 2) {
         item(key = "trend", contentType = "card") {
@@ -216,6 +221,9 @@ private fun LazyListScope.dayItems(
 }
 
 private const val RECENT_READINGS = 50
+
+/** The left end of the heart-rate gauge; its right end is the age-based maximum. */
+private const val GAUGE_FLOOR_BPM = 40
 
 private fun LazyListScope.periodItems(state: HeartUiState) {
     val window = windowOf(state.summaries, state.today, state.range.days)

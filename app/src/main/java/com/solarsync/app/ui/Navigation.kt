@@ -29,6 +29,7 @@ import com.solarsync.app.ui.components.PopBorder
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
@@ -150,7 +151,8 @@ fun SolarSyncNavGraph(navController: NavHostController) {
         currentDestination?.route != Routes.CONNECTION_HEALTH && currentDestination?.route != Routes.CAMERA
 
     val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    val enter = fadeIn(effectsSpec)
+    // A screen grows in slightly as it fades in, as if opened from the tile that was tapped.
+    val enter = fadeIn(effectsSpec) + scaleIn(MaterialTheme.motionScheme.defaultSpatialSpec(), initialScale = 0.94f)
     val exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
 
     Scaffold(
@@ -168,7 +170,7 @@ fun SolarSyncNavGraph(navController: NavHostController) {
         NavHost(
             navController = navController,
             startDestination = Routes.DASHBOARD,
-            // Cross-fades only; the system animation scale applies to these automatically.
+            // Fade and a slight zoom in; the system animation scale applies to these automatically.
             enterTransition = { enter },
             exitTransition = { exit },
             popEnterTransition = { enter },

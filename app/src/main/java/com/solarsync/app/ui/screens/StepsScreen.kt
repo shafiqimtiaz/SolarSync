@@ -6,7 +6,6 @@ import com.solarsync.app.ui.clockFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -14,14 +13,12 @@ import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -117,14 +114,17 @@ private fun LazyListScope.dayItems(
     }
     val total = state.todayTotal
     item(key = "headline", contentType = "card") {
-        HeadlineMetricCard(
-            icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
-            label = "Total today",
-            value = formatCount(total),
-            unit = "steps",
-            color = StepsColor,
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            SquareGauge(
+                progress = goalProgress(total, state.goal),
+                value = "${countUp(goalPercent(total, state.goal))}%",
+                label = "${formatCount(countUp(total))} of ${formatCount(state.goal)}",
+                color = StepsColor,
+                description = "${formatCount(total)} steps, ${goalPercent(total, state.goal)}% of the ${formatCount(state.goal)} goal",
+                modifier = Modifier.padding(top = 8.dp)
+            )
             // Only the numbers the watch actually reported: an all-zero row next to a real total looks broken.
-            secondary = buildList {
+            GaugeStats(buildList {
                 val walk = steps.sumOf { it.walkSteps }
                 val run = steps.sumOf { it.runSteps }
                 if (walk > 0 || run > 0) {
@@ -132,28 +132,8 @@ private fun LazyListScope.dayItems(
                     add("Run" to formatCount(run))
                 }
                 if (steps.isNotEmpty()) add("Avg / hour" to formatCount(steps.sumOf { it.steps } / steps.size))
-            },
-            extra = {
-                Spacer(Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { goalProgress(total, state.goal) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(CircleShape),
-                    color = StepsColor,
-                    trackColor = StepsColor.copy(alpha = 0.18f),
-                    gapSize = 0.dp,
-                    drawStopIndicator = {}
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "${goalPercent(total, state.goal)}% of ${formatCount(state.goal)} goal",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        )
+            })
+        }
     }
     item(key = "chart", contentType = "card") {
         ChartCard(title = "Steps per hour") {
