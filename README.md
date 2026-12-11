@@ -37,7 +37,7 @@ before sending anything model-specific, and LS02 code runs only for an LS02 watc
 | `0x20` | W/R | Bind (required first, every connection): `20 02 <userId u32 BE>`; replies `20 04 <code>` (1 already bound, 2 confirmed, 3 wait, 4 prompt ~35 s, 5 cancelled). The userId is generated once and never changed — a different userId can factory-reset the watch. |
 | `0x02` | W/R | Firmware version |
 | `0x03` | W/R | Battery level |
-| `0x04` | W | Set date/time (`04 YY YY MM DD hh mm ss 00`) |
+| `0x04` | W | Set date/time (`04 YY YY MM DD hh mm ss <offset>`; the app sends the zone's whole-hour UTC offset as a signed byte, truncated toward zero in half-hour zones) |
 | `0x09` | W/R | Live steps today (walk u16 BE + run u16 BE, total = sum) |
 | `0x16` | W/R | Live heart rate (`16 11 00 <bpm>`, ~1/s while measuring) |
 | `0x18` | R (pushed) | HR summary (`18 04 … <max> <min> <avg>`) and per-minute samples (`18 03 … <bpm>`). No history-pull command exists. |
@@ -54,7 +54,8 @@ before sending anything model-specific, and LS02 code runs only for an LS02 watc
 | `0x15` | W | Do Not Disturb window (`15 00 <startH> <startM> <endH> <endM> <on>`), sent from the app's quiet hours |
 
 Dangerous commands `0x07 0x00` (factory reset) and `0x17 0x11` (power off) are never
-sent. MTU: `requestMtu(517)` after discovery, writes sized from `onMtuChanged`;
+sent. The Debug screen's "Send raw" refuses them too, along with any bind (`0x20`) that
+doesn't use this phone's stored user id, since binding with another id can reset the watch. MTU: `requestMtu(517)` after discovery, writes sized from `onMtuChanged`;
 the 20-byte default payload already fits every LS05-1 frame. The LS02 48-byte
 write note does not apply.
 
@@ -70,19 +71,73 @@ published LS05-1 command and are not sent.
 ## Data Model
 
 - **HeartRateEntity** — timestamp, bpm, source (live/history)
-- **StepEntity** — timestamp, total steps, run steps, walk steps
+- **StepEntity** — timestamp, total steps, run steps, walk steps (hourly)
+- **MinuteStepEntity** — timestamp, steps (per minute)
 - **LiveStepsEntity** — LS05-1 cumulative steps for a date (walk/run/total, from 0x09)
 - **SleepFrameEntity** — raw LS05-1 sleep frames (0x1D/0x1E hex), decoded on read
 - **BatteryEntity** — timestamp, percent
 - **DailySummaryEntity** — date, total steps, avg/max/min HR, active minutes
+- **WorkoutEntity** — start, end, sport
+- **TrackPointEntity** — GPS fixes of a phone-recorded workout
+- **RuleEntity** — automation rules (condition, threshold, duration, action, cooldown, last run)
+- **RawPacketEntity** — every received BLE packet as hex, kept 14 days
+
+The CSV export (one zip) holds hourly steps, per-minute steps, heart rate, battery,
+daily summaries, decoded sleep nights and workouts.
 
 ## Building
 
-1. Install [Android Studio](https://developer.android.com/studio) (Koala or newer)
-2. Install JDK 17
-3. Open the project in Android Studio
-4. Connect your Haylou Solar LS05 (enable Bluetooth, make sure it's not connected to another app)
-5. Run on a physical device (BLE doesn't work on emulators)
+The build uses AGP 9.1.1, Gradle 9.4.1 (wrapper), Kotlin 2.2.21 and compileSdk 37 (minSdk 26).
+
+1. Install JDK 17 and a current [Android Studio](https://developer.android.com/studio) that supports AGP 9.1
+2. Open the project in Android Studio
+3. Connect your Haylou Solar LS05 (enable Bluetooth, make sure it's not connected to another app)
+4. Run on a physical device (BLE doesn't work on emulators)
+
+Tests run on the JVM (Robolectric for Android and Compose code):
+
+```
+./gradlew testDebugUnitTest
+```
+
+Screenshot tests compare screens with the golden PNGs in `app/src/test/screenshots`:
+
+```
+./gradlew verifyRoborazziDebug   # fails when a screen changed
+./gradlew recordRoborazziDebug   # rewrites the goldens after an intended UI change; commit them
+```
+
+## Releasing
+
+Release builds are signed only with the release key and never with the committed debug
+key; without the key, `assembleRelease` stops with an error. Locally, set these before
+building:
+
+```
+export SOLARSYNC_KEYSTORE=/path/to/release.keystore
+export SOLARSYNC_KEYSTORE_PASSWORD=...
+export SOLARSYNC_KEY_ALIAS=...
+export SOLARSYNC_KEY_PASSWORD=...
+./gradlew :app:assembleRelease
+```
+
+The **Release APK** workflow (Actions > Release APK > Run workflow) reads the same key from
+four repository secrets: `KEYSTORE_BASE64` (the keystore file, base64-encoded),
+`KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`. It publishes the APK and the R8
+`mapping.txt` that decodes crash traces from that build.
+
+To create a key once (keep the keystore and passwords somewhere safe; losing them means
+users have to reinstall to get updates):
+
+```
+keytool -genkeypair -v -keystore release.keystore -alias solarsync \
+  -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 release.keystore   # paste the output into the KEYSTORE_BASE64 secret
+```
+
+Releases built without the release-key secrets were signed with the committed debug key.
+The first APK signed with the release key can't update those installs: export your data,
+then uninstall the old app before installing the new one.
 
 ## Usage
 

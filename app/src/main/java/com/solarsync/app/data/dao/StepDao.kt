@@ -28,8 +28,9 @@ interface StepDao {
     suspend fun getAverageSteps(startTs: Long, endTs: Long): Float?
 
  
-    @Query("SELECT * FROM steps ORDER BY timestamp ASC")
-    suspend fun getAll(): List<StepEntity>
+    /** Up to [limit] rows after [afterTs], oldest first: the export reads the table one page at a time. */
+    @Query("SELECT * FROM steps WHERE timestamp > :afterTs ORDER BY timestamp ASC LIMIT :limit")
+    suspend fun getPage(afterTs: Long, limit: Int): List<StepEntity>
 
     @Query("DELETE FROM steps")
     suspend fun deleteAll()

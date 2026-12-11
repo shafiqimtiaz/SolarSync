@@ -286,6 +286,23 @@ object Ls05Protocol {
         (userId ushr 8).toByte(), userId.toByte()
     )
 
+    /**
+     * Why Debug "Send raw" must not send the frame [data], or null when it may. Factory reset (0x07) and
+     * power off (0x17) are never sent, and a bind (0x20) only as the app's own bind with [boundUserId]:
+     * binding with another userId can factory-reset the watch.
+     */
+    fun rawSendRefusal(data: ByteArray, boundUserId: Int?): String? {
+        if (data.isEmpty()) return null
+        return when (data.u(0)) {
+            CMD_FACTORY_RESET -> "Factory reset (07) is never sent"
+            CMD_POWER_OFF -> "Power off (17) is never sent"
+            CMD_BIND ->
+                if (boundUserId != null && data.contentEquals(buildBind(boundUserId))) null
+                else "Bind (20) is only sent with this app's own user id; another id can reset the watch"
+            else -> null
+        }
+    }
+
     /** `20 04 <code>`: 1 already bound, 2 confirmed, 3 wait, 4 prompt ~35 s, 5 cancelled. */
     fun parseBindReply(d: ByteArray): BindCode? {
         if (d.size < 3 || d.u(0) != CMD_BIND || d.u(1) != 0x04) return null
@@ -309,6 +326,14 @@ object Ls05Protocol {
         if (d.u(0) != CMD_BATTERY || d.size < 2) return null
         return listOf(SensorData.Battery(d.u(1)))
     }
+
+    /**
+     * The whole-hour UTC offset byte sent with [buildTime], from a zone offset in seconds.
+     * The byte holds whole hours only, so half-hour zones are truncated toward zero
+     * (India +5:30 sends 5, Newfoundland -3:30 sends -3). How the watch uses this byte is untested
+     * in those zones; the hour and minute fields carry the local time either way.
+     */
+    fun utcOffsetHours(offsetSeconds: Int): Int = offsetSeconds / 3600
 
     /** `04 YY YY MM DD hh mm ss <utcOffsetHours>` (year u16 BE, last byte the zone's whole-hour UTC offset as a signed byte). */
     fun buildTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, utcOffsetHours: Int = 0): ByteArray =

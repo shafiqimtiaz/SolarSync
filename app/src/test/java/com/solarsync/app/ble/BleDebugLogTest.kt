@@ -209,4 +209,24 @@ class BleDebugLogTest {
         assertNull(parseHex(""))
         assertNull(parseHex("0A1"))
     }
+
+    @Test fun notificationTextIsNotLogged() {
+        val log = BleDebugLog()
+        // "Hi" as UTF-16BE in a first frame: 0F 00 <type> <len> 00 48 00 69
+        log.tx(service60ff, char6001, b(0x0F, 0x00, 0x04, 0x04, 0x00, 0x48, 0x00, 0x69), action = BleDebugLog.ACTION_NOTIFICATION)
+        log.tx(service60ff, char6001, b(0x0F, 0x01, 0x00, 0x21), action = BleDebugLog.ACTION_NOTIFICATION)
+        log.tx(service60ff, char6001, b(0x0F, 0xFD), action = BleDebugLog.ACTION_NOTIFICATION)
+        assertEquals(
+            listOf("0F 00 04 04 <4 bytes of text hidden>", "0F 01 <2 bytes of text hidden>", "0F FD"),
+            log.entries.value.map { it.text }
+        )
+        assertFalse(log.exportText().contains("00 48 00 69"))
+        assertEquals(8, log.entries.value.first().byteCount)
+    }
+
+    @Test fun otherTrafficIsLoggedInFull() {
+        val log = BleDebugLog()
+        log.tx(service60ff, char6001, b(0x0F, 0x00, 0x04, 0x02, 0x00, 0x48), action = "manual send")
+        assertEquals("0F 00 04 02 00 48", log.entries.value.single().text)
+    }
 }

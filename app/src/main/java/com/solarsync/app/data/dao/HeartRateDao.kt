@@ -34,8 +34,9 @@ interface HeartRateDao {
     suspend fun getLatest(): HeartRateEntity?
 
  
-    @Query("SELECT * FROM heart_rate ORDER BY timestamp ASC")
-    suspend fun getAll(): List<HeartRateEntity>
+    /** Up to [limit] rows after [afterTs], oldest first: the export reads the table one page at a time. */
+    @Query("SELECT * FROM heart_rate WHERE timestamp > :afterTs ORDER BY timestamp ASC LIMIT :limit")
+    suspend fun getPage(afterTs: Long, limit: Int): List<HeartRateEntity>
 
     @Query("DELETE FROM heart_rate")
     suspend fun deleteAll()

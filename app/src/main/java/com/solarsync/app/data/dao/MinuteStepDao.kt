@@ -25,8 +25,9 @@ interface MinuteStepDao {
     @Query("SELECT * FROM minute_steps WHERE timestamp BETWEEN :startTs AND :endTs ORDER BY timestamp ASC")
     suspend fun getListInRange(startTs: Long, endTs: Long): List<MinuteStepEntity>
 
-    @Query("SELECT * FROM minute_steps ORDER BY timestamp ASC")
-    suspend fun getAll(): List<MinuteStepEntity>
+    /** Up to [limit] rows after [afterTs], oldest first: the export reads the table one page at a time. */
+    @Query("SELECT * FROM minute_steps WHERE timestamp > :afterTs ORDER BY timestamp ASC LIMIT :limit")
+    suspend fun getPage(afterTs: Long, limit: Int): List<MinuteStepEntity>
 
     @Query("SELECT MAX(timestamp) FROM minute_steps")
     suspend fun getLatestTimestamp(): Long?

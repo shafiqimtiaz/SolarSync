@@ -54,8 +54,6 @@ class HaylouConnectionManager(private val context: Context) {
          *  userId can factory-reset the watch. */
         private const val PREF_LS05_USER_ID = "ls05_user_id"
 
-        private const val BASE_BACKOFF_MS = 2_000L
-        private const val MAX_BACKOFF_MS = 60_000L
         private const val OP_TIMEOUT_MS = 5_000L
         private const val PERMISSION_MESSAGE = "Bluetooth permission is required — allow Nearby devices in app settings"
 
@@ -95,6 +93,12 @@ class HaylouConnectionManager(private val context: Context) {
     /** Every received packet (all characteristics), for the raw_packets table. */
     private val _rawPackets = MutableSharedFlow<RawPacket>(extraBufferCapacity = 512)
     val rawPackets: SharedFlow<RawPacket> = _rawPackets.asSharedFlow()
+
+    // A burst (a week of minute steps) can outrun the collectors' 512-item buffers, and tryEmit dropped
+    // whatever didn't fit. Binder threads now hand events to unbounded channels, and one coroutine
+    // forwards them in order with emit, which waits for room instead of dropping.
+    private val incomingSensorData = Channel<SensorData>(Channel.UNLIMITED)
+    private val incomingRawPackets = Channel<RawPacket>(Channel.UNLIMITED)
 
     private val _silentMode = MutableStateFlow<Boolean?>(null)
     /** True when the watch's silent mode is on; null until the watch reports it. */
@@ -156,6 +160,11 @@ class HaylouConnectionManager(private val context: Context) {
             CoroutineExceptionHandler { _, e -> Log.e(TAG, "Connection job failed", e) }
     )
 
+    init {
+        scope.launch { for (packet in incomingRawPackets) _rawPackets.emit(packet) }
+        scope.launch { for (event in incomingSensorData) _sensorData.emit(event) }
+    }
+
     @Volatile private var stepHistoryJob: Job? = null
     @Volatile private var stepHistoryJobDays = 0
     /** One event per LS05-1 step-history frame; true for the `0a fd` end marker. */
@@ -183,12 +192,10 @@ class HaylouConnectionManager(private val context: Context) {
         class Write(val characteristic: BluetoothGattCharacteristic, val data: ByteArray, val action: String? = null) : GattOp()
         class EnableNotify(val characteristic: BluetoothGattCharacteristic) : GattOp()
         class Read(val characteristic: BluetoothGattCharacteristic) : GattOp()
+        class RequestMtu(val mtu: Int) : GattOp()
     }
 
-    private val opLock = Any()
-    private val opQueue = ArrayDeque<GattOp>()
-    private var opInFlight = false
-    private var opToken = 0
+    private val ops = GattOpQueue<GattOp>()
     @Volatile private var pendingRead: CompletableDeferred<ByteArray?>? = null
     @Volatile private var pendingMtu: CompletableDeferred<Unit>? = null
 
@@ -528,12 +535,8 @@ class HaylouConnectionManager(private val context: Context) {
 
                 // MTU: ask for 517, but size every write from what onMtuChanged reports.
                 // LS05-1 frames are <= 20 B anyway, so the 23 default already suffices.
-                try {
-                    gatt.requestMtu(517)
-                } catch (e: SecurityException) {
-                    onSecurityException(e)
-                    return
-                }
+                // Queued like any other GATT operation: Android allows only one outstanding at a time.
+                enqueue(GattOp.RequestMtu(517))
 
                 if (_watchModel.value == WatchModel.UNKNOWN) {
                     // Second chance: the GATT device name may be known now.
@@ -584,6 +587,7 @@ class HaylouConnectionManager(private val context: Context) {
                     debugLog.info("MTU negotiated: $mtu (payload ${Ls05Protocol.maxPayloadBytes(mtu)} B)")
                 }
                 pendingMtu?.complete(Unit)
+                onOperationComplete { it is GattOp.RequestMtu }
             }
 
             @Suppress("DEPRECATION")
@@ -592,25 +596,25 @@ class HaylouConnectionManager(private val context: Context) {
                     Log.w(TAG, "Write failed for ${characteristic.uuid}: $status")
                     debugLog.info("Write failed for ${shortUuid(characteristic.uuid)}: status=$status")
                 }
-                onOperationComplete()
+                onOperationComplete { it is GattOp.Write && it.characteristic.uuid == characteristic.uuid }
             }
 
             @Deprecated("Deprecated in API 33")
             override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
                 @Suppress("DEPRECATION")
                 val data = if (status == BluetoothGatt.GATT_SUCCESS) characteristic.value else null
-                completeRead(data)
+                completeRead(characteristic, data)
             }
 
             override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
-                completeRead(if (status == BluetoothGatt.GATT_SUCCESS) value else null)
+                completeRead(characteristic, if (status == BluetoothGatt.GATT_SUCCESS) value else null)
             }
 
             override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     debugLog.info("Descriptor write failed for ${shortUuid(descriptor.characteristic.uuid)}: status=$status")
                 }
-                onOperationComplete()
+                onOperationComplete { it is GattOp.EnableNotify && it.characteristic.uuid == descriptor.characteristic.uuid }
             }
 
             @Deprecated("Deprecated in API 33")
@@ -650,7 +654,7 @@ class HaylouConnectionManager(private val context: Context) {
         reconnectAttempt = attempt
         _connectionState.value = ConnectionState.Reconnecting(attempt)
 
-        val delayMs = minOf(MAX_BACKOFF_MS, BASE_BACKOFF_MS shl minOf(attempt - 1, 10))
+        val delayMs = reconnectDelayMs(attempt)
         debugLog.info("Reconnecting in ${delayMs / 1000}s (attempt $attempt)")
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
@@ -686,30 +690,16 @@ class HaylouConnectionManager(private val context: Context) {
     // ---- GATT operation queue ----
 
     private fun enqueue(op: GattOp) {
-        synchronized(opLock) { opQueue.addLast(op) }
+        ops.add(op)
         drainQueue()
     }
 
     private fun drainQueue() {
         while (true) {
-            var token = 0
-            val op: GattOp? = synchronized(opLock) {
-                if (opInFlight) {
-                    null
-                } else {
-                    val next = opQueue.removeFirstOrNull()
-                    if (next != null) {
-                        opInFlight = true
-                        opToken++
-                        token = opToken
-                    }
-                    next
-                }
-            }
-            if (op == null) return
+            val next = ops.takeNext() ?: return
 
             val started = try {
-                execute(op)
+                execute(next.op)
             } catch (e: SecurityException) {
                 onSecurityException(e)
                 false
@@ -721,34 +711,35 @@ class HaylouConnectionManager(private val context: Context) {
                 // Watchdog: if the completion callback never arrives, don't stall the queue forever.
                 scope.launch {
                     delay(OP_TIMEOUT_MS)
-                    val stalled = synchronized(opLock) {
-                        if (opInFlight && opToken == token) {
-                            opInFlight = false
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    if (stalled) {
+                    if (ops.timeOut(next.token)) {
                         debugLog.info("GATT operation timed out")
                         pendingRead?.complete(null)
+                        pendingMtu?.complete(Unit)
                         drainQueue()
                     }
                 }
                 return
             }
-            synchronized(opLock) { opInFlight = false }
+            ops.notStarted(next)
+            if (next.op is GattOp.RequestMtu) pendingMtu?.complete(Unit)
         }
     }
 
-    private fun completeRead(data: ByteArray?) {
-        pendingRead?.complete(data)
-        onOperationComplete()
+    private fun completeRead(characteristic: BluetoothGattCharacteristic, data: ByteArray?) {
+        if (ops.complete { it is GattOp.Read && it.characteristic.uuid == characteristic.uuid }) {
+            pendingRead?.complete(data)
+            drainQueue()
+        } else {
+            debugLog.info("Ignored a late read of ${shortUuid(characteristic.uuid)}")
+        }
     }
 
-    private fun onOperationComplete() {
-        synchronized(opLock) { opInFlight = false }
-        drainQueue()
+    /**
+     * A completion callback. It frees the queue only when it belongs to the operation in flight ([matches]):
+     * a late callback for an operation the watchdog already gave up on must not start a second one.
+     */
+    private fun onOperationComplete(matches: (GattOp) -> Boolean) {
+        if (ops.complete(matches)) drainQueue()
     }
 
     @Suppress("DEPRECATION")
@@ -774,11 +765,13 @@ class HaylouConnectionManager(private val context: Context) {
                 if (ok) {
                     debugLog.tx(c.service?.uuid, c.uuid, op.data, c.instanceId, op.action)
                 } else {
-                    debugLog.info("TX failed to start on ${shortUuid(c.uuid)}: ${op.data.toSpacedHex()}")
+                    val hex = if (op.action == BleDebugLog.ACTION_NOTIFICATION) redactedNotificationHex(op.data) else op.data.toSpacedHex()
+                    debugLog.info("TX failed to start on ${shortUuid(c.uuid)}: $hex")
                 }
                 ok
             }
             is GattOp.Read -> g.readCharacteristic(op.characteristic)
+            is GattOp.RequestMtu -> g.requestMtu(op.mtu)
             is GattOp.EnableNotify -> {
                 val c = op.characteristic
                 g.setCharacteristicNotification(c, true)
@@ -804,11 +797,24 @@ class HaylouConnectionManager(private val context: Context) {
         }
     }
 
-    /** Send raw bytes to any discovered writable characteristic (Debug screen). */
-    fun sendRaw(info: GattCharInfo, data: ByteArray): Boolean {
-        val c = gatt?.getService(info.serviceUuid)?.getCharacteristic(info.uuid) ?: return false
-        writeChunked(c, data, "manual send")
-        return true
+    /**
+     * Send raw bytes to any discovered writable characteristic (Debug screen). Returns null once queued,
+     * or why nothing was sent. Commands that can reset or switch off the watch are refused.
+     */
+    fun sendRaw(info: GattCharInfo, data: ByteArray): String? {
+        val boundUserId = prefs.getInt(PREF_LS05_USER_ID, 0).takeIf { it != 0 }
+        // The bytes go out in chunks and each chunk is a frame of its own, so every chunk is checked.
+        for (start in data.indices step LsProtocol.MAX_WRITE_SIZE) {
+            val frame = data.copyOfRange(start, minOf(start + LsProtocol.MAX_WRITE_SIZE, data.size))
+            val refusal = Ls05Protocol.rawSendRefusal(frame, boundUserId)
+            if (refusal != null) {
+                debugLog.info("Send raw refused: $refusal")
+                return refusal
+            }
+        }
+        val c = gatt?.getService(info.serviceUuid)?.getCharacteristic(info.uuid) ?: return "Not connected"
+        writeChunked(c, data, "manual send", LsProtocol.MAX_WRITE_SIZE)
+        return null
     }
 
     private fun handleIncomingData(charUuid: UUID, data: ByteArray) {
@@ -839,7 +845,7 @@ class HaylouConnectionManager(private val context: Context) {
             }
             WatchModel.UNKNOWN -> null
         }
-        _rawPackets.tryEmit(RawPacket(System.currentTimeMillis(), shortUuid(charUuid), data.toSpacedHex(), parsed != null))
+        incomingRawPackets.trySend(RawPacket(System.currentTimeMillis(), shortUuid(charUuid), data.toSpacedHex(), parsed != null))
         parsed?.forEach { event ->
             when (event) {
                 is SensorData.Battery -> _batteryLevel.value = event.percent
@@ -857,7 +863,7 @@ class HaylouConnectionManager(private val context: Context) {
                 is SensorData.BindReply -> onBindReply(event.code)
                 else -> Unit
             }
-            _sensorData.tryEmit(event)
+            incomingSensorData.trySend(event)
         }
     }
 
@@ -897,7 +903,9 @@ class HaylouConnectionManager(private val context: Context) {
         val stored = prefs.getInt(PREF_LS05_USER_ID, 0)
         if (stored != 0) return stored
         val fresh = kotlin.random.Random.nextInt(1, Int.MAX_VALUE)
-        prefs.edit().putInt(PREF_LS05_USER_ID, fresh).apply()
+        // commit(), not apply(): if the app dies before an async write lands, the next launch would bind
+        // with a new id, which can factory-reset the watch.
+        prefs.edit().putInt(PREF_LS05_USER_ID, fresh).commit()
         return fresh
     }
 
@@ -919,7 +927,9 @@ class HaylouConnectionManager(private val context: Context) {
         val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
         val min = cal.get(java.util.Calendar.MINUTE)
         val sec = cal.get(java.util.Calendar.SECOND)
-        val utcOffsetHours = java.time.ZoneId.systemDefault().rules.getOffset(java.time.Instant.now()).totalSeconds / 3600
+        val utcOffsetHours = Ls05Protocol.utcOffsetHours(
+            java.time.ZoneId.systemDefault().rules.getOffset(java.time.Instant.now()).totalSeconds
+        )
 
         when (_watchModel.value) {
             WatchModel.LS05_1 -> writeToData(
@@ -1209,7 +1219,7 @@ class HaylouConnectionManager(private val context: Context) {
     /** Name and size of the file held for upload; stays after an upload so it can be sent again. */
     val chosenFace: StateFlow<FaceFile?> = _chosenFace.asStateFlow()
 
-    private var pendingFace: ByteArray? = null
+    @Volatile private var pendingFace: ByteArray? = null
     @Volatile private var uploadJob: Job? = null
     /** The 6002 frame the upload is waiting for: (matches, reply). */
     @Volatile private var uploadReplyWait: Pair<(ByteArray) -> Boolean, CompletableDeferred<ByteArray>>? = null
@@ -1217,13 +1227,15 @@ class HaylouConnectionManager(private val context: Context) {
     /**
      * Accepts [rawBytes] for upload if they fit the watch's limit. A .zip is opened and its
      * largest "HSWT" entry is used; other files are sent as they are (flagged if they do not look like a face).
+     * Unzipping can take a while, so call it off the main thread.
      */
     fun chooseWatchFaceFile(rawName: String, rawBytes: ByteArray) {
         if (uploadJob?.isActive == true) return
         var name = rawName
         var bytes = rawBytes
         var noFaceInZip = false
-        if (bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() &&
+        val tooLarge = bytes.size > WatchFaceFiles.MAX_PICK_BYTES
+        if (!tooLarge && bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() &&
             bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()
         ) {
             val entry = extractFaceFromZip(bytes)
@@ -1239,6 +1251,7 @@ class HaylouConnectionManager(private val context: Context) {
         _chosenFace.value = null
         _uploadFrames.value = emptyList()
         _uploadState.value = when {
+            tooLarge -> WatchFaceUploadState.Failed("The file is too large to be a watch face.")
             noFaceInZip -> WatchFaceUploadState.Failed("This .zip has no LS05 face file inside.")
             bytes.isEmpty() -> WatchFaceUploadState.Failed("The file is empty.")
             max != null && bytes.size > max ->
@@ -1251,24 +1264,13 @@ class HaylouConnectionManager(private val context: Context) {
         }
     }
 
-    private fun extractFaceFromZip(zip: ByteArray): Pair<String, ByteArray>? {
-        var best: Pair<String, ByteArray>? = null
+    private fun extractFaceFromZip(zip: ByteArray): Pair<String, ByteArray>? =
         try {
-            java.util.zip.ZipInputStream(zip.inputStream()).use { zin ->
-                while (true) {
-                    val entry = zin.nextEntry ?: break
-                    if (entry.isDirectory) continue
-                    val data = zin.readBytes()
-                    if (Ls05Protocol.isWatchFaceFile(data) && data.size > (best?.second?.size ?: -1)) {
-                        best = entry.name.substringAfterLast('/') to data
-                    }
-                }
-            }
+            WatchFaceFiles.largestFaceInZip(zip)
         } catch (e: java.io.IOException) {
             debugLog.info("Could not read the .zip: ${e.message}")
+            null
         }
-        return best
-    }
 
     fun clearWatchFaceUpload() {
         if (uploadJob?.isActive == true) return
@@ -1312,7 +1314,7 @@ class HaylouConnectionManager(private val context: Context) {
 
     private suspend fun awaitQueueIdle() {
         withTimeoutOrNull(OP_TIMEOUT_MS) {
-            while (synchronized(opLock) { opInFlight || opQueue.isNotEmpty() }) delay(5)
+            while (!ops.isIdle) delay(5)
         }
     }
 
@@ -1329,9 +1331,8 @@ class HaylouConnectionManager(private val context: Context) {
         val changed = CompletableDeferred<Unit>()
         pendingMtu = changed
         try {
-            if (gatt?.requestMtu(mtu) == true) withTimeoutOrNull(5_000) { changed.await() }
-        } catch (e: SecurityException) {
-            onSecurityException(e)
+            enqueue(GattOp.RequestMtu(mtu))
+            withTimeoutOrNull(5_000) { changed.await() }
         } finally {
             pendingMtu = null
         }
@@ -1484,14 +1485,14 @@ class HaylouConnectionManager(private val context: Context) {
             WatchModel.LS05_1 -> {
                 if (dataWriteChar == null) return false
                 Ls05Protocol.buildAlert(type, text).forEach {
-                    writeToData(it, "notification", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+                    writeToData(it, BleDebugLog.ACTION_NOTIFICATION, Ls05Protocol.maxPayloadBytes(negotiatedMtu))
                 }
                 true
             }
             WatchModel.LS02 -> {
                 if (generalWriteChar == null) return false
                 LsProtocol.buildAlert(Ls05Protocol.toLs02AlertType(type), text)
-                    .forEach { writeToGeneral(it, "notification") }
+                    .forEach { writeToGeneral(it, BleDebugLog.ACTION_NOTIFICATION) }
                 true
             }
             WatchModel.UNKNOWN -> {
@@ -1545,11 +1546,7 @@ class HaylouConnectionManager(private val context: Context) {
         faceWriteChar = null
         pendingRead?.complete(null)
         pendingMtu?.complete(Unit)
-        synchronized(opLock) {
-            opQueue.clear()
-            opInFlight = false
-            opToken++
-        }
+        ops.clear()
         _writableCharacteristics.value = emptyList()
     }
 

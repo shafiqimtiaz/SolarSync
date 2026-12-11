@@ -146,7 +146,9 @@ class WatchViewModel @Inject constructor(
     }
 
     fun syncNow() = repository.syncAllData()
-    fun chooseWatchFaceFile(name: String, bytes: ByteArray) = repository.chooseWatchFaceFile(name, bytes)
+    fun chooseWatchFaceFile(name: String, bytes: ByteArray) {
+        viewModelScope.launch(Dispatchers.Default) { repository.chooseWatchFaceFile(name, bytes) }
+    }
     fun clearWatchFaceUpload() = repository.clearWatchFaceUpload()
     fun startWatchFaceUpload() = repository.startWatchFaceUpload()
     fun cancelWatchFaceUpload() = repository.cancelWatchFaceUpload()

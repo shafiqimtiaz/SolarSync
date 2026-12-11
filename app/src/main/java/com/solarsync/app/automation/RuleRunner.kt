@@ -7,7 +7,11 @@ import com.solarsync.app.domain.RuleState
 import com.solarsync.app.domain.evaluateRule
 import com.solarsync.app.repository.RuleRepository
 import com.solarsync.app.repository.SensorRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -31,22 +35,32 @@ class RuleRunner @Inject constructor(
     suspend fun tick(nowMs: Long = System.currentTimeMillis()): Map<Long, String> = withContext(Dispatchers.Default) {
         val enabled = rules.enabledRules()
         val inputs = inputs()
-        val fired = LinkedHashMap<Long, String>()
-        enabled.forEach { rule ->
+        val firing = enabled.filter { rule ->
             val state = states[rule.id] ?: RuleState(lastFiredAt = rule.lastFiredAt)
             val step = evaluateRule(rule, inputs, state, nowMs, lastFiredAtMs = rule.lastFiredAt)
             states[rule.id] = step.state
-            if (step.fire) {
-                rules.markFired(rule.id, nowMs)
-                val result = try {
-                    actions.run(rule, inputs, nowMs)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Rule ${rule.id} action failed", e)
-                    "Action failed"
+            if (step.fire) rules.markFired(rule.id, nowMs)
+            step.fire
+        }
+        // Actions run side by side, so one slow webhook doesn't hold up the others or the next tick.
+        val results = coroutineScope {
+            firing.map { rule ->
+                async {
+                    try {
+                        actions.run(rule, inputs, nowMs)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Rule ${rule.id} action failed", e)
+                        "Action failed"
+                    }
                 }
-                lastResults[rule.id] = result
-                fired[rule.id] = result
-            }
+            }.awaitAll()
+        }
+        val fired = LinkedHashMap<Long, String>()
+        firing.zip(results).forEach { (rule, result) ->
+            lastResults[rule.id] = result
+            fired[rule.id] = result
         }
         // Forget the timers of rules that were deleted or turned off.
         val alive = enabled.map { it.id }.toSet()
