@@ -905,7 +905,9 @@ class HaylouConnectionManager(private val context: Context) {
         val stored = prefs.getInt(PREF_LS05_USER_ID, 0)
         if (stored != 0) return stored
         val fresh = kotlin.random.Random.nextInt(1, Int.MAX_VALUE)
-        prefs.edit().putInt(PREF_LS05_USER_ID, fresh).apply()
+        // commit(), not apply(): if the app dies before an async write lands, the next launch would bind
+        // with a new id, which can factory-reset the watch.
+        prefs.edit().putInt(PREF_LS05_USER_ID, fresh).commit()
         return fresh
     }
 
