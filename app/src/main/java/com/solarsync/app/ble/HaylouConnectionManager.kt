@@ -183,12 +183,10 @@ class HaylouConnectionManager(private val context: Context) {
         class Write(val characteristic: BluetoothGattCharacteristic, val data: ByteArray, val action: String? = null) : GattOp()
         class EnableNotify(val characteristic: BluetoothGattCharacteristic) : GattOp()
         class Read(val characteristic: BluetoothGattCharacteristic) : GattOp()
+        class RequestMtu(val mtu: Int) : GattOp()
     }
 
-    private val opLock = Any()
-    private val opQueue = ArrayDeque<GattOp>()
-    private var opInFlight = false
-    private var opToken = 0
+    private val ops = GattOpQueue<GattOp>()
     @Volatile private var pendingRead: CompletableDeferred<ByteArray?>? = null
     @Volatile private var pendingMtu: CompletableDeferred<Unit>? = null
 
@@ -528,12 +526,8 @@ class HaylouConnectionManager(private val context: Context) {
 
                 // MTU: ask for 517, but size every write from what onMtuChanged reports.
                 // LS05-1 frames are <= 20 B anyway, so the 23 default already suffices.
-                try {
-                    gatt.requestMtu(517)
-                } catch (e: SecurityException) {
-                    onSecurityException(e)
-                    return
-                }
+                // Queued like any other GATT operation: Android allows only one outstanding at a time.
+                enqueue(GattOp.RequestMtu(517))
 
                 if (_watchModel.value == WatchModel.UNKNOWN) {
                     // Second chance: the GATT device name may be known now.
@@ -584,6 +578,7 @@ class HaylouConnectionManager(private val context: Context) {
                     debugLog.info("MTU negotiated: $mtu (payload ${Ls05Protocol.maxPayloadBytes(mtu)} B)")
                 }
                 pendingMtu?.complete(Unit)
+                onOperationComplete { it is GattOp.RequestMtu }
             }
 
             @Suppress("DEPRECATION")
@@ -592,25 +587,25 @@ class HaylouConnectionManager(private val context: Context) {
                     Log.w(TAG, "Write failed for ${characteristic.uuid}: $status")
                     debugLog.info("Write failed for ${shortUuid(characteristic.uuid)}: status=$status")
                 }
-                onOperationComplete()
+                onOperationComplete { it is GattOp.Write && it.characteristic.uuid == characteristic.uuid }
             }
 
             @Deprecated("Deprecated in API 33")
             override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
                 @Suppress("DEPRECATION")
                 val data = if (status == BluetoothGatt.GATT_SUCCESS) characteristic.value else null
-                completeRead(data)
+                completeRead(characteristic, data)
             }
 
             override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
-                completeRead(if (status == BluetoothGatt.GATT_SUCCESS) value else null)
+                completeRead(characteristic, if (status == BluetoothGatt.GATT_SUCCESS) value else null)
             }
 
             override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     debugLog.info("Descriptor write failed for ${shortUuid(descriptor.characteristic.uuid)}: status=$status")
                 }
-                onOperationComplete()
+                onOperationComplete { it is GattOp.EnableNotify && it.characteristic.uuid == descriptor.characteristic.uuid }
             }
 
             @Deprecated("Deprecated in API 33")
@@ -686,30 +681,16 @@ class HaylouConnectionManager(private val context: Context) {
     // ---- GATT operation queue ----
 
     private fun enqueue(op: GattOp) {
-        synchronized(opLock) { opQueue.addLast(op) }
+        ops.add(op)
         drainQueue()
     }
 
     private fun drainQueue() {
         while (true) {
-            var token = 0
-            val op: GattOp? = synchronized(opLock) {
-                if (opInFlight) {
-                    null
-                } else {
-                    val next = opQueue.removeFirstOrNull()
-                    if (next != null) {
-                        opInFlight = true
-                        opToken++
-                        token = opToken
-                    }
-                    next
-                }
-            }
-            if (op == null) return
+            val next = ops.takeNext() ?: return
 
             val started = try {
-                execute(op)
+                execute(next.op)
             } catch (e: SecurityException) {
                 onSecurityException(e)
                 false
@@ -721,34 +702,35 @@ class HaylouConnectionManager(private val context: Context) {
                 // Watchdog: if the completion callback never arrives, don't stall the queue forever.
                 scope.launch {
                     delay(OP_TIMEOUT_MS)
-                    val stalled = synchronized(opLock) {
-                        if (opInFlight && opToken == token) {
-                            opInFlight = false
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    if (stalled) {
+                    if (ops.timeOut(next.token)) {
                         debugLog.info("GATT operation timed out")
                         pendingRead?.complete(null)
+                        pendingMtu?.complete(Unit)
                         drainQueue()
                     }
                 }
                 return
             }
-            synchronized(opLock) { opInFlight = false }
+            ops.notStarted(next)
+            if (next.op is GattOp.RequestMtu) pendingMtu?.complete(Unit)
         }
     }
 
-    private fun completeRead(data: ByteArray?) {
-        pendingRead?.complete(data)
-        onOperationComplete()
+    private fun completeRead(characteristic: BluetoothGattCharacteristic, data: ByteArray?) {
+        if (ops.complete { it is GattOp.Read && it.characteristic.uuid == characteristic.uuid }) {
+            pendingRead?.complete(data)
+            drainQueue()
+        } else {
+            debugLog.info("Ignored a late read of ${shortUuid(characteristic.uuid)}")
+        }
     }
 
-    private fun onOperationComplete() {
-        synchronized(opLock) { opInFlight = false }
-        drainQueue()
+    /**
+     * A completion callback. It frees the queue only when it belongs to the operation in flight ([matches]):
+     * a late callback for an operation the watchdog already gave up on must not start a second one.
+     */
+    private fun onOperationComplete(matches: (GattOp) -> Boolean) {
+        if (ops.complete(matches)) drainQueue()
     }
 
     @Suppress("DEPRECATION")
@@ -780,6 +762,7 @@ class HaylouConnectionManager(private val context: Context) {
                 ok
             }
             is GattOp.Read -> g.readCharacteristic(op.characteristic)
+            is GattOp.RequestMtu -> g.requestMtu(op.mtu)
             is GattOp.EnableNotify -> {
                 val c = op.characteristic
                 g.setCharacteristicNotification(c, true)
@@ -1326,7 +1309,7 @@ class HaylouConnectionManager(private val context: Context) {
 
     private suspend fun awaitQueueIdle() {
         withTimeoutOrNull(OP_TIMEOUT_MS) {
-            while (synchronized(opLock) { opInFlight || opQueue.isNotEmpty() }) delay(5)
+            while (!ops.isIdle) delay(5)
         }
     }
 
@@ -1343,9 +1326,8 @@ class HaylouConnectionManager(private val context: Context) {
         val changed = CompletableDeferred<Unit>()
         pendingMtu = changed
         try {
-            if (gatt?.requestMtu(mtu) == true) withTimeoutOrNull(5_000) { changed.await() }
-        } catch (e: SecurityException) {
-            onSecurityException(e)
+            enqueue(GattOp.RequestMtu(mtu))
+            withTimeoutOrNull(5_000) { changed.await() }
         } finally {
             pendingMtu = null
         }
@@ -1559,11 +1541,7 @@ class HaylouConnectionManager(private val context: Context) {
         faceWriteChar = null
         pendingRead?.complete(null)
         pendingMtu?.complete(Unit)
-        synchronized(opLock) {
-            opQueue.clear()
-            opInFlight = false
-            opToken++
-        }
+        ops.clear()
         _writableCharacteristics.value = emptyList()
     }
 
