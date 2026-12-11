@@ -23,8 +23,9 @@ android {
         getByName("debug") {
             storeFile = file("debug.keystore")
         }
-        // CI can supply a real key through the environment. Otherwise the build falls back to the
-        // debug key on purpose: the app is sideloaded and must install over existing copies.
+        // Release builds are signed only with the real key supplied through the environment. There is no
+        // fallback to the committed debug key: anyone can sign an update with that key, and it would install
+        // over a user's copy and inherit its data.
         create("release") {
             val envStore = System.getenv("SOLARSYNC_KEYSTORE")
             if (!envStore.isNullOrBlank()) {
@@ -32,11 +33,6 @@ android {
                 storePassword = System.getenv("SOLARSYNC_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("SOLARSYNC_KEY_ALIAS")
                 keyPassword = System.getenv("SOLARSYNC_KEY_PASSWORD")
-            } else {
-                storeFile = file("debug.keystore")
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
             }
         }
     }
@@ -82,6 +78,18 @@ composeCompiler {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// Packaging a release without the release key fails here with a clear message, instead of producing an
+// unsigned APK. Unit tests and debug builds don't need the key.
+tasks.matching { it.name == "packageRelease" || it.name == "signReleaseBundle" }.configureEach {
+    doFirst {
+        val missing = listOf("SOLARSYNC_KEYSTORE", "SOLARSYNC_KEYSTORE_PASSWORD", "SOLARSYNC_KEY_ALIAS", "SOLARSYNC_KEY_PASSWORD")
+            .filter { System.getenv(it).isNullOrBlank() }
+        if (missing.isNotEmpty()) {
+            throw GradleException("Release builds need the release signing key. Missing: ${missing.joinToString()}. See README, Releasing.")
+        }
+    }
 }
 
 dependencies {

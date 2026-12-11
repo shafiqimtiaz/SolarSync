@@ -27,18 +27,23 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Optional: a real release key. Without these secrets the build signs with
-      # the debug key in app/debug.keystore, which is committed on purpose.
+      # The release key is required. Without it the job stops here: release builds are never
+      # signed with the committed debug key (see README, Releasing).
       - name: Decode the release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-            echo "SOLARSYNC_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
-          else
-            echo "No KEYSTORE_BASE64 secret: signing with the committed debug key."
-          fi
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The $name secret is not set. Add the release key secrets before building a release."
+              exit 1
+            fi
+          done
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "SOLARSYNC_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
 
       - name: Build the signed release APK
         env:
