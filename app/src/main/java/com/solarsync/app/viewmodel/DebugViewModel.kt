@@ -45,7 +45,7 @@ class DebugViewModel @Inject constructor(
     fun sendRaw(characteristic: GattCharInfo?, hex: String): String? {
         if (characteristic == null) return "Select a characteristic first"
         val bytes = parseHex(hex) ?: return "Invalid hex (use pairs like 01 A2 FF)"
-        return if (connectionManager.sendRaw(characteristic, bytes)) null else "Not connected"
+        return connectionManager.sendRaw(characteristic, bytes)
     }
 
     /** Builds the shareable log text on the Default dispatcher (it can be large). */

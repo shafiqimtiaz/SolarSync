@@ -805,11 +805,24 @@ class HaylouConnectionManager(private val context: Context) {
         }
     }
 
-    /** Send raw bytes to any discovered writable characteristic (Debug screen). */
-    fun sendRaw(info: GattCharInfo, data: ByteArray): Boolean {
-        val c = gatt?.getService(info.serviceUuid)?.getCharacteristic(info.uuid) ?: return false
-        writeChunked(c, data, "manual send")
-        return true
+    /**
+     * Send raw bytes to any discovered writable characteristic (Debug screen). Returns null once queued,
+     * or why nothing was sent. Commands that can reset or switch off the watch are refused.
+     */
+    fun sendRaw(info: GattCharInfo, data: ByteArray): String? {
+        val boundUserId = prefs.getInt(PREF_LS05_USER_ID, 0).takeIf { it != 0 }
+        // The bytes go out in chunks and each chunk is a frame of its own, so every chunk is checked.
+        for (start in data.indices step LsProtocol.MAX_WRITE_SIZE) {
+            val frame = data.copyOfRange(start, minOf(start + LsProtocol.MAX_WRITE_SIZE, data.size))
+            val refusal = Ls05Protocol.rawSendRefusal(frame, boundUserId)
+            if (refusal != null) {
+                debugLog.info("Send raw refused: $refusal")
+                return refusal
+            }
+        }
+        val c = gatt?.getService(info.serviceUuid)?.getCharacteristic(info.uuid) ?: return "Not connected"
+        writeChunked(c, data, "manual send", LsProtocol.MAX_WRITE_SIZE)
+        return null
     }
 
     private fun handleIncomingData(charUuid: UUID, data: ByteArray) {

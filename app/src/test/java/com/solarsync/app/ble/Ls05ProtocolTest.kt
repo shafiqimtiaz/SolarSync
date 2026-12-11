@@ -472,4 +472,23 @@ class Ls05ProtocolTest {
         assertEquals(UndecodedHistory.Kind.SLEEP_HEADER, (Ls05Protocol.parse6102(b(0x1D, 1))!!.single() as UndecodedHistory).kind)
         assertNull(Ls05Protocol.parse6102(b(0x1A, 0x03, 0x00)))
     }
+
+    @Test fun rawSendRefusesFactoryResetAndPowerOff() {
+        assertNotNull(Ls05Protocol.rawSendRefusal(b(0x07, 0x00), boundUserId = 42))
+        assertNotNull(Ls05Protocol.rawSendRefusal(b(0x17, 0x11), boundUserId = 42))
+        assertNotNull(Ls05Protocol.rawSendRefusal(b(0x07), boundUserId = null))
+    }
+
+    @Test fun rawSendAllowsOnlyTheAppsOwnBind() {
+        assertNull(Ls05Protocol.rawSendRefusal(Ls05Protocol.buildBind(42), boundUserId = 42))
+        assertNotNull(Ls05Protocol.rawSendRefusal(Ls05Protocol.buildBind(43), boundUserId = 42))
+        assertNotNull(Ls05Protocol.rawSendRefusal(Ls05Protocol.buildBind(42), boundUserId = null))
+        assertNotNull(Ls05Protocol.rawSendRefusal(b(0x20, 0x02), boundUserId = 42))
+    }
+
+    @Test fun rawSendAllowsOrdinaryCommands() {
+        assertNull(Ls05Protocol.rawSendRefusal(b(0x03), boundUserId = null))
+        assertNull(Ls05Protocol.rawSendRefusal(b(0x1A, 0x01), boundUserId = 42))
+        assertNull(Ls05Protocol.rawSendRefusal(ByteArray(0), boundUserId = null))
+    }
 }
