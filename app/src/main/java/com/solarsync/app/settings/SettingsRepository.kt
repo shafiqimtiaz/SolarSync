@@ -51,6 +51,18 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    // Secrets live in their own file, which backups leave out (res/xml/data_extraction_rules.xml).
+    // A value saved by an older version in the settings file is moved here once.
+    private val secrets: SharedPreferences =
+        context.getSharedPreferences(SECRETS_PREFS_NAME, Context.MODE_PRIVATE).also { secrets ->
+            if (prefs.contains(WEBHOOK_HEADER_VALUE)) {
+                if (!secrets.contains(WEBHOOK_HEADER_VALUE)) {
+                    secrets.edit().putString(WEBHOOK_HEADER_VALUE, prefs.getString(WEBHOOK_HEADER_VALUE, "")).apply()
+                }
+                prefs.edit().remove(WEBHOOK_HEADER_VALUE).apply()
+            }
+        }
+
     private val _heightCm = MutableStateFlow(prefs.getInt(HEIGHT_CM, 170))
     val heightCm: StateFlow<Int> = _heightCm.asStateFlow()
     fun setHeightCm(v: Int) = put(_heightCm, v) { putInt(HEIGHT_CM, v) }
@@ -235,10 +247,13 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val webhookHeaderName: StateFlow<String> = _webhookHeaderName.asStateFlow()
     fun setWebhookHeaderName(v: String) = put(_webhookHeaderName, v.trim()) { putString(WEBHOOK_HEADER_NAME, v.trim()) }
 
-    private val _webhookHeaderValue = MutableStateFlow(prefs.getString(WEBHOOK_HEADER_VALUE, "") ?: "")
+    private val _webhookHeaderValue = MutableStateFlow(secrets.getString(WEBHOOK_HEADER_VALUE, "") ?: "")
     /** Optional header value, e.g. "Bearer abc123". */
     val webhookHeaderValue: StateFlow<String> = _webhookHeaderValue.asStateFlow()
-    fun setWebhookHeaderValue(v: String) = put(_webhookHeaderValue, v.trim()) { putString(WEBHOOK_HEADER_VALUE, v.trim()) }
+    fun setWebhookHeaderValue(v: String) {
+        secrets.edit().putString(WEBHOOK_HEADER_VALUE, v.trim()).apply()
+        _webhookHeaderValue.value = v.trim()
+    }
 
     private val _macroEnabled = MutableStateFlow(prefs.getBoolean(MACRO_ENABLED, false))
     /** When no media plays, the watch music buttons run the macro actions instead of media keys. */
@@ -296,6 +311,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val DEFAULT_QUIET_START_MIN = 22 * 60
         const val DEFAULT_QUIET_END_MIN = 7 * 60
         const val PREFS_NAME = "solarsync_settings"
+        const val SECRETS_PREFS_NAME = "solarsync_secrets"
         const val HEIGHT_CM = "height_cm"
         const val WEIGHT_KG = "weight_kg"
         const val AGE = "age"

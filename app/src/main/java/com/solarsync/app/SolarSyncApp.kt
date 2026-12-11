@@ -41,7 +41,7 @@ class SolarSyncApp : Application() {
          */
         fun warmUpPreferences(context: Context) {
             thread(name = "prefs-warmup", isDaemon = true) {
-                listOf("solarsync_settings", "solarsync_prefs").forEach {
+                listOf("solarsync_settings", "solarsync_secrets", "solarsync_prefs").forEach {
                     runCatching { context.getSharedPreferences(it, Context.MODE_PRIVATE).all }
                 }
             }
