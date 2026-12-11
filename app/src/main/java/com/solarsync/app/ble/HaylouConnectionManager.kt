@@ -54,8 +54,6 @@ class HaylouConnectionManager(private val context: Context) {
          *  userId can factory-reset the watch. */
         private const val PREF_LS05_USER_ID = "ls05_user_id"
 
-        private const val BASE_BACKOFF_MS = 2_000L
-        private const val MAX_BACKOFF_MS = 60_000L
         private const val OP_TIMEOUT_MS = 5_000L
         private const val PERMISSION_MESSAGE = "Bluetooth permission is required — allow Nearby devices in app settings"
 
@@ -656,7 +654,7 @@ class HaylouConnectionManager(private val context: Context) {
         reconnectAttempt = attempt
         _connectionState.value = ConnectionState.Reconnecting(attempt)
 
-        val delayMs = minOf(MAX_BACKOFF_MS, BASE_BACKOFF_MS shl minOf(attempt - 1, 10))
+        val delayMs = reconnectDelayMs(attempt)
         debugLog.info("Reconnecting in ${delayMs / 1000}s (attempt $attempt)")
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
