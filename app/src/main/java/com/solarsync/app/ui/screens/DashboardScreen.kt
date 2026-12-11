@@ -10,6 +10,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,13 +25,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
@@ -226,18 +226,22 @@ fun DashboardContent(
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
-            SolarHero(
-                hour = hour,
-                date = date,
-                topActions = {
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = LocalHeroInk.current)
+            Column(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(horizontal = ScreenGutter)
+                    .padding(top = 8.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Row(modifier = Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+                        if (streakDays > 0) StreakChip(streakDays)
                     }
-                },
-                chip = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.weight(1f, fill = false)) {
-                            ConnectionChip(
+                    TopPill(modifier = Modifier.align(Alignment.Center)) {
+                        Text("Today", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Row(modifier = Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            WatchPill(
                                 statusColor = statusColor,
                                 label = chipLabel,
                                 batteryPercent = if (isLinked) batteryLevel else null,
@@ -253,30 +257,89 @@ fun DashboardContent(
                                 )
                             }
                         }
-                        if (streakDays > 0) {
-                            Spacer(Modifier.width(8.dp))
-                            StreakChip(streakDays)
+                        IconButton(onClick = onNavigateToSettings) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onSurface)
                         }
                     }
-                    if (isConnected) {
-                        SyncStatusText(isSyncing, lastSyncMs, nowProvider, Modifier.padding(start = 4.dp, top = 2.dp))
-                    }
                 }
-            ) {
+                if (isConnected) {
+                    SyncStatusText(
+                        isSyncing, lastSyncMs, nowProvider,
+                        Modifier.fillMaxWidth().padding(top = 2.dp)
+                    )
+                }
                 if (hasData) {
                     Spacer(Modifier.height(20.dp))
-                    RingsSection(
-                        steps = shown.totalSteps,
-                        stepGoal = stepGoal,
-                        activeMinutes = activeMinutes,
-                        hrHours = hrHours,
-                        heightCm = heightCm,
-                        weightKg = weightKg,
-                        metric = metric,
-                        hour = hour,
-                        onClick = onNavigateToSteps
-                    )
-                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        MiniRing(
+                            label = "Sleep",
+                            value = lastNightAsleepMin?.let { "${countUp(percentOf(it, SLEEP_GOAL_MIN))}%" } ?: "--",
+                            progress = goalProgress(lastNightAsleepMin ?: 0, SLEEP_GOAL_MIN),
+                            color = SleepColor,
+                            description = lastNightAsleepMin?.let { "Sleep, ${formatDuration(it)} last night" } ?: "Sleep, none recorded",
+                            onClick = onNavigateToSleep
+                        )
+                        MiniRing(
+                            label = "Steps",
+                            value = "${countUp(percentOf(shown.totalSteps, stepGoal))}%",
+                            progress = goalProgress(shown.totalSteps, stepGoal),
+                            color = StepsColor,
+                            description = "Steps, ${formatCount(shown.totalSteps)} of ${formatCount(stepGoal)}",
+                            onClick = onNavigateToSteps
+                        )
+                        MiniRing(
+                            label = "Active",
+                            value = "${countUp(activeMinutes)}",
+                            progress = goalProgress(activeMinutes, ACTIVE_MINUTES_GOAL),
+                            color = ActiveColor,
+                            description = "Active, $activeMinutes of $ACTIVE_MINUTES_GOAL minutes",
+                            onClick = onNavigateToSteps
+                        )
+                    }
+                    Spacer(Modifier.height(24.dp))
+                    val (distance, distanceUnit) = distanceText(shown.totalSteps, heightCm, metric)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+                            MetricTile(
+                                value = formatCount(countUp(shown.totalSteps)),
+                                sub = "of ${formatCount(stepGoal)}",
+                                icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                                label = "Steps",
+                                color = StepsColor,
+                                onClick = onNavigateToSteps,
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
+                            MetricTile(
+                                value = "$distance $distanceUnit",
+                                sub = "${formatCount(caloriesKcal(shown.totalSteps, weightKg))} kcal",
+                                icon = Icons.Rounded.Route,
+                                label = "Distance",
+                                color = SolarOrange,
+                                onClick = onNavigateToSteps,
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+                            MetricTile(
+                                value = "$hrHours h",
+                                sub = "of $HR_HOURS_GOAL h worn",
+                                icon = Icons.Rounded.Watch,
+                                label = "Worn",
+                                color = HeartColor,
+                                onClick = onNavigateToHeartRate,
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
+                            MetricTile(
+                                value = batteryLevel?.let { "$it%" } ?: "--",
+                                sub = if (isLinked) deviceLabel else "Not connected",
+                                icon = Icons.Rounded.BatteryFull,
+                                label = "Watch battery",
+                                color = BatteryColor,
+                                onClick = null,
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -322,10 +385,43 @@ fun DashboardContent(
         }
 
         if (hasData) {
+            item(key = "myday") {
+                Column(modifier = Modifier.padding(horizontal = ScreenGutter).padding(top = 20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "My day",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f).semantics { heading() }
+                        )
+                        FilledIconButton(
+                            onClick = { editing = !editing },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = if (editing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = if (editing) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface
+                            )
+                        ) {
+                            Icon(
+                                if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
+                                contentDescription = if (editing) "Done" else "Edit cards",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    DashRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        color = SolarAmber,
+                        title = "Your day so far",
+                        sub = todayInsight(shown.totalSteps, stepGoal, activeMinutes, ACTIVE_MINUTES_GOAL, hour),
+                        onClick = null
+                    )
+                }
+            }
             val cards = if (editing) layout.order else layout.visible
             cards.forEachIndexed { index, card ->
                 item(key = card.name) {
-                    Column(modifier = Modifier.padding(horizontal = ScreenGutter).padding(top = 12.dp).riseIn(index)) {
+                    Column(modifier = Modifier.padding(horizontal = ScreenGutter).padding(top = 10.dp).riseIn(index)) {
                         if (editing) {
                             CardEditBar(
                                 card = card,
@@ -354,19 +450,6 @@ fun DashboardContent(
                                 )
                             }
                         }
-                    }
-                }
-            }
-            item(key = "edit") {
-                Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                    TextButton(onClick = { editing = !editing }) {
-                        Icon(
-                            if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (editing) "Done" else "Edit cards")
                     }
                 }
             }
@@ -402,7 +485,8 @@ private fun SyncStatusText(isSyncing: Boolean, lastSyncMs: Long, nowProvider: ()
             else -> "Pull down to sync"
         },
         style = MaterialTheme.typography.labelMedium,
-        color = LocalHeroInk.current.copy(alpha = 0.75f),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
         modifier = modifier
     )
 }
@@ -459,95 +543,157 @@ internal fun NextAlarmText(alarms: List<AlarmSlot>, modifier: Modifier = Modifie
 
 private val EMPTY_STATS = TodayStats(0, 0f, 0, 0, 0, 0)
 
+private const val SLEEP_GOAL_MIN = 8 * 60
+
+private fun percentOf(value: Int, goal: Int): Int = if (goal <= 0) 0 else (value * 100 / goal)
+
+/** One of the three rings across the top: the number inside, the name and a chevron under it. */
 @Composable
-private fun RingsSection(
-    steps: Int,
-    stepGoal: Int,
-    activeMinutes: Int,
-    hrHours: Int,
-    heightCm: Int,
-    weightKg: Int,
-    metric: Boolean,
-    hour: Int,
+private fun MiniRing(
+    label: String,
+    value: String,
+    progress: Float,
+    color: Color,
+    description: String,
     onClick: () -> Unit
 ) {
-    val (distance, distanceUnit) = distanceText(steps, heightCm, metric)
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClickLabel = "Open $label", onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
     ) {
-        val face = MaterialTheme.colorScheme.surfaceContainer
-        val tick = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
         ActivityRings(
-            rings = listOf(RingSpec(goalProgress(steps, stepGoal), StepsColor)),
-            description = "${formatCount(steps)} of ${formatCount(stepGoal)} steps",
-            modifier = Modifier
-                .widthIn(max = 240.dp)
-                .fillMaxWidth(0.7f)
-                .drawBehind { drawGaugeFace(face, tick) }
-                .clip(CircleShape)
-                .clickable(onClickLabel = "Open steps", onClick = onClick)
+            rings = listOf(RingSpec(progress, color)),
+            description = description,
+            modifier = Modifier.size(92.dp)
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(0.7f)) {
-                Text(
-                    text = "STEPS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = StepsColor
-                )
-                FitText(
-                    text = formatCount(countUp(steps)),
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 56.sp, lineHeight = 60.sp),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "of ${formatCount(stepGoal)}".uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
+            Text(
+                value,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
         }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = "$distance $distanceUnit · ${formatCount(caloriesKcal(steps, weightKg))} kcal".uppercase(),
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(16.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            GoalBar("Active", "$activeMinutes of $ACTIVE_MINUTES_GOAL min", goalProgress(activeMinutes, ACTIVE_MINUTES_GOAL), ActiveColor, Modifier.weight(1f))
-            GoalBar("Worn", "$hrHours of $HR_HOURS_GOAL h", goalProgress(hrHours, HR_HOURS_GOAL), HeartColor, Modifier.weight(1f))
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
         }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = todayInsight(steps, stepGoal, activeMinutes, ACTIVE_MINUTES_GOAL, hour),
-            style = MaterialTheme.typography.headlineSmall,
-            color = LocalHeroInk.current,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 
+/** A compact grid tile: the value and a chevron on top, a grey line under it, the metric's icon and name at the foot. */
 @Composable
-private fun GoalBar(label: String, value: String, progress: Float, color: Color, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
+private fun MetricTile(
+    value: String,
+    sub: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    color: Color,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    SolarCard(modifier = modifier, onClick = onClick, contentPadding = PaddingValues(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-
-            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text(value, style = MaterialTheme.typography.labelMedium, color = LocalHeroInk.current, maxLines = 1)
+            FitText(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Spacer(Modifier.weight(1f))
+            if (onClick != null) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(CircleShape),
-            color = color,
-            trackColor = color.copy(alpha = 0.14f),
-            gapSize = 0.dp,
-            drawStopIndicator = {}
+        Text(
+            sub,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
+        Spacer(Modifier.weight(1f).defaultMinSize(minHeight = 18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        }
+    }
+}
+
+/** A slim list row: a rounded icon well, a bold line and a grey line, and a chevron when it opens something. */
+@Composable
+private fun DashRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    color: Color,
+    title: String,
+    sub: String,
+    onClick: (() -> Unit)?
+) {
+    SolarCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (onClick != null) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** A dark pill in the top bar. */
+@Composable
+private fun TopPill(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable RowScope.() -> Unit) {
+    val base = modifier
+        .heightIn(min = 36.dp)
+        .clip(CircleShape)
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    Row(
+        modifier = (if (onClick != null) base.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick) else base)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
+}
+
+/** The watch's state at the top right: a status dot and the battery, or what to do when it isn't linked. */
+@Composable
+private fun WatchPill(statusColor: Color, label: String, batteryPercent: Int?, onClick: () -> Unit) {
+    TopPill(onClick = onClick, modifier = Modifier.semantics { contentDescription = if (batteryPercent != null) "$label, battery $batteryPercent%" else label }) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (batteryPercent != null) "$batteryPercent%" else label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+        Spacer(Modifier.width(6.dp))
+        Icon(Icons.Rounded.Watch, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -557,133 +703,75 @@ private fun HeartCard(
     restingHeartRate: Int,
     onClick: (() -> Unit)?
 ) {
-    SolarCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.Favorite, color = HeartColor)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                "Heart rate",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            if (onClick != null) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                if (stats.avgHeartRate > 0f) "${stats.avgHeartRate.toInt()}" else "--",
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                "bpm average",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 6.dp)
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(modifier = Modifier.fillMaxWidth()) {
-            listOf(
-                "Resting" to restingHeartRate,
-                "Max" to stats.maxHeartRate,
-                "Min" to stats.minHeartRate
-            ).forEach { (label, bpm) ->
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        if (bpm > 0) "$bpm" else "--",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
-    }
+    fun bpm(v: Int) = if (v > 0) "$v" else "--"
+    DashRow(
+        icon = Icons.Rounded.Favorite,
+        color = HeartColor,
+        title = if (stats.avgHeartRate > 0f) "${stats.avgHeartRate.toInt()} bpm" else "-- bpm",
+        sub = "Resting ${bpm(restingHeartRate)} · Max ${bpm(stats.maxHeartRate)} · Min ${bpm(stats.minHeartRate)}",
+        onClick = onClick
+    )
 }
 
 @Composable
 private fun SleepCard(lastNightAsleepMin: Int?, onClick: (() -> Unit)?) {
-    SolarCard(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = onClick,
-        contentPadding = PaddingValues(20.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.Bedtime, color = SleepColor)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Sleep", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    lastNightAsleepMin?.let { "Last night: ${formatDuration(it)} asleep" }
-                        ?: "No sleep recorded yet. Wear the watch overnight",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    DashRow(
+        icon = Icons.Rounded.Bedtime,
+        color = SleepColor,
+        title = lastNightAsleepMin?.let { formatDuration(it) } ?: "Sleep",
+        sub = if (lastNightAsleepMin != null) "Asleep last night" else "No sleep recorded yet. Wear the watch overnight",
+        onClick = onClick
+    )
 }
 
 @Composable
 private fun StreakChip(days: Int, modifier: Modifier = Modifier) {
-    Surface(
-        shape = CircleShape,
-        color = SolarAmber.copy(alpha = 0.16f),
-        border = androidx.compose.foundation.BorderStroke(PopBorder, SolarAmber.copy(alpha = 0.35f)),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = "$days-day streak",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
-            )
-        }
+    TopPill(modifier = modifier.semantics(mergeDescendants = true) { contentDescription = "$days-day streak" }) {
+        Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("$days", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
     }
 }
 
+/** Today's workouts: a row per workout with its start time in a tinted pill, like a timeline. */
 @Composable
 private fun WorkoutsToday(
     workouts: List<WorkoutEntity>,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    SolarCard(modifier = modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(20.dp)) {
-        if (workouts.isEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconChip(Icons.Rounded.FitnessCenter, color = ActiveColor)
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Workouts", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        "None today",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+    if (workouts.isEmpty()) {
+        DashRow(icon = Icons.Rounded.FitnessCenter, color = ActiveColor, title = "Workouts", sub = "None today", onClick = onClick)
+        return
+    }
+    SolarCard(modifier = modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Today's activities", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+            if (onClick != null) {
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        } else {
-            SectionTitle("Workouts today", trailing = "See all")
-            workouts.forEach { w ->
-                Spacer(Modifier.height(12.dp))
-                val end = w.endTime
-                ValueRow(
-                    primary = w.sportName,
-                    secondary = "Started ${formatTime(w.startTime, clockFormat())}",
-                    value = if (end == null) "In progress" else durationText(((end - w.startTime) / 60_000L).toInt().coerceAtLeast(0))
+        }
+        workouts.forEach { w ->
+            Spacer(Modifier.height(10.dp))
+            val end = w.endTime
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ActiveColor.copy(alpha = 0.18f))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = ActiveColor, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(formatTime(w.startTime, clockFormat()), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(w.sportName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                Text(
+                    if (end == null) "In progress" else durationText(((end - w.startTime) / 60_000L).toInt().coerceAtLeast(0)),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -742,29 +830,6 @@ private fun EmptyDashboard(
                     }
                 }
             }
-        }
-    }
-}
-
-private const val GAUGE_TICKS = 60
-
-/** A graphite dial behind the steps ring: a filled face inside the ring and fine minute ticks around it. */
-private fun DrawScope.drawGaugeFace(face: Color, tick: Color) {
-    val r = size.minDimension / 2f
-    val band = size.minDimension * 0.08f
-    val c = center
-    drawCircle(face, r - band * 1.4f, c)
-    val outer = r - band * 1.4f - 6.dp.toPx()
-    val inner = outer - 4.dp.toPx()
-    val long = outer - 8.dp.toPx()
-    for (i in 0 until GAUGE_TICKS) {
-        rotate(i * 360f / GAUGE_TICKS, c) {
-            drawLine(
-                tick,
-                Offset(c.x, c.y - outer),
-                Offset(c.x, c.y - if (i % 5 == 0) long else inner),
-                strokeWidth = if (i % 5 == 0) 1.5.dp.toPx() else 1.dp.toPx()
-            )
         }
     }
 }

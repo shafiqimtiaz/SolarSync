@@ -79,55 +79,44 @@ private val PopColorScheme = lightColorScheme(
     onError = Color.White
 )
 
-// Bricolage Grotesque at its narrowest, heaviest cut for the big numbers (a condensed scoreboard look),
-// the regular width for titles; Onest for everything you read. Both are variable fonts bundled in res/font.
-@OptIn(ExperimentalTextApi::class)
-private fun bricolage(weight: FontWeight, opticalSize: Float, width: Float = 100f) = Font(
-    R.font.bricolage_grotesque, weight,
-    variationSettings = FontVariation.Settings(
-        FontVariation.weight(weight.weight),
-        FontVariation.Setting("opsz", opticalSize),
-        FontVariation.width(width)
-    )
-)
-
-private val Numerals = FontFamily(bricolage(FontWeight.ExtraBold, 96f, width = 75f))
-private val Chunky = FontFamily(bricolage(FontWeight.Bold, 72f), bricolage(FontWeight.SemiBold, 36f))
-
+// Onest throughout: a clean grotesque, heavy for the numbers and titles, regular for everything you read.
+// It is a variable font bundled in res/font.
 @OptIn(ExperimentalTextApi::class)
 private fun onest(weight: FontWeight) = Font(
     R.font.onest, weight,
     variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
 )
 
-private val Onest = FontFamily(onest(FontWeight.Normal), onest(FontWeight.Medium), onest(FontWeight.SemiBold))
+private val Onest = FontFamily(
+    onest(FontWeight.Normal), onest(FontWeight.Medium), onest(FontWeight.SemiBold), onest(FontWeight.Bold)
+)
 
 /** Lining, proportional figures: Onest's tabular 1 leaves a visible gap in numbers like 124. */
 private const val FIGURES = "lnum, pnum"
 
 private val SolarTypography = Typography(
-    displayLarge = TextStyle(fontFamily = Numerals, fontSize = 76.sp, lineHeight = 76.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.5).sp, fontFeatureSettings = FIGURES),
-    displayMedium = TextStyle(fontFamily = Numerals, fontSize = 56.sp, lineHeight = 58.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, fontFeatureSettings = FIGURES),
-    displaySmall = TextStyle(fontFamily = Numerals, fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp, fontFeatureSettings = FIGURES),
-    headlineLarge = TextStyle(fontFamily = Chunky, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
-    headlineMedium = TextStyle(fontFamily = Chunky, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineSmall = TextStyle(fontFamily = Chunky, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, fontFeatureSettings = FIGURES),
-    titleLarge = TextStyle(fontFamily = Numerals, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.2).sp, fontFeatureSettings = FIGURES),
+    displayLarge = TextStyle(fontFamily = Onest, fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.Bold, letterSpacing = (-2).sp, fontFeatureSettings = FIGURES),
+    displayMedium = TextStyle(fontFamily = Onest, fontSize = 48.sp, lineHeight = 52.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp, fontFeatureSettings = FIGURES),
+    displaySmall = TextStyle(fontFamily = Onest, fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp, fontFeatureSettings = FIGURES),
+    headlineLarge = TextStyle(fontFamily = Onest, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+    headlineMedium = TextStyle(fontFamily = Onest, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+    headlineSmall = TextStyle(fontFamily = Onest, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp, fontFeatureSettings = FIGURES),
+    titleLarge = TextStyle(fontFamily = Onest, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, fontFeatureSettings = FIGURES),
     titleMedium = TextStyle(fontFamily = Onest, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
     titleSmall = TextStyle(fontFamily = Onest, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
     bodyLarge = TextStyle(fontFamily = Onest, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
     bodyMedium = TextStyle(fontFamily = Onest, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
-    bodySmall = TextStyle(fontFamily = Onest, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal),
-    labelLarge = TextStyle(fontFamily = Onest, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = FIGURES),
-    labelMedium = TextStyle(fontFamily = Onest, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, fontFeatureSettings = FIGURES),
-    labelSmall = TextStyle(fontFamily = Onest, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, fontFeatureSettings = FIGURES)
+    bodySmall = TextStyle(fontFamily = Onest, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = FIGURES),
+    labelLarge = TextStyle(fontFamily = Onest, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = FIGURES),
+    labelMedium = TextStyle(fontFamily = Onest, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp, fontFeatureSettings = FIGURES),
+    labelSmall = TextStyle(fontFamily = Onest, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp, fontFeatureSettings = FIGURES)
 )
 
 private val SolarShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(16.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
@@ -158,13 +147,14 @@ enum class Accent(val label: String, val color: Color) {
     }
 }
 
-// Carbon: near-black background, flat graphite cards with a hairline edge, white numbers. The app's default look.
-val NightPaper = Color(0xFF07080A)
-val NightCard = Color(0xFF15171B)
-val NightDeep = Color(0xFF1F2227)
-val Cream = Color(0xFFF4F5F7)
-val CreamSoft = Color(0xFF8C929C)
-val NightRule = Color(0xFF22252A)
+// Carbon: flat black background, soft graphite cards and pills, white numbers, grey secondary text.
+// The app's default look.
+val NightPaper = Color(0xFF0D0D0E)
+val NightCard = Color(0xFF1C1C1E)
+val NightDeep = Color(0xFF2A2A2D)
+val Cream = Color(0xFFF5F5F7)
+val CreamSoft = Color(0xFF8E8E93)
+val NightRule = Color(0xFF232325)
 
 private val NightColorScheme = darkColorScheme(
     primary = SolarOrange,
@@ -189,7 +179,7 @@ private val NightColorScheme = darkColorScheme(
     surfaceContainer = NightCard,
     surfaceContainerHigh = NightDeep,
     surfaceContainerHighest = NightDeep,
-    outline = Color(0xFF262A30),
+    outline = Color(0xFF232325),
     scrim = Color.Black.copy(alpha = 0.60f),
     outlineVariant = NightRule,
     error = Color(0xFFFF6B5E),

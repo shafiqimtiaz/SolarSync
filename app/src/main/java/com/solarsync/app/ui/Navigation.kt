@@ -27,7 +27,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import com.solarsync.app.ui.components.PopBorder
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -123,8 +122,9 @@ fun SolarBottomBar(
             ShortNavigationBarItem(
                 selected = selected,
                 onClick = { onTabClick(tab.route) },
-                icon = { Icon(tab.icon, contentDescription = null) },
-                label = { Text(tab.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                // Icons only; the name is still read out by screen readers.
+                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                label = null,
                 colors = ShortNavigationBarItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.onSurface,
                     selectedTextColorTopIconPosition = MaterialTheme.colorScheme.onSurface,
