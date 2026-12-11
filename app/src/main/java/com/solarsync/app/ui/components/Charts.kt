@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -122,6 +123,13 @@ fun LineAreaChart(
     val points = remember(data) { downsample(data.map(::finite), MAX_CHART_POINTS) }
     val summary = description ?: remember(data) { lineChartDescription("Chart", data, "") }
     var selected by remember(data) { mutableStateOf<Int?>(null) }
+    // The line draws in from the left the first time the chart shows.
+    val entered = rememberEntered()
+    val reveal by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(1400, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "reveal"
+    )
     // Width of the plot area, written while drawing and read by the touch handler.
     val plotWidth = remember { floatArrayOf(0f) }
     val pick: (Float) -> Unit = { x ->
@@ -218,12 +226,16 @@ fun LineAreaChart(
                         drawLine(gridColor, Offset(0f, y), Offset(plotRight, y), strokeWidth = gridStroke)
                         drawAxisLabel(levelLayouts[i], size.width, y)
                     }
-                    drawPath(area, areaBrush)
-                    drawPath(line, color, style = lineStroke)
-                    markerPoints.forEach { drawCircle(markerColor, radius = whiteRadius, center = it, style = markerStroke) }
-                    drawCircle(haloColor, radius = haloRadius, center = end)
-                    drawCircle(Color.White, radius = whiteRadius, center = end)
-                    drawCircle(color, radius = dotRadius, center = end)
+                    clipRect(right = plotRight * reveal + lineStroke.width) {
+                        drawPath(area, areaBrush)
+                        drawPath(line, color, style = lineStroke)
+                        markerPoints.forEach { drawCircle(markerColor, radius = whiteRadius, center = it, style = markerStroke) }
+                    }
+                    if (reveal >= 1f) {
+                        drawCircle(haloColor, radius = haloRadius, center = end)
+                        drawCircle(Color.White, radius = whiteRadius, center = end)
+                        drawCircle(color, radius = dotRadius, center = end)
+                    }
                     selected?.takeIf { it in data.indices }?.let { i ->
                         val p = Offset(xOfIndex(i), yOf(finite(data[i])))
                         drawLine(markerColor.copy(alpha = 0.4f), Offset(p.x, top), Offset(p.x, bottom), strokeWidth = gridStroke)
