@@ -1206,7 +1206,7 @@ class HaylouConnectionManager(private val context: Context) {
     /** Name and size of the file held for upload; stays after an upload so it can be sent again. */
     val chosenFace: StateFlow<FaceFile?> = _chosenFace.asStateFlow()
 
-    private var pendingFace: ByteArray? = null
+    @Volatile private var pendingFace: ByteArray? = null
     @Volatile private var uploadJob: Job? = null
     /** The 6002 frame the upload is waiting for: (matches, reply). */
     @Volatile private var uploadReplyWait: Pair<(ByteArray) -> Boolean, CompletableDeferred<ByteArray>>? = null
@@ -1214,13 +1214,15 @@ class HaylouConnectionManager(private val context: Context) {
     /**
      * Accepts [rawBytes] for upload if they fit the watch's limit. A .zip is opened and its
      * largest "HSWT" entry is used; other files are sent as they are (flagged if they do not look like a face).
+     * Unzipping can take a while, so call it off the main thread.
      */
     fun chooseWatchFaceFile(rawName: String, rawBytes: ByteArray) {
         if (uploadJob?.isActive == true) return
         var name = rawName
         var bytes = rawBytes
         var noFaceInZip = false
-        if (bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() &&
+        val tooLarge = bytes.size > WatchFaceFiles.MAX_PICK_BYTES
+        if (!tooLarge && bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() &&
             bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()
         ) {
             val entry = extractFaceFromZip(bytes)
@@ -1236,6 +1238,7 @@ class HaylouConnectionManager(private val context: Context) {
         _chosenFace.value = null
         _uploadFrames.value = emptyList()
         _uploadState.value = when {
+            tooLarge -> WatchFaceUploadState.Failed("The file is too large to be a watch face.")
             noFaceInZip -> WatchFaceUploadState.Failed("This .zip has no LS05 face file inside.")
             bytes.isEmpty() -> WatchFaceUploadState.Failed("The file is empty.")
             max != null && bytes.size > max ->
@@ -1248,24 +1251,13 @@ class HaylouConnectionManager(private val context: Context) {
         }
     }
 
-    private fun extractFaceFromZip(zip: ByteArray): Pair<String, ByteArray>? {
-        var best: Pair<String, ByteArray>? = null
+    private fun extractFaceFromZip(zip: ByteArray): Pair<String, ByteArray>? =
         try {
-            java.util.zip.ZipInputStream(zip.inputStream()).use { zin ->
-                while (true) {
-                    val entry = zin.nextEntry ?: break
-                    if (entry.isDirectory) continue
-                    val data = zin.readBytes()
-                    if (Ls05Protocol.isWatchFaceFile(data) && data.size > (best?.second?.size ?: -1)) {
-                        best = entry.name.substringAfterLast('/') to data
-                    }
-                }
-            }
+            WatchFaceFiles.largestFaceInZip(zip)
         } catch (e: java.io.IOException) {
             debugLog.info("Could not read the .zip: ${e.message}")
+            null
         }
-        return best
-    }
 
     fun clearWatchFaceUpload() {
         if (uploadJob?.isActive == true) return

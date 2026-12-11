@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.ble.WatchFaceUploadState
+import com.solarsync.app.ble.WatchFaceFiles
 import com.solarsync.app.ble.describe
 import com.solarsync.app.domain.nextAlarm
 import com.solarsync.app.domain.nextAlarmText
@@ -468,7 +469,8 @@ private fun readFile(context: Context, uri: Uri): Pair<String, ByteArray> {
     val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "face file"
     val bytes = try {
-        context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+        context.contentResolver.openInputStream(uri)
+            ?.use { WatchFaceFiles.readAtMost(it, WatchFaceFiles.MAX_PICK_BYTES) } ?: ByteArray(0)
     } catch (e: Exception) {
         ByteArray(0)
     }
