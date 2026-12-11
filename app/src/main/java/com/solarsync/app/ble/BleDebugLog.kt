@@ -102,6 +102,7 @@ data class LogEntry(
  * first; INFO lines never count toward the byte cap and are never evicted by it).
  * Capture starts ON so a sync is recorded by default; the user can stop it
  * from the Debug screen (TX/RX are then dropped, INFO lines still logged).
+ * The text of forwarded notifications is never logged, only their frame headers.
  */
 class BleDebugLog(
     private val capacity: Int = 2000,
@@ -159,7 +160,7 @@ class BleDebugLog(
             LogEntry.Direction.TX,
             serviceUuid?.let(::shortUuid) ?: "",
             shortUuid(characteristic),
-            data.toSpacedHex(),
+            if (action == ACTION_NOTIFICATION) redactedNotificationHex(data) else data.toSpacedHex(),
             data.size,
             instanceId,
             action
@@ -238,7 +239,21 @@ class BleDebugLog(
     companion object {
         /** How long a TX action stays attached to following RX entries. */
         const val LAST_ACTION_WINDOW_MS = 30_000L
+
+        /** Action of forwarded phone notifications. Their text is never written to the log (see [redactedNotificationHex]). */
+        const val ACTION_NOTIFICATION = "notification"
     }
+}
+
+/**
+ * Hex of a notification frame with the message text hidden, so a shared log never holds private messages
+ * or sign-in codes. Keeps the frame header: `0F 00 <type> <len>` on the first frame, `0F <seq>` after it.
+ */
+fun redactedNotificationHex(data: ByteArray): String {
+    val header = if (data.size >= 2 && data[1].toInt() == 0x00) 4 else 2
+    val kept = data.copyOfRange(0, minOf(header, data.size))
+    val hidden = data.size - kept.size
+    return if (hidden == 0) kept.toSpacedHex() else "${kept.toSpacedHex()} <$hidden bytes of text hidden>"
 }
 
 /** Timestamped export name, e.g. "solarsync-bt-dump-20261209-155812.log". */

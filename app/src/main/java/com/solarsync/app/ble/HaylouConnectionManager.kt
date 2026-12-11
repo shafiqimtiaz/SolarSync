@@ -774,7 +774,8 @@ class HaylouConnectionManager(private val context: Context) {
                 if (ok) {
                     debugLog.tx(c.service?.uuid, c.uuid, op.data, c.instanceId, op.action)
                 } else {
-                    debugLog.info("TX failed to start on ${shortUuid(c.uuid)}: ${op.data.toSpacedHex()}")
+                    val hex = if (op.action == BleDebugLog.ACTION_NOTIFICATION) redactedNotificationHex(op.data) else op.data.toSpacedHex()
+                    debugLog.info("TX failed to start on ${shortUuid(c.uuid)}: $hex")
                 }
                 ok
             }
@@ -1484,14 +1485,14 @@ class HaylouConnectionManager(private val context: Context) {
             WatchModel.LS05_1 -> {
                 if (dataWriteChar == null) return false
                 Ls05Protocol.buildAlert(type, text).forEach {
-                    writeToData(it, "notification", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+                    writeToData(it, BleDebugLog.ACTION_NOTIFICATION, Ls05Protocol.maxPayloadBytes(negotiatedMtu))
                 }
                 true
             }
             WatchModel.LS02 -> {
                 if (generalWriteChar == null) return false
                 LsProtocol.buildAlert(Ls05Protocol.toLs02AlertType(type), text)
-                    .forEach { writeToGeneral(it, "notification") }
+                    .forEach { writeToGeneral(it, BleDebugLog.ACTION_NOTIFICATION) }
                 true
             }
             WatchModel.UNKNOWN -> {
