@@ -16,6 +16,10 @@ interface BatteryDao {
     fun getInRange(startTs: Long, endTs: Long): Flow<List<BatteryEntity>>
 
  
+    /** Up to [limit] rows after [afterTs], oldest first: the export reads the table one page at a time. */
+    @Query("SELECT * FROM battery WHERE timestamp > :afterTs ORDER BY timestamp ASC LIMIT :limit")
+    suspend fun getPage(afterTs: Long, limit: Int): List<BatteryEntity>
+
     @Query("DELETE FROM battery")
     suspend fun deleteAll()
 }
