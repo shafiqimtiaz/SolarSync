@@ -96,6 +96,12 @@ class HaylouConnectionManager(private val context: Context) {
     private val _rawPackets = MutableSharedFlow<RawPacket>(extraBufferCapacity = 512)
     val rawPackets: SharedFlow<RawPacket> = _rawPackets.asSharedFlow()
 
+    // A burst (a week of minute steps) can outrun the collectors' 512-item buffers, and tryEmit dropped
+    // whatever didn't fit. Binder threads now hand events to unbounded channels, and one coroutine
+    // forwards them in order with emit, which waits for room instead of dropping.
+    private val incomingSensorData = Channel<SensorData>(Channel.UNLIMITED)
+    private val incomingRawPackets = Channel<RawPacket>(Channel.UNLIMITED)
+
     private val _silentMode = MutableStateFlow<Boolean?>(null)
     /** True when the watch's silent mode is on; null until the watch reports it. */
     val silentMode: StateFlow<Boolean?> = _silentMode.asStateFlow()
@@ -155,6 +161,11 @@ class HaylouConnectionManager(private val context: Context) {
         SupervisorJob() + Dispatchers.Default +
             CoroutineExceptionHandler { _, e -> Log.e(TAG, "Connection job failed", e) }
     )
+
+    init {
+        scope.launch { for (packet in incomingRawPackets) _rawPackets.emit(packet) }
+        scope.launch { for (event in incomingSensorData) _sensorData.emit(event) }
+    }
 
     @Volatile private var stepHistoryJob: Job? = null
     @Volatile private var stepHistoryJobDays = 0
@@ -836,7 +847,7 @@ class HaylouConnectionManager(private val context: Context) {
             }
             WatchModel.UNKNOWN -> null
         }
-        _rawPackets.tryEmit(RawPacket(System.currentTimeMillis(), shortUuid(charUuid), data.toSpacedHex(), parsed != null))
+        incomingRawPackets.trySend(RawPacket(System.currentTimeMillis(), shortUuid(charUuid), data.toSpacedHex(), parsed != null))
         parsed?.forEach { event ->
             when (event) {
                 is SensorData.Battery -> _batteryLevel.value = event.percent
@@ -854,7 +865,7 @@ class HaylouConnectionManager(private val context: Context) {
                 is SensorData.BindReply -> onBindReply(event.code)
                 else -> Unit
             }
-            _sensorData.tryEmit(event)
+            incomingSensorData.trySend(event)
         }
     }
 
