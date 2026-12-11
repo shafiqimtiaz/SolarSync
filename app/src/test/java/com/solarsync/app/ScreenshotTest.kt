@@ -72,6 +72,10 @@ import java.util.UUID
 import kotlin.math.sin
 import kotlin.random.Random
 
+/**
+ * Golden screenshots, committed in app/src/test/screenshots. `./gradlew recordRoborazziDebug` rewrites them
+ * after an intended UI change; `./gradlew verifyRoborazziDebug` fails when a screen no longer matches.
+ */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -195,7 +199,7 @@ class ScreenshotTest {
                 }
             }
         }
-        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+        composeRule.onRoot().captureRoboImage("src/test/screenshots/$name.png")
     }
 
     @Composable
