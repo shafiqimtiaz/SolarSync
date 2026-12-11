@@ -23,11 +23,9 @@ import androidx.compose.ui.semantics.semantics
 @Immutable
 data class RingSpec(val progress: Float, val color: Color)
 
-private const val RING_ANIMATION_MS = 600
-
 /**
- * Concentric progress rings. A ring is drawn straight at its value when first shown and only animates
- * (600 ms, standard easing) when the value later changes; navigating back never replays an entry animation.
+ * Concentric progress rings. The first time a screen shows, each ring sweeps up from empty ([ENTRY_MS], standard
+ * easing); later value changes animate the same way. Navigating back never replays the entry sweep.
  */
 @Composable
 fun ActivityRings(
@@ -37,11 +35,12 @@ fun ActivityRings(
     description: String? = null,
     center: @Composable BoxScope.() -> Unit = {}
 ) {
-    // animateFloatAsState starts at its target, so the first frame is already final.
+    val entered = rememberEntered()
     val sweeps = rings.map { ring ->
+        val target = ring.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         animateFloatAsState(
-            targetValue = ring.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
-            animationSpec = tween(durationMillis = RING_ANIMATION_MS, easing = FastOutSlowInEasing),
+            targetValue = if (entered) target else 0f,
+            animationSpec = tween(durationMillis = ENTRY_MS, easing = FastOutSlowInEasing),
             label = "ring"
         )
     }

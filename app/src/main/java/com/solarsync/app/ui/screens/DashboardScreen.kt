@@ -323,9 +323,9 @@ fun DashboardContent(
 
         if (hasData) {
             val cards = if (editing) layout.order else layout.visible
-            cards.forEach { card ->
+            cards.forEachIndexed { index, card ->
                 item(key = card.name) {
-                    Column(modifier = Modifier.padding(horizontal = ScreenGutter).padding(top = 12.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = ScreenGutter).padding(top = 12.dp).riseIn(index)) {
                         if (editing) {
                             CardEditBar(
                                 card = card,
@@ -495,7 +495,7 @@ private fun RingsSection(
                     color = StepsColor
                 )
                 FitText(
-                    text = formatCount(steps),
+                    text = formatCount(countUp(steps)),
                     style = MaterialTheme.typography.displayLarge.copy(fontSize = 56.sp, lineHeight = 60.sp),
                     color = MaterialTheme.colorScheme.onSurface
                 )

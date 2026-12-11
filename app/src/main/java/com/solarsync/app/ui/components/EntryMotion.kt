@@ -1,0 +1,60 @@
+package com.solarsync.app.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+
+const val ENTRY_MS = 900
+
+/**
+ * False on the very first frame a screen shows, true from then on. Saved with the screen, so coming back to it
+ * (or scrolling a list item back in) never replays an entry animation.
+ */
+@Composable
+fun rememberEntered(): Boolean {
+    var entered by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    return entered
+}
+
+/** [target] counted up from zero the first time it shows; later changes count from the old value. */
+@Composable
+fun countUp(target: Int): Int {
+    val entered = rememberEntered()
+    val value by animateIntAsState(
+        targetValue = if (entered) target else 0,
+        animationSpec = tween(ENTRY_MS, easing = FastOutSlowInEasing),
+        label = "countUp"
+    )
+    return value
+}
+
+/** Fades the element in while it rises 24 dp, [index] × 70 ms after the screen first shows. */
+@Composable
+fun Modifier.riseIn(index: Int): Modifier {
+    var shown by rememberSaveable { mutableStateOf(false) }
+    val progress = remember { Animatable(if (shown) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!shown) {
+            delay(index * 70L)
+            progress.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
+            shown = true
+        }
+    }
+    return graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * 24.dp.toPx()
+    }
+}
