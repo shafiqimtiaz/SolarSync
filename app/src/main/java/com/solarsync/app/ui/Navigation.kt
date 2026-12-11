@@ -111,7 +111,7 @@ fun SolarBottomBar(
     onTabClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val ink = MaterialTheme.colorScheme.outline
+    val ink = MaterialTheme.colorScheme.outlineVariant
     ShortNavigationBar(
         modifier = modifier.drawBehind {
             drawLine(ink, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = PopBorder.toPx())
@@ -128,7 +128,7 @@ fun SolarBottomBar(
                 colors = ShortNavigationBarItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.onSurface,
                     selectedTextColorTopIconPosition = MaterialTheme.colorScheme.onSurface,
-                    selectedIndicatorColor = MaterialTheme.colorScheme.secondary,
+                    selectedIndicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )

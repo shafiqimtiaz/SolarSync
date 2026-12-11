@@ -23,11 +23,9 @@ import androidx.compose.ui.semantics.semantics
 @Immutable
 data class RingSpec(val progress: Float, val color: Color)
 
-private const val RING_ANIMATION_MS = 600
-
 /**
- * Concentric progress rings. A ring is drawn straight at its value when first shown and only animates
- * (600 ms, standard easing) when the value later changes; navigating back never replays an entry animation.
+ * Concentric progress rings. The first time a screen shows, each ring sweeps up from empty ([ENTRY_MS], standard
+ * easing); later value changes animate the same way. Navigating back never replays the entry sweep.
  */
 @Composable
 fun ActivityRings(
@@ -37,11 +35,12 @@ fun ActivityRings(
     description: String? = null,
     center: @Composable BoxScope.() -> Unit = {}
 ) {
-    // animateFloatAsState starts at its target, so the first frame is already final.
+    val entered = rememberEntered()
     val sweeps = rings.map { ring ->
+        val target = ring.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         animateFloatAsState(
-            targetValue = ring.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
-            animationSpec = tween(durationMillis = RING_ANIMATION_MS, easing = FastOutSlowInEasing),
+            targetValue = if (entered) target else 0f,
+            animationSpec = tween(durationMillis = ENTRY_MS, easing = FastOutSlowInEasing),
             label = "ring"
         )
     }
@@ -56,7 +55,7 @@ fun ActivityRings(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
-                    val stroke = size.minDimension * 0.066f
+                    val stroke = size.minDimension * 0.08f
                     val gap = size.minDimension * 0.024f
                     val trackStyle = Stroke(width = stroke)
                     val progressStyle = Stroke(width = stroke, cap = StrokeCap.Round)
@@ -66,7 +65,8 @@ fun ActivityRings(
                         val diameter = size.minDimension - 2 * inset
                         Offset(inset, inset) to (if (diameter > 0f) Size(diameter, diameter) else full)
                     }
-                    val trackColors = rings.map { it.color.copy(alpha = 0.18f) }
+                    val trackColors = rings.map { it.color.copy(alpha = 0.12f) }
+                    val glowStyle = Stroke(width = stroke * 1.7f, cap = StrokeCap.Round)
                     onDrawBehind {
                         rings.forEachIndexed { i, ring ->
                             val (topLeft, arcSize) = geometry[i]
@@ -74,6 +74,11 @@ fun ActivityRings(
                             drawArc(trackColors[i], 0f, 360f, false, topLeft, arcSize, style = trackStyle)
                             val progress = sweeps[i].value // read while drawing: only the draw phase re-runs
                             if (progress > 0f) {
+                                // A wide, faint copy under the arc reads as a soft glow on dark surfaces.
+                                drawArc(
+                                    ring.color.copy(alpha = 0.14f), -90f, (progress * 360f).coerceAtLeast(1f), false,
+                                    topLeft, arcSize, style = glowStyle
+                                )
                                 drawArc(
                                     ring.color, -90f, (progress * 360f).coerceAtLeast(1f), false,
                                     topLeft, arcSize, style = progressStyle
