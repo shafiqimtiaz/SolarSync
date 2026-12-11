@@ -37,7 +37,7 @@ before sending anything model-specific, and LS02 code runs only for an LS02 watc
 | `0x20` | W/R | Bind (required first, every connection): `20 02 <userId u32 BE>`; replies `20 04 <code>` (1 already bound, 2 confirmed, 3 wait, 4 prompt ~35 s, 5 cancelled). The userId is generated once and never changed — a different userId can factory-reset the watch. |
 | `0x02` | W/R | Firmware version |
 | `0x03` | W/R | Battery level |
-| `0x04` | W | Set date/time (`04 YY YY MM DD hh mm ss 00`) |
+| `0x04` | W | Set date/time (`04 YY YY MM DD hh mm ss <offset>`; the app sends the zone's whole-hour UTC offset as a signed byte, truncated toward zero in half-hour zones) |
 | `0x09` | W/R | Live steps today (walk u16 BE + run u16 BE, total = sum) |
 | `0x16` | W/R | Live heart rate (`16 11 00 <bpm>`, ~1/s while measuring) |
 | `0x18` | R (pushed) | HR summary (`18 04 … <max> <min> <avg>`) and per-minute samples (`18 03 … <bpm>`). No history-pull command exists. |

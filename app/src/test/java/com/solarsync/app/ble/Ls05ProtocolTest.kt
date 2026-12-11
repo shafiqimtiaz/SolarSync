@@ -491,4 +491,18 @@ class Ls05ProtocolTest {
         assertNull(Ls05Protocol.rawSendRefusal(b(0x1A, 0x01), boundUserId = 42))
         assertNull(Ls05Protocol.rawSendRefusal(ByteArray(0), boundUserId = null))
     }
+
+    @Test
+    fun utcOffsetHoursKeepsWholeHourZones() {
+        assertEquals(-5, Ls05Protocol.utcOffsetHours(-5 * 3600))
+        assertEquals(14, Ls05Protocol.utcOffsetHours(14 * 3600))
+        assertEquals(0, Ls05Protocol.utcOffsetHours(0))
+    }
+
+    @Test
+    fun utcOffsetHoursTruncatesHalfHourZonesTowardZero() {
+        assertEquals(5, Ls05Protocol.utcOffsetHours(5 * 3600 + 1800))
+        assertEquals(-3, Ls05Protocol.utcOffsetHours(-(3 * 3600 + 1800)))
+        assertEquals(5, Ls05Protocol.utcOffsetHours(5 * 3600 + 2700))
+    }
 }

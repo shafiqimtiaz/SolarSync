@@ -327,6 +327,14 @@ object Ls05Protocol {
         return listOf(SensorData.Battery(d.u(1)))
     }
 
+    /**
+     * The whole-hour UTC offset byte sent with [buildTime], from a zone offset in seconds.
+     * The byte holds whole hours only, so half-hour zones are truncated toward zero
+     * (India +5:30 sends 5, Newfoundland -3:30 sends -3). How the watch uses this byte is untested
+     * in those zones; the hour and minute fields carry the local time either way.
+     */
+    fun utcOffsetHours(offsetSeconds: Int): Int = offsetSeconds / 3600
+
     /** `04 YY YY MM DD hh mm ss <utcOffsetHours>` (year u16 BE, last byte the zone's whole-hour UTC offset as a signed byte). */
     fun buildTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, utcOffsetHours: Int = 0): ByteArray =
         byteArrayOf(

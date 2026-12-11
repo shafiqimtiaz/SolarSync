@@ -929,7 +929,9 @@ class HaylouConnectionManager(private val context: Context) {
         val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
         val min = cal.get(java.util.Calendar.MINUTE)
         val sec = cal.get(java.util.Calendar.SECOND)
-        val utcOffsetHours = java.time.ZoneId.systemDefault().rules.getOffset(java.time.Instant.now()).totalSeconds / 3600
+        val utcOffsetHours = Ls05Protocol.utcOffsetHours(
+            java.time.ZoneId.systemDefault().rules.getOffset(java.time.Instant.now()).totalSeconds
+        )
 
         when (_watchModel.value) {
             WatchModel.LS05_1 -> writeToData(
