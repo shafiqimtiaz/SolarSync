@@ -64,7 +64,7 @@ fun SolarCard(
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // A flat graphite slab with a hairline edge.
+    // A flat graphite slab; the hairline edge is barely lighter than the card.
     val shape = MaterialTheme.shapes.large
     val ink = MaterialTheme.colorScheme.outline
     val shadow = MaterialTheme.colorScheme.scrim
@@ -111,9 +111,9 @@ fun IconChip(
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text = text.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f).semantics { heading() }
         )
         if (trailing != null) {
@@ -145,8 +145,8 @@ fun StatTile(
             IconChip(icon, color = color, size = 32.dp)
             Spacer(Modifier.width(10.dp))
             Text(
-                text = label.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -164,10 +164,10 @@ fun StatTile(
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                text = unit.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
+                text = unit,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 7.dp)
+                modifier = Modifier.padding(bottom = 6.dp)
             )
         }
         if (subtitle != null) {
