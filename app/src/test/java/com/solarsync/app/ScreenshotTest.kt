@@ -440,13 +440,27 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun workouts() = capture("workouts") {
         Framed(Routes.WORKOUTS) {
-            WorkoutsContent(workouts = fakeWorkouts(), onBack = {}, today = today)
+            WorkoutsContent(workouts = fakeWorkouts(), onBack = {}, today = today, onStartLive = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun workoutsLiveLight() = capture("workouts_live_light", themeMode = ThemeMode.LIGHT, accent = Accent.MINT) {
+        val start = millis(14, 0)
+        val live = WorkoutSummary(WorkoutEntity(9, start, null, 1, "Outdoor workout"), workoutStats(WorkoutEntity(9, start, null, 1, "Outdoor workout"), emptyList(), emptyList(), millis(14, 23)), emptyList())
+        Framed(Routes.WORKOUTS) {
+            WorkoutsContent(
+                workouts = listOf(live) + fakeWorkouts(), onBack = {}, today = today,
+                activeStartMs = start, activeDistanceMeters = 3840.0, activeHeartRate = 142,
+                onStartLive = {}, onStopLive = {}, clock = { millis(14, 23) + 17_000L }
+            )
         }
     }
 
     @Test
     fun workoutsEmpty() = capture("workouts_empty") {
-        Framed(Routes.WORKOUTS) { WorkoutsContent(workouts = emptyList(), onBack = {}, today = today) }
+        Framed(Routes.WORKOUTS) { WorkoutsContent(workouts = emptyList(), onBack = {}, today = today, onStartLive = {}) }
     }
 
     @Test
