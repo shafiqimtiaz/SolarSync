@@ -139,6 +139,7 @@ fun SleepContent(
             }
             item(key = "week", contentType = "card") { WeekCard(nights, today) }
             if (nights.isNotEmpty()) {
+                item(key = "windows", contentType = "card") { SleepWindowsCard(nights, today) }
                 item(key = "clock", contentType = "card") { BodyClockCard(nights, today) }
                 item(key = "tags", contentType = "card") { TagNightCard(nights.last(), tags[nights.last().date].orEmpty(), onToggleTag) }
                 item(key = "experiments", contentType = "card") { ExperimentsCard(nights, tags) }

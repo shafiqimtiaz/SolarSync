@@ -1,5 +1,6 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.domain.BatteryDay
 import com.solarsync.app.ui.clockSecondsFormat
 import com.solarsync.app.ui.clockFormat
 import androidx.compose.foundation.layout.*
@@ -33,9 +34,11 @@ fun BatteryScreen(
     val drainRate by viewModel.drainRate.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val canSync by viewModel.canSync.collectAsStateWithLifecycle()
+    val days by viewModel.days.collectAsStateWithLifecycle()
 
     BatteryContent(
         batteryHistory = batteryHistory,
+        days = days,
         currentBattery = currentBattery,
         drainRate = drainRate,
         onBack = onBack,
@@ -54,7 +57,8 @@ fun BatteryContent(
     onSyncClick: () -> Unit,
     modifier: Modifier = Modifier,
     isSyncing: Boolean = false,
-    canSync: Boolean = false
+    canSync: Boolean = false,
+    days: List<BatteryDay> = emptyList()
 ) {
     var listOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
@@ -114,6 +118,9 @@ fun BatteryContent(
                             )
                         }
                     }
+                }
+                if (days.count { it.gained > 0 || it.used > 0 } >= 2) {
+                    item(key = "days", contentType = "card") { BatteryDaysCard(days) }
                 }
                 listCardItems(
                     title = "Readings",

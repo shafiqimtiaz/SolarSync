@@ -137,6 +137,31 @@ class ScreenshotTest {
         return SleepDecoder.groupNights(spans, zone).single()
     }
 
+    /** 28 days of hourly steps: commute peaks on weekdays, a long late-morning walk at weekends. */
+    private fun fakeHourlyMonth(): List<StepEntity> = (1..28).flatMap { ago ->
+        val date = today.minusDays(ago.toLong())
+        val weekend = date.dayOfWeek.value >= 6
+        (6..22).map { hour ->
+            val steps = when {
+                weekend && hour in 10..12 -> 1400 + ago * 13 % 300
+                !weekend && (hour == 8 || hour == 18) -> 1100 + ago * 17 % 250
+                !weekend && hour == 13 -> 700
+                hour in 9..17 -> 160 + (hour * ago) % 120
+                else -> 60 + (hour * 7 + ago) % 90
+            }
+            StepEntity(
+                timestamp = date.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli(),
+                steps = steps, runSteps = 0, walkSteps = steps,
+                year = date.year, month = date.monthValue, day = date.dayOfMonth, hour = hour, minute = 0
+            )
+        }
+    }
+
+    private fun fakeBatteryDays(): List<com.solarsync.app.domain.BatteryDay> =
+        (13 downTo 0).map { ago ->
+            com.solarsync.app.domain.BatteryDay(today.minusDays(ago.toLong()), gained = listOf(4, 9, 2, 0, 6, 11, 7)[ago % 7], used = 7 + ago % 3)
+        }
+
     private fun fakeBattery(): List<BatteryEntity> =
         (0..10).map { BatteryEntity(millis(7 + it, 15), 96 - it * 1 - if (it > 6) 1 else 0) }
 
@@ -473,6 +498,7 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
     fun battery() = capture("battery") {
         Framed(Routes.BATTERY) {
             BatteryContent(
@@ -480,7 +506,8 @@ class ScreenshotTest {
                 currentBattery = 84,
                 drainRate = 1.1f,
                 onBack = {},
-                onSyncClick = {}
+                onSyncClick = {},
+                days = fakeBatteryDays()
             )
         }
     }
@@ -600,7 +627,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h3200dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h4600dp-xxhdpi")
     fun trends() = capture("trends") {
         Framed(Routes.TRENDS) {
             TrendsContent(
@@ -612,7 +639,8 @@ class ScreenshotTest {
                 onBack = null,
                 today = today,
                 insights = insightsState(),
-                nights = sleepWeek()
+                nights = sleepWeek(),
+                hourly = fakeHourlyMonth()
             )
         }
     }
