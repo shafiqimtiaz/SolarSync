@@ -4,9 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -24,16 +21,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.ble.AlarmSlot
-import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.ui.LocalIs24Hour
 import com.solarsync.app.ui.clockFormat
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.viewmodel.AlarmsUiState
 import com.solarsync.app.viewmodel.AlarmsViewModel
-import java.time.DayOfWeek
 import java.time.LocalTime
-import java.time.format.TextStyle
-import java.util.Locale
 
 @Composable
 fun AlarmsScreen(onBack: () -> Unit, viewModel: AlarmsViewModel = hiltViewModel()) {
@@ -66,7 +59,7 @@ fun AlarmsContent(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "The watch cannot be read back. This phone keeps the alarms. " +
-                            "Only \"Every day\" is confirmed. Check the watch after choosing single days.",
+                            "Alarms repeat every day: that is the only repeat the watch is known to follow.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -79,12 +72,10 @@ fun AlarmsContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlarmCard(number: Int, alarm: AlarmSlot, onChange: (AlarmSlot) -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }
     val timeText = LocalTime.of(alarm.hour, alarm.minute).format(clockFormat())
-    val noDays = alarm.repeatMask == 0
 
     if (picking) {
         TimePickerDialog(
@@ -118,7 +109,6 @@ private fun AlarmCard(number: Int, alarm: AlarmSlot, onChange: (AlarmSlot) -> Un
             Switch(
                 checked = alarm.enabled,
                 onCheckedChange = { onChange(alarm.copy(enabled = it)) },
-                enabled = !noDays,
                 modifier = Modifier.semantics { contentDescription = "Alarm $number on" },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
@@ -126,50 +116,11 @@ private fun AlarmCard(number: Int, alarm: AlarmSlot, onChange: (AlarmSlot) -> Un
                 )
             )
         }
-        FlowRow(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            DayChip(
-                "Every day", alarm.repeatMask == Ls05Protocol.ALARM_EVERY_DAY,
-                onClick = { onChange(alarm.copy(repeatMask = Ls05Protocol.ALARM_EVERY_DAY)) }
-            )
-            DayOfWeek.entries.forEach { day ->
-                val bit = Ls05Protocol.alarmDayBit(day)
-                DayChip(
-                    day.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), alarm.repeatMask and bit != 0,
-                    onClick = {
-                        val mask = alarm.repeatMask xor bit
-                        onChange(alarm.copy(repeatMask = mask, enabled = alarm.enabled && mask != 0))
-                    }
-                )
-            }
-        }
-        if (noDays) {
-            Text(
-                "Choose at least one day to turn this alarm on.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DayChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label) },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-            selectedLabelColor = MaterialTheme.colorScheme.onSurface
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true, selected = selected,
-            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+        Text(
+            "Every day",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         )
-    )
+    }
 }

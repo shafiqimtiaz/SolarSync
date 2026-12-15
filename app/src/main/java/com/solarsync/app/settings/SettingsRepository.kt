@@ -199,7 +199,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     /** The three LS05-1 alarm slots as the phone has them. The watch cannot be read back, so this is the source of truth. */
     val alarms: StateFlow<List<AlarmSlot>> = _alarms.asStateFlow()
 
-    fun setAlarm(alarm: AlarmSlot) {
+    /** Only "every day" (0x7f) is confirmed on the watch, so every alarm repeats daily. */
+    fun setAlarm(slot: AlarmSlot) {
+        val alarm = slot.copy(repeatMask = Ls05Protocol.ALARM_EVERY_DAY)
         prefs.edit().apply {
             putBoolean(alarmKey(alarm.slot, "enabled"), alarm.enabled)
             putInt(alarmKey(alarm.slot, "hour"), alarm.hour)
@@ -216,7 +218,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
 
     private fun loadAlarm(slot: Int) = AlarmSlot(
         slot = slot,
-        repeatMask = prefs.getInt(alarmKey(slot, "repeat"), Ls05Protocol.ALARM_EVERY_DAY) and Ls05Protocol.ALARM_EVERY_DAY,
+        repeatMask = Ls05Protocol.ALARM_EVERY_DAY,
         hour = prefs.getInt(alarmKey(slot, "hour"), 7).coerceIn(0, 23),
         minute = prefs.getInt(alarmKey(slot, "minute"), 0).coerceIn(0, 59),
         enabled = prefs.getBoolean(alarmKey(slot, "enabled"), false)

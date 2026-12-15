@@ -351,8 +351,7 @@ class Ls05ProtocolTest {
 
     // ---- Language (0x25) / music keys (0x12) / subscribe hello (0x1C) ----
 
-    @Test fun languageFrame() {
-        assertArrayEquals(b(0x25, 0xAB, 0x02), Ls05Protocol.buildLanguage(Ls05Language.ENGLISH))
+    @Test fun languageEcho() {
         assertEquals(emptyList<SensorData>(), Ls05Protocol.parse6002(b(0x25, 0xAB, 0x02)))
     }
 

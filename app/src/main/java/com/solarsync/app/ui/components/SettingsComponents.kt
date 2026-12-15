@@ -35,10 +35,16 @@ fun SettingsCard(
     note: String? = null,
     expanded: Boolean = true,
     onToggle: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     SolarCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 18.dp)) {
-        if (onToggle == null) {
+        if (onToggle == null && trailing != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle(title, modifier = Modifier.weight(1f))
+                trailing()
+            }
+        } else if (onToggle == null) {
             SectionTitle(title, modifier = Modifier.padding(horizontal = 20.dp))
         } else {
             val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")

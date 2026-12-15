@@ -3,6 +3,7 @@ package com.solarsync.app.viewmodel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.ble.WatchModel
 import com.solarsync.app.ble.identifyWatchModel
 import com.solarsync.app.export.CsvExporter
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,6 +42,10 @@ class SettingsViewModel @Inject constructor(
     val firmwareVersion = repository.firmwareVersion
     val weatherStatus = repository.weatherStatus
     val healthItems = health.items
+    val settingAcks = repository.settingAcks
+    val watchConnected: StateFlow<Boolean> = repository.connectionState
+        .map { it is HaylouConnectionManager.ConnectionState.Connected }
+        .stateIn(viewModelScope, WhileUiSubscribed, false)
 
     /** The connected watch is an LS05-1, or, while the model is not known yet, the saved watch is named like one. */
     val watchIsLs05: StateFlow<Boolean> = combine(repository.watchModel, repository.savedDevice) { model, device ->
