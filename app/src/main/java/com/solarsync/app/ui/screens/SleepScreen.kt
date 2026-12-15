@@ -22,10 +22,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.solarsync.app.domain.SLEEP_GOAL_MIN
 import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.SleepStage
+import com.solarsync.app.domain.bodyClock
+import com.solarsync.app.domain.sleepDebt
 import com.solarsync.app.ui.LocalIs24Hour
 import com.solarsync.app.ui.clockFormat
 import com.solarsync.app.ui.components.*
@@ -35,15 +39,13 @@ import com.solarsync.app.ui.theme.sleepStage
 import com.solarsync.app.viewmodel.SleepViewModel
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
 private const val NIGHT_CHART_DAYS = 7
-
-/** There is no sleep-goal setting yet; eight hours, as the chart has always been scaled to. */
-internal const val SLEEP_GOAL_MIN = 8 * 60
 
 /** Top to bottom on the hypnogram: lightest sleep up, deepest down. */
 private val HYPNOGRAM_ROWS = listOf(SleepStage.AWAKE, SleepStage.REM, SleepStage.LIGHT, SleepStage.DEEP)
@@ -125,6 +127,10 @@ fun SleepContent(
                 item(key = "stages", contentType = "stages") { StageGrid(last) }
             }
             item(key = "week", contentType = "card") { WeekCard(nights, today) }
+            if (nights.isNotEmpty()) {
+                item(key = "debt", contentType = "card") { SleepDebtCard(nights, today) }
+                item(key = "clock", contentType = "card") { BodyClockCard(nights, today) }
+            }
         }
         }
     }
@@ -334,3 +340,70 @@ private fun WeekCard(nights: List<SleepNight>, today: LocalDate) {
         }
     }
 }
+
+/** The last seven nights' shortfall under the goal, added up. */
+@Composable
+private fun SleepDebtCard(nights: List<SleepNight>, today: LocalDate) {
+    val spot = LocalSpotlight.current
+    val debt = remember(nights, today) { sleepDebt(nights, today) }
+    SpotCard("Sleep debt", Modifier.fillMaxWidth(), trailing = { Text("Last 7 nights", style = SpotType.foot, color = spot.muted) }) {
+        when {
+            debt.nights == 0 -> {
+                SpotValue("–")
+                Text("No nights recorded this week.", style = SpotType.label, color = spot.muted)
+            }
+            debt.debtMin == 0 -> {
+                SpotValue("None", "on target")
+                Text(
+                    "You reached ${SLEEP_GOAL_MIN / 60} h on all ${debt.nights} recorded night${plural(debt.nights)}.",
+                    style = SpotType.label, color = spot.muted
+                )
+            }
+            else -> {
+                SpotValue(shortDuration(debt.debtMin), "under goal")
+                Text(
+                    "About ${shortDuration(debt.debtMin / debt.nights)} a night short across ${debt.nights} recorded " +
+                        "night${plural(debt.nights)}; ${debt.nightsOnGoal} reached ${SLEEP_GOAL_MIN / 60} h.",
+                    style = SpotType.label, color = spot.muted
+                )
+            }
+        }
+    }
+}
+
+/** When you usually sleep, how much it moves, the weekend shift and a bedtime that fits the goal. */
+@Composable
+private fun BodyClockCard(nights: List<SleepNight>, today: LocalDate) {
+    val spot = LocalSpotlight.current
+    val clock = remember(nights, today) { bodyClock(nights, today) }
+    val format = clockFormat()
+    fun at(minutes: Int) = LocalTime.of(minutes / 60, minutes % 60).format(format)
+    SpotCard("Body clock", Modifier.fillMaxWidth(), trailing = { Text("Last 14 days", style = SpotType.foot, color = spot.muted) }) {
+        if (clock == null) {
+            Text("Needs 3 recorded nights in the last two weeks.", style = SpotType.label, color = spot.muted)
+            return@SpotCard
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            listOf("Bedtime" to at(clock.bedtimeMin), "Wake" to at(clock.wakeMin), "Drift" to "±${clock.driftMin}m").forEach { (label, value) ->
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = SpotType.foot, color = spot.muted, maxLines = 1)
+                    FitText(value, style = SpotType.value.copy(fontSize = 22.sp, lineHeight = 28.sp), color = spot.text)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        val shift = clock.weekendShiftMin
+        val lines = listOfNotNull(
+            when {
+                shift == null -> null
+                kotlin.math.abs(shift) < 20 -> "Weekends keep the same timing as weekdays."
+                shift > 0 -> "On weekends you sleep about ${shortDuration(shift)} later."
+                else -> "On weekends you sleep about ${shortDuration(-shift)} earlier."
+            },
+            "For ${SLEEP_GOAL_MIN / 60} h before your usual wake time, aim to be in bed by ${at(clock.suggestedBedtimeMin)}."
+        )
+        lines.forEach { Text(it, style = SpotType.label, color = spot.muted) }
+    }
+}
+
+private fun plural(n: Int) = if (n == 1) "" else "s"
