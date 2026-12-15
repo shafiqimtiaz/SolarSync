@@ -27,7 +27,13 @@ import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.StepEntity
 import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.SleepDecoder
+import com.solarsync.app.domain.SleepNight
+import com.solarsync.app.domain.SleepStage
+import com.solarsync.app.domain.SleepStageSpan
 import com.solarsync.app.domain.StatsRange
+import com.solarsync.app.domain.StepHistogram
+import com.solarsync.app.domain.stepHistogram
 import com.solarsync.app.domain.WorkoutSummary
 import com.solarsync.app.domain.caloriesKcal
 import com.solarsync.app.domain.distanceText
@@ -116,6 +122,19 @@ class ScreenshotTest {
                 hour = hour, minute = 0
             )
         }
+    }
+
+    /** Last night: 23:40 to 06:52, cycling through light, deep and REM with a short wake. */
+    private fun fakeNight(): SleepNight {
+        val start = today.minusDays(1).atTime(23, 40).atZone(zone).toInstant().toEpochMilli()
+        val plan = listOf(
+            SleepStage.LIGHT to 35, SleepStage.DEEP to 60, SleepStage.LIGHT to 40, SleepStage.REM to 25,
+            SleepStage.AWAKE to 8, SleepStage.LIGHT to 70, SleepStage.DEEP to 45, SleepStage.REM to 35,
+            SleepStage.LIGHT to 50, SleepStage.REM to 24
+        )
+        var t = start
+        val spans = plan.map { (stage, min) -> SleepStageSpan(t, t + min * 60_000L, stage).also { t += min * 60_000L } }
+        return SleepDecoder.groupNights(spans, zone).single()
     }
 
     private fun fakeBattery(): List<BatteryEntity> =
@@ -238,17 +257,18 @@ class ScreenshotTest {
             activeMinutes = if (withData) active else 0,
             restingHeartRate = if (withData) 58 else 0,
             workouts = workouts,
-            streakDays = if (withData) 3 else 0,
+            lastWorkout = fakeWorkouts()[1].workout,
             lastSyncMs = millis(hour, 0) - 4 * 60_000L,
             nowProvider = { millis(hour, 0) },
             heightCm = 172, weightKg = 68,
-            hrHours = if (withData) 12 else 0,
-            hrCount = if (withData) 72 else 0,
-            stepSpark = if (withData) fakeSteps().runningFold(0f) { acc, st -> acc + st.steps }.drop(1) else emptyList(),
+            heart = if (withData) fakeHeartRates().filter { it.timestamp <= millis(hour, 0) } else emptyList(),
+            histogram = if (withData) stepHistogram(emptyList(), fakeSteps().filter { it.hour < hour }) else StepHistogram.Empty,
+            night = if (withData) fakeNight() else null,
+            summaries = fakeSummaries(),
             onConnectClick = {}, onDisconnectClick = {}, onForgetClick = {}, onSyncClick = {},
             onNavigateToHeartRate = {}, onNavigateToSteps = {}, onNavigateToWorkouts = {}, onNavigateToSettings = {}, onNavigateToDebug = {},
             hour = hour,
-            date = today,
+            today = today,
             showHealthBanner = healthBanner,
             alarms = alarms
         )

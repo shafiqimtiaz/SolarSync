@@ -1,7 +1,20 @@
 package com.solarsync.app.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Timeline
@@ -9,11 +22,7 @@ import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,11 +31,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import com.solarsync.app.ui.components.PopBorder
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.solarsync.app.ui.theme.Daylight
+import com.solarsync.app.ui.theme.LocalDarkTheme
+import com.solarsync.app.ui.theme.Spotlight
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -104,36 +119,72 @@ internal fun NavHostController.back(entry: NavBackStackEntry) {
     if (entry.lifecycle.currentState == Lifecycle.State.RESUMED && previousBackStackEntry != null) popBackStack()
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * The tab bar: a floating pill. Dark theme (Spotlight): icons on graphite, the current tab a yellow disc.
+ * Light theme (Daylight): names on black, the current tab an orange pill.
+ */
 @Composable
 fun SolarBottomBar(
     selectedTab: String,
     onTabClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val ink = MaterialTheme.colorScheme.outlineVariant
-    ShortNavigationBar(
-        modifier = modifier.drawBehind {
-            drawLine(ink, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = PopBorder.toPx())
-        },
-        containerColor = MaterialTheme.colorScheme.background
+    val dark = LocalDarkTheme.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = if (dark) 54.dp else 20.dp, vertical = 10.dp)
+            .selectableGroup(),
+        contentAlignment = Alignment.Center
     ) {
-        tabs.forEach { tab ->
-            val selected = tab.route == selectedTab
-            ShortNavigationBarItem(
-                selected = selected,
-                onClick = { onTabClick(tab.route) },
-                // Icons only; the name is still read out by screen readers.
-                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                label = null,
-                colors = ShortNavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                    selectedTextColorTopIconPosition = MaterialTheme.colorScheme.onSurface,
-                    selectedIndicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (dark) 60.dp else 56.dp)
+                .clip(CircleShape)
+                .background(if (dark) Spotlight.NavBar else Daylight.Ink)
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val selected = tab.route == selectedTab
+                val item = Modifier
+                    .clip(CircleShape)
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onTabClick(tab.route) })
+                if (dark) {
+                    Box(
+                        modifier = item
+                            .size(48.dp)
+                            .background(if (selected) Spotlight.Yellow else Color.Transparent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (selected) Spotlight.Ground else Spotlight.Muted,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = item
+                            .then(if (selected) Modifier.weight(1.3f) else Modifier.weight(1f))
+                            .fillMaxHeight()
+                            .background(if (selected) Daylight.Orange else Color.Transparent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            tab.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) Color.White else Daylight.HeroMuted,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -156,7 +207,8 @@ fun SolarSyncNavGraph(navController: NavHostController) {
     val exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        // Today paints its own ground; the strip behind the floating tab bar matches it there.
+        containerColor = if (currentDestination?.route == Routes.DASHBOARD) homeGround() else MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBottomBar) {

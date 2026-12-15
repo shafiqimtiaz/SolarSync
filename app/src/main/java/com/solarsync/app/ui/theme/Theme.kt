@@ -14,6 +14,8 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -195,6 +197,9 @@ private fun ColorScheme.withAccent(accent: Color, onAccent: Color, dark: Boolean
     onSecondary = onAccent
 )
 
+/** True when the app is drawn in its dark theme, after [ThemeMode.SYSTEM] is resolved. */
+val LocalDarkTheme = staticCompositionLocalOf { true }
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SolarSyncTheme(
@@ -217,11 +222,13 @@ fun SolarSyncTheme(
         val color = if (accent == Accent.SYSTEM) Accent.SUN.color else accent.color
         base.withAccent(color, Ink, dark)
     }
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        motionScheme = MotionScheme.expressive(),
-        typography = SolarTypography,
-        shapes = SolarShapes,
-        content = content
-    )
+    CompositionLocalProvider(LocalDarkTheme provides dark) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            motionScheme = MotionScheme.expressive(),
+            typography = SolarTypography,
+            shapes = SolarShapes,
+            content = content
+        )
+    }
 }
