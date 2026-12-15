@@ -44,6 +44,15 @@ data class SedentaryReminder(
 
 private const val HEALTH_CONNECT_ENABLED = "health_connect_enabled"
 private const val HEALTH_LAST_SYNC_AT = "health_last_sync_at"
+private const val SLEEP_TAGS_KEY = "sleep_tags"
+
+/** "2026-12-13|Late coffee" entries back to tags per date; anything unreadable is dropped. */
+internal fun decodeSleepTags(entries: Set<String>): Map<java.time.LocalDate, Set<String>> =
+    entries.mapNotNull { e ->
+        val date = runCatching { java.time.LocalDate.parse(e.substringBefore('|')) }.getOrNull()
+        val tag = e.substringAfter('|', "")
+        if (date == null || tag.isEmpty()) null else date to tag
+    }.groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
 
 /** Settings kept in SharedPreferences (written with apply(), never commit()). The files are preloaded in SolarSyncApp. */
 @Singleton
@@ -296,6 +305,21 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         _metric.value, _is24h.value, _liftWrist.value, _screenTimeoutSec.value, _hrMonitoring.value,
         _hrHighAlert.value, _hrLowAlert.value, _lostWarning.value
     )
+
+    private val _sleepTags = MutableStateFlow(decodeSleepTags(prefs.getStringSet(SLEEP_TAGS_KEY, emptySet()).orEmpty()))
+    /** Tags the user put on nights, keyed by the night's wake date. */
+    val sleepTags: StateFlow<Map<java.time.LocalDate, Set<String>>> = _sleepTags.asStateFlow()
+
+    /** Adds [tag] to the night ending on [date], or takes it off if it is there. Not sent to the watch. */
+    fun toggleSleepTag(date: java.time.LocalDate, tag: String) {
+        val current = _sleepTags.value[date].orEmpty()
+        val updated = _sleepTags.value.toMutableMap().apply {
+            val next = if (tag in current) current - tag else current + tag
+            if (next.isEmpty()) remove(date) else put(date, next)
+        }
+        prefs.edit().putStringSet(SLEEP_TAGS_KEY, updated.flatMap { (d, tags) -> tags.map { "$d|$it" } }.toSet()).apply()
+        _sleepTags.value = updated
+    }
 
     private fun <T> put(flow: MutableStateFlow<T>, value: T, write: SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(write).apply()

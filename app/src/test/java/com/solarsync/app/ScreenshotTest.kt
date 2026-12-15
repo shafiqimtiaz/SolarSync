@@ -725,6 +725,16 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2600dp-xxhdpi")
+    fun sleepInsights() = capture("sleep_insights") {
+        val nights = sleepWeek()
+        val tags = mapOf(today to setOf("Late coffee"), today.minusDays(2) to setOf("Late coffee", "Workout"))
+        Framed(Routes.SLEEP) {
+            SleepContent(nights, tags = tags, canSync = true, isSyncing = false, onSync = {}, onBack = {}, today = today)
+        }
+    }
+
+    @Test
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun sleepLightGrape() = capture("sleep_light_grape", themeMode = ThemeMode.LIGHT, accent = Accent.GRAPE) {
         Framed(Routes.SLEEP) {
