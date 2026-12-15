@@ -51,17 +51,9 @@ fun AlarmsContent(
             item(key = "status", contentType = "card") {
                 SolarCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        if (state.watchReady) "Connected. Changes are sent to the watch now."
-                        else "Changes are saved and sent when an LS05 connects.",
+                        if (state.watchReady) "Every day · sent to the watch" else "Every day · sends on connect",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "The watch cannot be read back. This phone keeps the alarms. " +
-                            "Alarms repeat every day: that is the only repeat the watch is known to follow.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

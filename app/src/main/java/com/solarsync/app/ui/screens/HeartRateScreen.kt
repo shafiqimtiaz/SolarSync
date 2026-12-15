@@ -138,8 +138,7 @@ private fun LazyListScope.dayItems(
             EmptyStateCard(
                 icon = Icons.Rounded.MonitorHeart,
                 color = HeartColor,
-                title = "No heart-rate data",
-                message = if (state.day == state.today) "Readings come in automatically while the watch is connected." else "The watch has no readings for this day."
+                title = "No heart-rate data"
             )
         }
         return
@@ -155,7 +154,7 @@ private fun LazyListScope.dayItems(
                 value = "${countUp(average)}",
                 unit = "bpm",
                 chip = "${(average * 100 / maxHr)}% of max",
-                sub = "Your maximum is about $maxHr bpm at age ${state.age}"
+                sub = "Max about $maxHr bpm"
             ) {
                 ThinBars(
                     values = recent.map { it.toFloat() },
@@ -201,12 +200,14 @@ private fun LazyListScope.dayItems(
                         formatTime(readings.last().timestamp, clockFormat())
                     )
                 )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    if (outliers.isEmpty()) "Shading shows your heart-rate zones." else "Shading shows your heart-rate zones. Circled readings jump away from both neighbours and may be sensor glitches.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (outliers.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Circled: possible glitches",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
@@ -241,8 +242,7 @@ private fun LazyListScope.periodItems(state: HeartUiState) {
             EmptyStateCard(
                 icon = Icons.Rounded.MonitorHeart,
                 color = HeartColor,
-                title = "No heart-rate data",
-                message = "Daily averages show up here once your watch has synced some days."
+                title = "No heart-rate data"
             )
         }
         return
@@ -302,17 +302,11 @@ private fun ZonesCard(state: HeartUiState) {
             ZoneBars(minutes, maxHr)
         } else {
             Text(
-                "Zones are counted from the watch's saved readings, and there are none for this day yet.",
+                "No saved readings for this day",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            "Zones use 208 − 0.7 × age = $maxHr bpm as your max. Each saved reading counts as 10 minutes. Readings below 50% of max aren't shown.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -355,17 +349,11 @@ private fun RestingCard(state: HeartUiState) {
             }
         } else {
             Text(
-                "Not enough readings yet to estimate a resting heart rate.",
+                "Not enough readings yet",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Estimated from the lowest 10% of the day's saved readings.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         if (unusualDays > 0) {
             Spacer(Modifier.height(14.dp))
             Row(
@@ -379,7 +367,7 @@ private fun RestingCard(state: HeartUiState) {
                 androidx.compose.material3.Icon(Icons.Rounded.Info, contentDescription = null, tint = WarnColor, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    "Unusual resting heart rate $whenText. If this keeps happening, consider checking with a doctor.",
+                    "Unusual resting heart rate $whenText. See a doctor if it keeps happening.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )

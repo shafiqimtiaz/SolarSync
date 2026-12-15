@@ -396,7 +396,7 @@ private fun Banners(
                 onAction = onDisconnectClick
             )
             is ConnectionState.ConnectedUnknownProtocol -> StatusBanner(
-                text = "Connected, but this watch doesn't speak the known protocol. Open Debug and export a log so the protocol can be added.",
+                text = "Unknown watch protocol",
                 tone = SleepColor,
                 actionLabel = "Open Debug",
                 onAction = onNavigateToDebug
@@ -409,7 +409,7 @@ private fun Banners(
         }
         if (showHealthBanner) {
             StatusBanner(
-                text = "Android may close the connection in the background.",
+                text = "Background connection at risk",
                 tone = WarnColor,
                 actionLabel = "Fix",
                 onAction = onFixHealth,
@@ -965,20 +965,9 @@ private fun EmptyDashboard(
             WatchIllustration()
             Spacer(Modifier.height(8.dp))
             Text(
-                text = if (isLinked) "Waiting for your first sync" else "Connect your watch to see today's activity",
+                text = if (isLinked) "Waiting for your first sync" else "Connect your watch",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (isLinked) {
-                    "Steps and heart rate come in automatically. Pull down to sync now."
-                } else {
-                    "Steps, heart rate and battery appear here as soon as your Haylou Solar LS05 is linked."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
             if (!isBusy && !isLinked) {

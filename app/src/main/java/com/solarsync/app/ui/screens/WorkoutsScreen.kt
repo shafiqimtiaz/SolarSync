@@ -188,7 +188,7 @@ fun WorkoutsContent(
                         icon = Icons.Rounded.FitnessCenter,
                         color = LocalSpotlight.current.accentInk,
                         title = "No workouts yet",
-                        message = "Start one on your watch from the Sport menu."
+                        message = "Start one from the watch's Sport menu."
                     )
                 }
             }
@@ -305,8 +305,7 @@ private fun StartWorkoutCard(onStart: () -> Unit, permissionDenied: Boolean, emp
                     maxLines = 1
                 )
                 Text(
-                    if (empty) "Start one here, or from the watch's Sport menu"
-                    else "GPS on this phone, heart rate from your watch",
+                    if (empty) "Or start on the watch" else "Phone GPS, watch heart rate",
                     style = SpotType.foot.copy(fontSize = 12.sp),
                     color = spot.muted,
                     maxLines = 2
@@ -329,7 +328,7 @@ private fun StartWorkoutCard(onStart: () -> Unit, permissionDenied: Boolean, emp
         if (permissionDenied) {
             Spacer(Modifier.height(10.dp))
             Text(
-                "Without location permission the phone cannot record the route. You can allow it in Android settings.",
+                "Needs location permission to record the route.",
                 style = SpotType.foot.copy(fontSize = 12.sp),
                 color = spot.warn
             )
@@ -512,7 +511,7 @@ fun WorkoutDetailContent(
             )
         } else {
             Text(
-                "No heart-rate readings were saved during this workout.",
+                "No heart rate saved",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -524,11 +523,6 @@ fun WorkoutDetailContent(
                 Text("Export GPX")
             }
         }
-        Text(
-            "Heart rate and steps are counted between the start and end the watch reported.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 

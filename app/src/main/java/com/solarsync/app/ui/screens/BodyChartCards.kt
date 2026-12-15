@@ -283,10 +283,5 @@ fun BatteryDaysCard(days: List<BatteryDay>) {
             Spacer(Modifier.width(16.dp))
             LegendDot(spot.muted, "Used")
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "Gains come from the sun or the charging cable; the watch reports both the same way.",
-            style = SpotType.foot, color = spot.muted
-        )
     }
 }

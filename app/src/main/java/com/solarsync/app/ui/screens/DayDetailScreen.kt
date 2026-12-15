@@ -57,8 +57,7 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
                     EmptyStateCard(
                         icon = Icons.Rounded.History,
                         color = SleepColor,
-                        title = "Nothing recorded",
-                        message = "The watch has no data for this day."
+                        title = "Nothing recorded"
                     )
                 }
                 return@LazyColumn

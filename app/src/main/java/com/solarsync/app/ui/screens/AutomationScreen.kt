@@ -131,7 +131,7 @@ fun AutomationContent(
                         icon = Icons.Rounded.Bolt,
                         color = WarnColor,
                         title = "No rules yet",
-                        message = "A rule watches your heart rate, your steps or the watch link, then does something on this phone.",
+                        message = "Act on heart rate, steps or the watch link.",
                         actionLabel = "New rule",
                         onAction = { creating = true }
                     )
@@ -180,7 +180,7 @@ fun AutomationContent(
                     SettingsCard("Do Not Disturb") {
                         ActionRow(
                             "Allow Do Not Disturb access", onClick = onOpenDndAccess,
-                            subtitle = "Needed before a rule or macro can change Do Not Disturb. Opens Android settings.",
+                            subtitle = "Opens Android settings",
                             titleColor = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -189,7 +189,7 @@ fun AutomationContent(
 
             item(key = "note", contentType = "text") {
                 Text(
-                    "Rules run while SolarSync has the watch connection open. They use the latest heart rate from the watch and the step data already on this phone.",
+                    "Rules run while the watch is connected.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -311,7 +311,7 @@ private fun MacroCard(
 ) {
     SettingsCard(
         "Macro pad",
-        note = "When no music is playing, the watch music buttons run these actions instead. Music control still works while a player is active."
+        note = "Watch music buttons, when nothing is playing."
     ) {
         SwitchRow("Macro mode", enabled, onEnabled)
         if (enabled) {

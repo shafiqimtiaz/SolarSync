@@ -97,7 +97,7 @@ fun DevicePickerContent(
             }
             if (visible.isEmpty() && isScanning) {
                 Text(
-                    text = "Make sure Bluetooth is on and the watch is nearby. If the watch is connected to another app (Hello Haylou / Haylou Fun), close it first.",
+                    text = "Turn on Bluetooth, keep the watch close, and close other Haylou apps.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)

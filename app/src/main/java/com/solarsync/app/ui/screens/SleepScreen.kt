@@ -126,7 +126,7 @@ fun SleepContent(
                 item(key = "note", contentType = "card") {
                     SpotCard("Last night", Modifier.fillMaxWidth()) {
                         Text(
-                            "No sleep recorded yet. Wear the watch overnight; sleep comes in with every sync.",
+                            "No sleep yet",
                             style = MaterialTheme.typography.bodyMedium,
                             color = LocalSpotlight.current.muted
                         )
@@ -363,16 +363,6 @@ private fun WeekCard(nights: List<SleepNight>, today: LocalDate) {
                 }
             }
         }
-        if (debt.nights > 0) {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                if (debt.debtMin == 0) "All ${debt.nights} recorded night${plural(debt.nights)} reached the goal."
-                else "Debt adds up each night's shortfall under the goal: about ${shortDuration(debt.debtMin / debt.nights)} a night " +
-                    "across ${debt.nights} recorded night${plural(debt.nights)}.",
-                style = SpotType.foot.copy(fontSize = 12.sp),
-                color = spot.muted
-            )
-        }
     }
 }
 
@@ -385,7 +375,7 @@ private fun BodyClockCard(nights: List<SleepNight>, today: LocalDate) {
     fun at(minutes: Int) = LocalTime.of(minutes / 60, minutes % 60).format(format)
     SpotCard("Body clock", Modifier.fillMaxWidth(), trailing = { Text("Last 14 days", style = SpotType.foot, color = spot.muted) }) {
         if (clock == null) {
-            Text("Needs 3 recorded nights in the last two weeks.", style = SpotType.label, color = spot.muted)
+            Text("Needs 3 nights", style = SpotType.label, color = spot.muted)
             return@SpotCard
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -403,11 +393,11 @@ private fun BodyClockCard(nights: List<SleepNight>, today: LocalDate) {
         val lines = listOfNotNull(
             when {
                 shift == null -> null
-                kotlin.math.abs(shift) < 20 -> "Weekends keep the same timing as weekdays."
-                shift > 0 -> "On weekends you sleep about ${shortDuration(shift)} later."
-                else -> "On weekends you sleep about ${shortDuration(-shift)} earlier."
+                kotlin.math.abs(shift) < 20 -> null
+                shift > 0 -> "Weekends ${shortDuration(shift)} later"
+                else -> "Weekends ${shortDuration(-shift)} earlier"
             },
-            "For ${SLEEP_GOAL_MIN / 60} h before your usual wake time, aim to be in bed by ${at(clock.suggestedBedtimeMin)}."
+            "Bed by ${at(clock.suggestedBedtimeMin)}"
         )
         lines.forEachIndexed { i, line ->
             if (i > 0) Spacer(Modifier.height(6.dp))
@@ -423,7 +413,7 @@ private fun plural(n: Int) = if (n == 1) "" else "s"
 private fun TagNightCard(night: SleepNight, tagged: Set<String>, onToggle: (LocalDate, String) -> Unit) {
     val spot = LocalSpotlight.current
     SpotCard("Tag this night", Modifier.fillMaxWidth()) {
-        Text("Anything that might have changed how you slept?", style = SpotType.label, color = spot.muted)
+        Text("Tags", style = SpotType.label, color = spot.muted)
         Spacer(Modifier.height(10.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SLEEP_TAGS.forEach { tag ->
@@ -457,11 +447,7 @@ private fun ExperimentsCard(nights: List<SleepNight>, tags: Map<LocalDate, Set<S
     val effects = remember(nights, tags) { tagEffects(nights, tags) }
     SpotCard("Experiments", Modifier.fillMaxWidth(), trailing = { Text("Last 30 days", style = SpotType.foot, color = spot.muted) }) {
         if (effects.isEmpty()) {
-            Text(
-                "Tag a few nights above. After ${TagEffect.MIN_COMPARE_NIGHTS} tagged and ${TagEffect.MIN_COMPARE_NIGHTS} untagged nights, " +
-                    "this shows how each tag goes with your sleep.",
-                style = SpotType.label, color = spot.muted
-            )
+            Text("Tag nights to compare", style = SpotType.label, color = spot.muted)
             return@SpotCard
         }
         effects.forEachIndexed { i, e ->
@@ -508,8 +494,6 @@ private fun ExperimentsCard(nights: List<SleepNight>, tags: Map<LocalDate, Set<S
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Text("Averages of time asleep; they show a pattern, not a cause.", style = SpotType.foot, color = spot.muted)
     }
 }
 

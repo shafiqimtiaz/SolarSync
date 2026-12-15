@@ -78,8 +78,7 @@ fun BatteryContent(
                     EmptyStateCard(
                         icon = Icons.Rounded.BatteryChargingFull,
                         color = BatteryColor,
-                        title = "No battery data yet",
-                        message = "The charge level comes in automatically while the watch is connected."
+                        title = "No battery data yet"
                     )
                 }
             } else {
