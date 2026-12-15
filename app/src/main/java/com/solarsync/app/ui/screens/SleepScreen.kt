@@ -1,42 +1,52 @@
 package com.solarsync.app.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.SleepStage
+import com.solarsync.app.ui.LocalIs24Hour
 import com.solarsync.app.ui.clockFormat
 import com.solarsync.app.ui.components.*
-import com.solarsync.app.ui.theme.SleepColor
+import com.solarsync.app.ui.hourLabel
+import com.solarsync.app.ui.theme.LocalSpotlight
+import com.solarsync.app.ui.theme.sleepStage
 import com.solarsync.app.viewmodel.SleepViewModel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
 private const val NIGHT_CHART_DAYS = 7
 
-@Composable
-private fun stageColor(stage: SleepStage): Color = when (stage) {
-    SleepStage.DEEP -> lerp(SleepColor, Color.Black, 0.45f)
-    SleepStage.LIGHT -> SleepColor
-    SleepStage.REM -> lerp(SleepColor, Color.White, 0.45f)
-    SleepStage.AWAKE -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-}
+/** There is no sleep-goal setting yet; eight hours, as the chart has always been scaled to. */
+internal const val SLEEP_GOAL_MIN = 8 * 60
+
+/** Top to bottom on the hypnogram: lightest sleep up, deepest down. */
+private val HYPNOGRAM_ROWS = listOf(SleepStage.AWAKE, SleepStage.REM, SleepStage.LIGHT, SleepStage.DEEP)
 
 private fun stageLabel(stage: SleepStage): String = when (stage) {
     SleepStage.DEEP -> "Deep"
@@ -54,6 +64,10 @@ private fun stageMinutes(night: SleepNight, stage: SleepStage): Int = when (stag
 
 internal fun formatDuration(minutes: Int): String =
     if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
+
+/** "3h 8m", "42m": the compact form for big numbers and cards. */
+internal fun shortDuration(minutes: Int): String =
+    if (minutes < 60) "${minutes}m" else "${minutes / 60}h ${minutes % 60}m"
 
 @Composable
 fun SleepScreen(
@@ -92,21 +106,23 @@ fun SleepContent(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val last = nights.lastOrNull()
             if (last == null) {
                 item(key = "note", contentType = "card") {
-                    SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
+                    SpotCard("Last night", Modifier.fillMaxWidth()) {
                         Text(
                             "No sleep recorded yet. Wear the watch overnight; sleep comes in with every sync.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = LocalSpotlight.current.muted
                         )
                     }
                 }
             } else {
-                item(key = "last", contentType = "card") { LastNightCard(last) }
+                item(key = "hero", contentType = "hero") { NightHero(last, today) }
+                item(key = "hypnogram", contentType = "card") { HypnogramCard(last) }
+                item(key = "stages", contentType = "stages") { StageGrid(last) }
             }
             item(key = "week", contentType = "card") { WeekCard(nights, today) }
         }
@@ -114,94 +130,204 @@ fun SleepContent(
     }
 }
 
+/** Asleep time against the goal, the bed window, and how much of it was sleep. */
 @Composable
-private fun LastNightCard(night: SleepNight) {
+private fun NightHero(night: SleepNight, today: LocalDate) {
     val zone = ZoneId.systemDefault()
     val clock = clockFormat()
     val bed = Instant.ofEpochMilli(night.startMs).atZone(zone).format(clock)
     val wake = Instant.ofEpochMilli(night.endMs).atZone(zone).format(clock)
-    SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
-        Text("Last night", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+    val inBed = ((night.endMs - night.startMs) / 60_000L).toInt().coerceAtLeast(1)
+    val goalPct = (night.asleepMin * 100 / SLEEP_GOAL_MIN)
+    val label = if (night.date == today) "Last night" else "Woke " + night.date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
+    SpotHero(
+        label = label,
+        value = shortDuration(night.asleepMin),
+        chip = "$goalPct% of goal",
+        sub = "$bed – $wake"
+    ) {
+        HeroMeter(
+            progress = night.asleepMin.toFloat() / SLEEP_GOAL_MIN,
+            description = "${formatDuration(night.asleepMin)} asleep of the ${SLEEP_GOAL_MIN / 60} hour goal"
+        )
+        HeroFigures(
+            listOf(
+                "In bed" to shortDuration(inBed),
+                "Efficiency" to "${night.asleepMin * 100 / inBed}%",
+                "Goal" to "${SLEEP_GOAL_MIN / 60}h"
+            )
+        )
+    }
+}
+
+/** The night as a hypnogram: one row per stage, each stretch where it fell in time, hour ticks below. */
+@Composable
+private fun HypnogramCard(night: SleepNight) {
+    val spot = LocalSpotlight.current
+    val is24h = LocalIs24Hour.current
+    val measurer = rememberTextMeasurer()
+    val tickStyle = SpotType.foot.copy(color = spot.muted)
+    val colors = HYPNOGRAM_ROWS.associateWith { spot.sleepStage(it) }
+    val zone = ZoneId.systemDefault()
+    val start = night.startMs
+    val total = (night.endMs - start).coerceAtLeast(1L).toFloat()
+    val firstHour = Instant.ofEpochMilli(start).atZone(zone).withMinute(0).withSecond(0).withNano(0).plusHours(1)
+    val hourStep = when {
+        total <= 4 * 3_600_000f -> 1L
+        total <= 9 * 3_600_000f -> 2L
+        else -> 3L
+    }
+    val ticks = generateSequence(firstHour) { it.plusHours(hourStep) }
+        .takeWhile { it.toInstant().toEpochMilli() < night.endMs }
+        .map { (it.toInstant().toEpochMilli() - start) / total to hourLabel(it.hour, is24h) }
+        .toList()
+    val summary = HYPNOGRAM_ROWS.joinToString { "${stageLabel(it)} ${formatDuration(stageMinutes(night, it))}" }
+    SpotCard("Stages", Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Sleep stages: $summary" }) {
         Spacer(Modifier.height(8.dp))
-        Text(
-            formatDuration(night.asleepMin),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            "$bed - $wake",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(16.dp))
-        val colors = SleepStage.values().toList().associateWith { stageColor(it) }
-        val total = (night.endMs - night.startMs).coerceAtLeast(1L).toFloat()
-        Canvas(modifier = Modifier.fillMaxWidth().height(36.dp)) {
-            night.spans.forEach { span ->
-                val x = size.width * (span.startMs - night.startMs) / total
-                val w = size.width * (span.endMs - span.startMs) / total
-                drawRect(colors.getValue(span.stage), topLeft = Offset(x, 0f), size = Size(w, size.height))
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SleepStage.values().toList().forEach { stage ->
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Canvas(Modifier.size(8.dp)) { drawCircle(colors.getValue(stage)) }
-                        Spacer(Modifier.width(6.dp))
-                        Text(stageLabel(stage), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row {
+            Column(Modifier.padding(end = 10.dp)) {
+                HYPNOGRAM_ROWS.forEach { stage ->
+                    Box(Modifier.height(28.dp), contentAlignment = Alignment.CenterStart) {
+                        Text(stageLabel(stage), style = SpotType.foot, color = spot.muted, maxLines = 1)
                     }
-                    Text(
-                        formatDuration(stageMinutes(night, stage)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
+                }
+            }
+            Canvas(Modifier.weight(1f).height(28.dp * HYPNOGRAM_ROWS.size + 22.dp)) {
+                val rowH = 28.dp.toPx()
+                val barH = 14.dp.toPx()
+                val plotH = rowH * HYPNOGRAM_ROWS.size
+                ticks.forEach { (f, _) ->
+                    drawLine(spot.tile, Offset(size.width * f, 0f), Offset(size.width * f, plotH), strokeWidth = 1.dp.toPx())
+                }
+                HYPNOGRAM_ROWS.forEachIndexed { row, _ ->
+                    val y = rowH * row + rowH / 2
+                    drawLine(spot.tile, Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
+                }
+                night.spans.forEach { span ->
+                    val row = HYPNOGRAM_ROWS.indexOf(span.stage)
+                    val x = size.width * (span.startMs - start) / total
+                    val w = (size.width * (span.endMs - span.startMs) / total).coerceAtLeast(3.dp.toPx())
+                    drawRoundRect(
+                        colors.getValue(span.stage),
+                        Offset(x, rowH * row + (rowH - barH) / 2),
+                        Size(w.coerceAtMost(size.width - x), barH),
+                        CornerRadius(barH / 2, barH / 2)
                     )
+                }
+                ticks.forEach { (f, text) ->
+                    val layout = measurer.measure(text, tickStyle)
+                    val x = (size.width * f - layout.size.width / 2f).coerceIn(0f, size.width - layout.size.width)
+                    drawText(layout, topLeft = Offset(x, plotH + 6.dp.toPx()))
                 }
             }
         }
     }
 }
 
+/** Each stage as a card, two to a row: time, share of the night in bed, and a thin capsule of that share. */
 @Composable
-private fun WeekCard(nights: List<SleepNight>, today: LocalDate) {
-    val days = (NIGHT_CHART_DAYS - 1 downTo 0).map { today.minusDays(it.toLong()) }
-    val asleepByDate = nights.associate { it.date to it.asleepMin }
-    val maxMin = (asleepByDate.filterKeys { it in days }.values.maxOrNull() ?: 0).coerceAtLeast(8 * 60)
-    val barColor = SleepColor
-    val slotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-    SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
-        Text("Last 7 nights", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(12.dp))
-        Canvas(modifier = Modifier.fillMaxWidth().height(96.dp)) {
-            val slot = size.width / days.size
-            val barW = slot * 0.5f
-            days.forEachIndexed { i, day ->
-                val x = slot * i + (slot - barW) / 2
-                drawRect(slotColor, topLeft = Offset(x, 0f), size = Size(barW, size.height))
-                val minutes = asleepByDate[day] ?: 0
-                if (minutes > 0) {
-                    val h = size.height * (minutes.toFloat() / maxMin).coerceAtMost(1f)
-                    drawRect(barColor, topLeft = Offset(x, size.height - h), size = Size(barW, h))
-                }
+private fun StageGrid(night: SleepNight) {
+    val inBed = ((night.endMs - night.startMs) / 60_000L).toInt().coerceAtLeast(1)
+    val order = listOf(SleepStage.DEEP, SleepStage.LIGHT, SleepStage.REM, SleepStage.AWAKE)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        order.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { stage -> StageCard(stage, stageMinutes(night, stage), inBed, Modifier.weight(1f)) }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth()) {
-            days.forEach { day ->
+    }
+}
+
+@Composable
+private fun StageCard(stage: SleepStage, minutes: Int, inBed: Int, modifier: Modifier) {
+    val spot = LocalSpotlight.current
+    val share = (minutes.toFloat() / inBed).coerceIn(0f, 1f)
+    val pct = (share * 100).toInt()
+    SpotCard(
+        stageLabel(stage),
+        modifier.semantics(mergeDescendants = true) {},
+        trailing = { Text("$pct%", style = SpotType.strong, color = spot.text) }
+    ) {
+        SpotValue(shortDuration(minutes))
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(spot.tile)) {
+            if (minutes > 0) {
+                Box(
+                    Modifier.fillMaxWidth(share.coerceAtLeast(0.04f)).fillMaxHeight().clip(CircleShape)
+                        .background(spot.sleepStage(stage))
+                )
+            }
+        }
+    }
+}
+
+/** The last seven nights as thin capsules against the goal line; nights with nothing recorded stay as stubs. */
+@Composable
+private fun WeekCard(nights: List<SleepNight>, today: LocalDate) {
+    val spot = LocalSpotlight.current
+    val days = (NIGHT_CHART_DAYS - 1 downTo 0).map { today.minusDays(it.toLong()) }
+    val asleepByDate = nights.associate { it.date to it.asleepMin }
+    val recorded = days.mapNotNull { asleepByDate[it]?.takeIf { m -> m > 0 } }
+    val top = maxOf(recorded.maxOrNull() ?: 0, SLEEP_GOAL_MIN * 5 / 4).toFloat()
+    val bar = spot.sleepStage(SleepStage.LIGHT)
+    val description = days.joinToString(prefix = "Last 7 nights: ") { day ->
+        val name = day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
+        "$name ${asleepByDate[day]?.let { formatDuration(it) } ?: "no sleep recorded"}"
+    }
+    SpotCard(
+        "Last 7 nights",
+        Modifier.fillMaxWidth(),
+        trailing = { Text("Goal ${SLEEP_GOAL_MIN / 60}h", style = SpotType.foot, color = spot.muted) }
+    ) {
+        if (recorded.isEmpty()) {
+            SpotValue("–", "no nights yet")
+        } else {
+            SpotValue(shortDuration(recorded.sum() / recorded.size), "average of ${recorded.size} night${if (recorded.size == 1) "" else "s"}")
+        }
+        Spacer(Modifier.height(16.dp))
+        Canvas(Modifier.fillMaxWidth().height(110.dp).semantics { contentDescription = description }) {
+            val slot = size.width / days.size
+            val barW = 10.dp.toPx()
+            val stubH = 4.dp.toPx()
+            val goalY = size.height * (1f - SLEEP_GOAL_MIN / top)
+            days.forEachIndexed { i, day ->
+                val x = slot * i + (slot - barW) / 2
+                val minutes = asleepByDate[day] ?: 0
+                val h = if (minutes > 0) (size.height * minutes / top).coerceAtLeast(barW) else stubH
+                drawRoundRect(
+                    if (minutes > 0) bar else spot.tile,
+                    Offset(x, size.height - h),
+                    Size(barW, h),
+                    CornerRadius(barW / 2, barW / 2)
+                )
+            }
+            drawLine(
+                spot.muted,
+                Offset(0f, goalY),
+                Offset(size.width, goalY),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth()) {
+            days.forEachIndexed { i, day ->
                 val minutes = asleepByDate[day]
-                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                val latest = i == days.lastIndex
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
+                        style = SpotType.foot.copy(fontWeight = if (latest) FontWeight.SemiBold else FontWeight.Medium),
+                        color = if (latest) spot.text else spot.muted,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                     Text(
-                        if (minutes == null) "-" else String.format(Locale.US, "%.1f h", minutes / 60f),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
+                        if (minutes == null) "–" else String.format(Locale.getDefault(), "%.1f", minutes / 60f),
+                        style = SpotType.foot,
+                        color = if (minutes == null) spot.muted else spot.text,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                 }
             }

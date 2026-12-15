@@ -264,6 +264,7 @@ class ScreenshotTest {
             onNavigateToHeartRate = {}, onNavigateToSteps = {}, onNavigateToWorkouts = {}, onNavigateToSettings = {}, onNavigateToDebug = {},
             hour = hour,
             today = today,
+            daysWithData = if (withData) setOf(0L, 1L, 3L, 4L).map { today.minusDays(it) }.toSet() else emptySet(),
             showHealthBanner = healthBanner,
             alarms = alarms
         )
@@ -439,13 +440,27 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun workouts() = capture("workouts") {
         Framed(Routes.WORKOUTS) {
-            WorkoutsContent(workouts = fakeWorkouts(), onBack = {}, today = today)
+            WorkoutsContent(workouts = fakeWorkouts(), onBack = {}, today = today, onStartLive = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun workoutsLiveLight() = capture("workouts_live_light", themeMode = ThemeMode.LIGHT, accent = Accent.MINT) {
+        val start = millis(14, 0)
+        val live = WorkoutSummary(WorkoutEntity(9, start, null, 1, "Outdoor workout"), workoutStats(WorkoutEntity(9, start, null, 1, "Outdoor workout"), emptyList(), emptyList(), millis(14, 23)), emptyList())
+        Framed(Routes.WORKOUTS) {
+            WorkoutsContent(
+                workouts = listOf(live) + fakeWorkouts(), onBack = {}, today = today,
+                activeStartMs = start, activeDistanceMeters = 3840.0, activeHeartRate = 142,
+                onStartLive = {}, onStopLive = {}, clock = { millis(14, 23) + 17_000L }
+            )
         }
     }
 
     @Test
     fun workoutsEmpty() = capture("workouts_empty") {
-        Framed(Routes.WORKOUTS) { WorkoutsContent(workouts = emptyList(), onBack = {}, today = today) }
+        Framed(Routes.WORKOUTS) { WorkoutsContent(workouts = emptyList(), onBack = {}, today = today, onStartLive = {}) }
     }
 
     @Test
@@ -690,6 +705,30 @@ class ScreenshotTest {
     fun stepsLightEmber() = capture("steps_light_ember", themeMode = ThemeMode.LIGHT, accent = Accent.EMBER) {
         Framed(Routes.STEPS) {
             StepsContent(stepsState(StatsRange.DAY), onRangeChange = {}, onBack = null, onSyncClick = {}, currentHour = 14)
+        }
+    }
+
+    private fun sleepWeek(): List<SleepNight> {
+        fun night(daysAgo: Long, bedHour: Int, minutes: Int): SleepNight {
+            val start = today.minusDays(daysAgo + 1).atTime(bedHour, 10).atZone(zone).toInstant().toEpochMilli()
+            return SleepDecoder.groupNights(listOf(SleepStageSpan(start, start + minutes * 60_000L, SleepStage.LIGHT)), zone).single()
+        }
+        return listOf(night(5, 23, 412), night(4, 23, 498), night(2, 22, 365)) + fakeNight()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun sleepDark() = capture("sleep_dark") {
+        Framed(Routes.SLEEP) {
+            SleepContent(sleepWeek(), canSync = true, isSyncing = false, onSync = {}, onBack = {}, today = today)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun sleepLightGrape() = capture("sleep_light_grape", themeMode = ThemeMode.LIGHT, accent = Accent.GRAPE) {
+        Framed(Routes.SLEEP) {
+            SleepContent(sleepWeek(), canSync = true, isSyncing = false, onSync = {}, onBack = {}, today = today)
         }
     }
 

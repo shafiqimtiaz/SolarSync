@@ -103,6 +103,20 @@ class DashboardViewModel @Inject constructor(
         .flatMapLatest { repository.observeDailySummary(it) }
         .stateIn(viewModelScope, WhileUiSubscribed, null)
 
+    /** The days on Today's strip (today and the five before) that have any steps or heart readings. */
+    val daysWithData: StateFlow<Set<LocalDate>> = today
+        .flatMapLatest { t ->
+            val from = t.minusDays(DAY_STRIP_DAYS - 1L).startMillis()
+            combine(repository.getStepRange(from, t.endMillis()), repository.getHeartRateRange(from, t.endMillis())) { steps, heart ->
+                val zone = java.time.ZoneId.systemDefault()
+                (steps.filter { it.steps > 0 }.map { it.timestamp } + heart.map { it.timestamp })
+                    .mapTo(HashSet()) { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+            }
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, WhileUiSubscribed, emptySet())
+
     val todayWorkouts: StateFlow<List<WorkoutEntity>> = selectedDate
         .flatMapLatest { repository.observeWorkoutsBetween(it.startMillis(), it.endMillis()) }
         .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
@@ -119,5 +133,6 @@ class DashboardViewModel @Inject constructor(
     private companion object {
         const val READINGS_THROTTLE_MS = 1_000L
         const val STATS_REFRESH_MS = 60_000L
+        const val DAY_STRIP_DAYS = 6
     }
 }
