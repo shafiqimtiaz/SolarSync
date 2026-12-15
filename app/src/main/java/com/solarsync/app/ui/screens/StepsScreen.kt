@@ -154,6 +154,7 @@ private fun LazyListScope.dayItems(
             }
         }
     }
+    if (steps.isNotEmpty()) item(key = "sitting", contentType = "card") { SittingStreakCard(steps, currentHour) }
     item(key = "distance", contentType = "card") { DistanceCaloriesRow(total, state) }
     if (steps.isNotEmpty()) {
         listCardItems(
@@ -280,6 +281,37 @@ private fun DistanceCaloriesRow(steps: Int, state: StepsUiState) {
             Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text("How are these estimated?", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** Waking hours the sitting streak looks at: hourly steps are all there is, so a fixed day stands in for wake and bed. */
+private const val SIT_FROM_HOUR = 7
+private const val SIT_TO_HOUR = 22
+
+/** Today's longest run of waking hours with almost no steps, up to the hour now under way. */
+@Composable
+private fun SittingStreakCard(rows: List<com.solarsync.app.data.entity.StepEntity>, currentHour: Int) {
+    val spot = LocalSpotlight.current
+    val streak = remember(rows, currentHour) {
+        val byHour = rows.groupBy { it.hour }.mapValues { (_, r) -> r.sumOf { it.steps } }
+        longestSittingStreak(byHour, SIT_FROM_HOUR, minOf(currentHour, SIT_TO_HOUR))
+    }
+    val is24h = LocalIs24Hour.current
+    SpotCard("Longest sitting streak", Modifier.fillMaxWidth()) {
+        if (streak == null) {
+            SpotValue("None")
+            Text(
+                "No two waking hours in a row under 100 steps today.",
+                style = SpotType.label, color = spot.muted
+            )
+        } else {
+            SpotValue("${streak.hours} h", "${hourLabel(streak.startHour, is24h)}–${hourLabel(streak.startHour + streak.hours, is24h)}")
+            Text(
+                "Hours under 100 steps in a row, counted from ${hourLabel(SIT_FROM_HOUR, is24h)} to ${hourLabel(SIT_TO_HOUR, is24h)}. " +
+                    "A short walk each hour breaks it up.",
+                style = SpotType.label, color = spot.muted
+            )
         }
     }
 }
