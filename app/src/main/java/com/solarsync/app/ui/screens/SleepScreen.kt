@@ -2,6 +2,9 @@ package com.solarsync.app.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,10 +25,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.solarsync.app.domain.SLEEP_GOAL_MIN
 import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.SleepStage
+import com.solarsync.app.domain.SLEEP_TAGS
+import com.solarsync.app.domain.TagEffect
+import com.solarsync.app.domain.bodyClock
+import com.solarsync.app.domain.tagEffects
+import com.solarsync.app.domain.sleepDebt
 import com.solarsync.app.ui.LocalIs24Hour
 import com.solarsync.app.ui.clockFormat
 import com.solarsync.app.ui.components.*
@@ -35,15 +45,13 @@ import com.solarsync.app.ui.theme.sleepStage
 import com.solarsync.app.viewmodel.SleepViewModel
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
 private const val NIGHT_CHART_DAYS = 7
-
-/** There is no sleep-goal setting yet; eight hours, as the chart has always been scaled to. */
-internal const val SLEEP_GOAL_MIN = 8 * 60
 
 /** Top to bottom on the hypnogram: lightest sleep up, deepest down. */
 private val HYPNOGRAM_ROWS = listOf(SleepStage.AWAKE, SleepStage.REM, SleepStage.LIGHT, SleepStage.DEEP)
@@ -77,8 +85,11 @@ fun SleepScreen(
     val nights by viewModel.nights.collectAsStateWithLifecycle()
     val canSync by viewModel.canSync.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+    val tags by viewModel.tags.collectAsStateWithLifecycle()
     SleepContent(
         nights = nights,
+        tags = tags,
+        onToggleTag = viewModel::toggleTag,
         canSync = canSync,
         isSyncing = isSyncing,
         onSync = viewModel::sync,
@@ -89,6 +100,8 @@ fun SleepScreen(
 @Composable
 fun SleepContent(
     nights: List<SleepNight>,
+    tags: Map<LocalDate, Set<String>> = emptyMap(),
+    onToggleTag: (LocalDate, String) -> Unit = { _, _ -> },
     canSync: Boolean,
     isSyncing: Boolean,
     onSync: () -> Unit,
@@ -125,6 +138,11 @@ fun SleepContent(
                 item(key = "stages", contentType = "stages") { StageGrid(last) }
             }
             item(key = "week", contentType = "card") { WeekCard(nights, today) }
+            if (nights.isNotEmpty()) {
+                item(key = "clock", contentType = "card") { BodyClockCard(nights, today) }
+                item(key = "tags", contentType = "card") { TagNightCard(nights.last(), tags[nights.last().date].orEmpty(), onToggleTag) }
+                item(key = "experiments", contentType = "card") { ExperimentsCard(nights, tags) }
+            }
         }
         }
     }
@@ -279,10 +297,22 @@ private fun WeekCard(nights: List<SleepNight>, today: LocalDate) {
         Modifier.fillMaxWidth(),
         trailing = { Text("Goal ${SLEEP_GOAL_MIN / 60}h", style = SpotType.foot, color = spot.muted) }
     ) {
-        if (recorded.isEmpty()) {
-            SpotValue("–", "no nights yet")
-        } else {
-            SpotValue(shortDuration(recorded.sum() / recorded.size), "average of ${recorded.size} night${if (recorded.size == 1) "" else "s"}")
+        val debt = remember(nights, today) { sleepDebt(nights, today) }
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Average", style = SpotType.foot, color = spot.muted)
+                SpotValue(if (recorded.isEmpty()) "–" else shortDuration(recorded.sum() / recorded.size))
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Sleep debt", style = SpotType.foot, color = spot.muted)
+                SpotValue(
+                    when {
+                        debt.nights == 0 -> "–"
+                        debt.debtMin == 0 -> "None"
+                        else -> shortDuration(debt.debtMin)
+                    }
+                )
+            }
         }
         Spacer(Modifier.height(16.dp))
         Canvas(Modifier.fillMaxWidth().height(110.dp).semantics { contentDescription = description }) {
@@ -332,5 +362,202 @@ private fun WeekCard(nights: List<SleepNight>, today: LocalDate) {
                 }
             }
         }
+        if (debt.nights > 0) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                if (debt.debtMin == 0) "All ${debt.nights} recorded night${plural(debt.nights)} reached the goal."
+                else "Debt adds up each night's shortfall under the goal: about ${shortDuration(debt.debtMin / debt.nights)} a night " +
+                    "across ${debt.nights} recorded night${plural(debt.nights)}.",
+                style = SpotType.foot.copy(fontSize = 12.sp),
+                color = spot.muted
+            )
+        }
+    }
+}
+
+/** When you usually sleep, how much it moves, the weekend shift and a bedtime that fits the goal. */
+@Composable
+private fun BodyClockCard(nights: List<SleepNight>, today: LocalDate) {
+    val spot = LocalSpotlight.current
+    val clock = remember(nights, today) { bodyClock(nights, today) }
+    val format = clockFormat()
+    fun at(minutes: Int) = LocalTime.of(minutes / 60, minutes % 60).format(format)
+    SpotCard("Body clock", Modifier.fillMaxWidth(), trailing = { Text("Last 14 days", style = SpotType.foot, color = spot.muted) }) {
+        if (clock == null) {
+            Text("Needs 3 recorded nights in the last two weeks.", style = SpotType.label, color = spot.muted)
+            return@SpotCard
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            listOf("Bedtime" to at(clock.bedtimeMin), "Wake" to at(clock.wakeMin), "Drift" to "±${clock.driftMin}m").forEach { (label, value) ->
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = SpotType.foot, color = spot.muted, maxLines = 1)
+                    FitText(value, style = SpotType.value.copy(fontSize = 22.sp, lineHeight = 28.sp), color = spot.text)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        ClockTimeline(clock.bedtimeMin, clock.wakeMin, clock.driftMin, clock.suggestedBedtimeMin)
+        Spacer(Modifier.height(12.dp))
+        val shift = clock.weekendShiftMin
+        val lines = listOfNotNull(
+            when {
+                shift == null -> null
+                kotlin.math.abs(shift) < 20 -> "Weekends keep the same timing as weekdays."
+                shift > 0 -> "On weekends you sleep about ${shortDuration(shift)} later."
+                else -> "On weekends you sleep about ${shortDuration(-shift)} earlier."
+            },
+            "For ${SLEEP_GOAL_MIN / 60} h before your usual wake time, aim to be in bed by ${at(clock.suggestedBedtimeMin)}."
+        )
+        lines.forEachIndexed { i, line ->
+            if (i > 0) Spacer(Modifier.height(6.dp))
+            Text(line, style = SpotType.label, color = spot.muted)
+        }
+    }
+}
+
+private fun plural(n: Int) = if (n == 1) "" else "s"
+
+/** Tags for the latest night, so later nights can be compared with and without them. */
+@Composable
+private fun TagNightCard(night: SleepNight, tagged: Set<String>, onToggle: (LocalDate, String) -> Unit) {
+    val spot = LocalSpotlight.current
+    SpotCard("Tag this night", Modifier.fillMaxWidth()) {
+        Text("Anything that might have changed how you slept?", style = SpotType.label, color = spot.muted)
+        Spacer(Modifier.height(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SLEEP_TAGS.forEach { tag ->
+                val on = tag in tagged
+                Box(
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 40.dp)
+                        .clip(CircleShape)
+                        .background(if (on) spot.selected else spot.tile)
+                        .toggleable(value = on, role = Role.Checkbox, onValueChange = { onToggle(night.date, tag) })
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (on) "✓ $tag" else tag,
+                        style = SpotType.strong,
+                        color = if (on) spot.onSelected else spot.text,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** How tagged nights compare with the others, once there are enough of both. */
+@Composable
+private fun ExperimentsCard(nights: List<SleepNight>, tags: Map<LocalDate, Set<String>>) {
+    val spot = LocalSpotlight.current
+    val effects = remember(nights, tags) { tagEffects(nights, tags) }
+    SpotCard("Experiments", Modifier.fillMaxWidth(), trailing = { Text("Last 30 days", style = SpotType.foot, color = spot.muted) }) {
+        if (effects.isEmpty()) {
+            Text(
+                "Tag a few nights above. After ${TagEffect.MIN_COMPARE_NIGHTS} tagged and ${TagEffect.MIN_COMPARE_NIGHTS} untagged nights, " +
+                    "this shows how each tag goes with your sleep.",
+                style = SpotType.label, color = spot.muted
+            )
+            return@SpotCard
+        }
+        effects.forEachIndexed { i, e ->
+            if (i > 0) Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                Column(Modifier.weight(1f)) {
+                    Text(e.tag, style = SpotType.strong.copy(fontSize = 15.sp), color = spot.text, maxLines = 1)
+                    Text(
+                        if (e.comparable) {
+                            "${shortDuration(e.taggedAvgMin)} on ${e.taggedNights} tagged nights, ${shortDuration(e.otherAvgMin)} on ${e.otherNights} others"
+                        } else {
+                            val more = (TagEffect.MIN_COMPARE_NIGHTS - e.taggedNights).coerceAtLeast(0)
+                            if (more > 0) "Tag $more more night${plural(more)} to compare"
+                            else "Needs ${TagEffect.MIN_COMPARE_NIGHTS} untagged nights to compare"
+                        },
+                        style = SpotType.foot.copy(fontSize = 12.sp),
+                        color = spot.muted
+                    )
+                }
+                if (!e.comparable) {
+                    val have = minOf(e.taggedNights, TagEffect.MIN_COMPARE_NIGHTS)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        repeat(TagEffect.MIN_COMPARE_NIGHTS) { i ->
+                            Box(
+                                Modifier.size(width = 6.dp, height = 22.dp).clip(CircleShape)
+                                    .background(if (i < have) spot.accentInk else spot.tile)
+                            )
+                        }
+                    }
+                }
+                if (e.comparable) {
+                    val d = e.differenceMin
+                    Text(
+                        when {
+                            kotlin.math.abs(d) < 10 -> "No change"
+                            d > 0 -> "+${shortDuration(d)}"
+                            else -> "−${shortDuration(-d)}"
+                        },
+                        style = SpotType.strong,
+                        color = spot.text,
+                        maxLines = 1,
+                        modifier = Modifier.clip(CircleShape).background(spot.tile).padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Averages of time asleep; they show a pattern, not a cause.", style = SpotType.foot, color = spot.muted)
+    }
+}
+
+/** Minutes after midnight on an axis that runs from noon to noon, so a night is one unbroken stretch. */
+private fun noonAxis(minutes: Int): Int = if (minutes < 12 * 60) minutes + 24 * 60 else minutes
+
+private const val AXIS_FROM = 18 * 60
+private const val AXIS_TO = 36 * 60
+
+/**
+ * The usual night on an 18:00 to 12:00 line: the sleep window, a faint band for how far it drifts, and a tick
+ * at the suggested bedtime.
+ */
+@Composable
+private fun ClockTimeline(bedMin: Int, wakeMin: Int, driftMin: Int, suggestedMin: Int) {
+    val spot = LocalSpotlight.current
+    val is24h = LocalIs24Hour.current
+    val measurer = rememberTextMeasurer()
+    val tickStyle = SpotType.foot.copy(color = spot.muted)
+    val window = spot.sleepStage(SleepStage.LIGHT)
+    val format = clockFormat()
+    fun at(m: Int) = LocalTime.of(m / 60, m % 60).format(format)
+    val description = "Usual sleep from ${at(bedMin)} to ${at(wakeMin)}, give or take $driftMin minutes; suggested bedtime ${at(suggestedMin)}"
+    Canvas(Modifier.fillMaxWidth().height(52.dp).semantics { contentDescription = description }) {
+        fun x(m: Int) = size.width * ((noonAxis(m) - AXIS_FROM).toFloat() / (AXIS_TO - AXIS_FROM)).coerceIn(0f, 1f)
+        val trackH = 12.dp.toPx()
+        val top = 8.dp.toPx()
+        val r = CornerRadius(trackH / 2, trackH / 2)
+        drawRoundRect(spot.tile, Offset(0f, top), Size(size.width, trackH), r)
+        val bed = x(bedMin)
+        val wake = x(wakeMin)
+        val driftPx = size.width * driftMin / (AXIS_TO - AXIS_FROM).toFloat()
+        drawRoundRect(window.copy(alpha = 0.35f), Offset((bed - driftPx).coerceAtLeast(0f), top), Size((wake - bed + 2 * driftPx).coerceAtMost(size.width), trackH), r)
+        drawRoundRect(window, Offset(bed, top), Size((wake - bed).coerceAtLeast(trackH), trackH), r)
+        val tick = x(suggestedMin)
+        drawRoundRect(spot.text, Offset(tick - 1.5.dp.toPx(), top - 5.dp.toPx()), Size(3.dp.toPx(), trackH + 10.dp.toPx()), CornerRadius(2.dp.toPx()))
+        listOf(18, 0, 6, 12).forEach { h ->
+            val layout = measurer.measure(hourLabel(h, is24h), tickStyle)
+            val cx = x(h * 60).let { if (h == 12) size.width else it }
+            val lx = (cx - layout.size.width / 2f).coerceIn(0f, size.width - layout.size.width)
+            drawText(layout, topLeft = Offset(lx, top + trackH + 10.dp.toPx()))
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(window))
+        Text(" Usual sleep", style = SpotType.foot, color = spot.muted)
+        Spacer(Modifier.width(14.dp))
+        Box(Modifier.size(width = 3.dp, height = 12.dp).clip(CircleShape).background(spot.text))
+        Text("  Suggested bedtime", style = SpotType.foot, color = spot.muted)
     }
 }

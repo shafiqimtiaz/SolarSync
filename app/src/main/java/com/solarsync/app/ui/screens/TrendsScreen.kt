@@ -29,6 +29,14 @@ import com.solarsync.app.ui.theme.ActiveColor
 import com.solarsync.app.ui.theme.HeartColor
 import com.solarsync.app.ui.theme.SleepColor
 import com.solarsync.app.ui.theme.StepsColor
+import com.solarsync.app.ui.theme.LocalSpotlight
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
 import com.solarsync.app.viewmodel.InsightsUiState
 import com.solarsync.app.viewmodel.InsightsViewModel
 import com.solarsync.app.viewmodel.TrendsViewModel
@@ -50,8 +58,10 @@ fun TrendsScreen(
     val month by viewModel.month.collectAsStateWithLifecycle()
     val goal by viewModel.stepGoal.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
+    val nights by viewModel.nights.collectAsStateWithLifecycle()
 
     TrendsContent(
+        nights = nights,
         dailySummaries = dailySummaries,
         allTimeStats = allTimeStats,
         month = month,
@@ -77,11 +87,15 @@ fun TrendsContent(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
-    insights: InsightsUiState = InsightsUiState()
+    insights: InsightsUiState = InsightsUiState(),
+    nights: List<SleepNight> = emptyList()
 ) {
     var listOpen by rememberSaveable { mutableStateOf(false) }
     val comparison = remember(dailySummaries, today) { compareWeeks(dailySummaries, today) }
     val recent = remember(dailySummaries) { dailySummaries.sortedBy { it.date }.takeLast(CHART_DAYS) }
+    val stepsByDate = remember(dailySummaries) {
+        dailySummaries.mapNotNull { s -> parseDate(s.date)?.let { it to s.totalSteps } }.toMap()
+    }
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Trends",
@@ -114,7 +128,9 @@ fun TrendsContent(
                         )
                     )
                 }
+                item(key = "story", contentType = "card") { WeeklyStoryCard(stepsByDate, nights, today, goal) }
                 item(key = "weekly", contentType = "card") { WeeklyReport(comparison) }
+                item(key = "off-pattern", contentType = "card") { OffPatternCard(stepsByDate, nights, today, onDayClick) }
                 item(key = "month", contentType = "card") {
                     MonthCard(
                         month = month,
@@ -286,3 +302,78 @@ private fun dayLabel(date: String): String = parseDate(date)?.dayOfMonth?.toStri
 
 private fun longDate(date: String): String =
     parseDate(date)?.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)) ?: date
+
+/** The week in a few plain sentences: a lead line, then the rest as short bullets. */
+@Composable
+private fun WeeklyStoryCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>, today: LocalDate, goal: Int) {
+    val spot = LocalSpotlight.current
+    val story = remember(steps, nights, today, goal) { weeklyStory(steps, nights, today, goal) }
+    val from = today.minusDays(6)
+    val range = "${from.format(STORY_DATE)} – ${today.format(STORY_DATE)}"
+    SpotCard(
+        if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) "Sunday recap" else "Your week so far",
+        Modifier.fillMaxWidth(),
+        trailing = { Text(range, style = SpotType.foot, color = spot.muted) }
+    ) {
+        Spacer(Modifier.height(2.dp))
+        story.firstOrNull()?.let {
+            Text(it, style = SpotType.value.copy(fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = 0.sp), color = spot.text)
+        }
+        story.drop(1).forEach { line ->
+            Spacer(Modifier.height(10.dp))
+            Row {
+                Box(Modifier.padding(top = 7.dp).size(6.dp).clip(CircleShape).background(spot.accentInk))
+                Spacer(Modifier.width(10.dp))
+                Text(line, style = MaterialTheme.typography.bodyMedium, color = spot.muted)
+            }
+        }
+    }
+}
+
+private val STORY_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
+
+/** Recent days that were far from the usual: few or many steps, a short night, a late bedtime. */
+@Composable
+private fun OffPatternCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>, today: LocalDate, onDayClick: (LocalDate) -> Unit) {
+    val spot = LocalSpotlight.current
+    val days = remember(steps, nights, today) { offPatternDays(steps, nights, today) }
+    SpotCard(
+        "Off-pattern days",
+        Modifier.fillMaxWidth(),
+        trailing = { Text(if (days.isEmpty()) "Last 7 days" else "${days.size} this week", style = SpotType.foot, color = spot.muted) }
+    ) {
+        if (days.isEmpty()) {
+            Text(
+                "Nothing unusual this week. Each day is compared with your last four weeks once a week of data is in.",
+                style = SpotType.label, color = spot.muted
+            )
+            return@SpotCard
+        }
+        days.forEach { day ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClickLabel = "Open day") { onDayClick(day.date) }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(spot.tile), contentAlignment = Alignment.Center) {
+                    Text(day.date.dayOfMonth.toString(), style = SpotType.strong.copy(fontSize = 16.sp), color = spot.text)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        day.date.format(DateTimeFormatter.ofPattern("EEEE", Locale.getDefault())),
+                        style = SpotType.strong.copy(fontSize = 15.sp),
+                        color = spot.text
+                    )
+                    day.reasons.forEach { reason ->
+                        Text(reason.replaceFirstChar { it.uppercase() }, style = SpotType.foot.copy(fontSize = 12.sp), color = spot.muted)
+                    }
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = spot.muted)
+            }
+        }
+    }
+}

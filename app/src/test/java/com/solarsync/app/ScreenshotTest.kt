@@ -598,7 +598,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h3200dp-xxhdpi")
     fun trends() = capture("trends") {
         Framed(Routes.TRENDS) {
             TrendsContent(
@@ -609,7 +609,8 @@ class ScreenshotTest {
                 onMonthChange = {}, onDayClick = {},
                 onBack = null,
                 today = today,
-                insights = insightsState()
+                insights = insightsState(),
+                nights = sleepWeek()
             )
         }
     }
@@ -721,6 +722,16 @@ class ScreenshotTest {
     fun sleepDark() = capture("sleep_dark") {
         Framed(Routes.SLEEP) {
             SleepContent(sleepWeek(), canSync = true, isSyncing = false, onSync = {}, onBack = {}, today = today)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h2600dp-xxhdpi")
+    fun sleepInsights() = capture("sleep_insights") {
+        val nights = sleepWeek()
+        val tags = mapOf(today to setOf("Late coffee"), today.minusDays(2) to setOf("Late coffee", "Workout"))
+        Framed(Routes.SLEEP) {
+            SleepContent(nights, tags = tags, canSync = true, isSyncing = false, onSync = {}, onBack = {}, today = today)
         }
     }
 

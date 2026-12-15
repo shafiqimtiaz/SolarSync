@@ -17,6 +17,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -154,6 +160,7 @@ private fun LazyListScope.dayItems(
             }
         }
     }
+    if (steps.isNotEmpty()) item(key = "sitting", contentType = "card") { SittingStreakCard(steps, currentHour) }
     item(key = "distance", contentType = "card") { DistanceCaloriesRow(total, state) }
     if (steps.isNotEmpty()) {
         listCardItems(
@@ -281,5 +288,64 @@ private fun DistanceCaloriesRow(steps: Int, state: StepsUiState) {
             Spacer(Modifier.width(6.dp))
             Text("How are these estimated?", style = MaterialTheme.typography.labelLarge)
         }
+    }
+}
+
+/** Waking hours the sitting streak looks at: hourly steps are all there is, so a fixed day stands in for wake and bed. */
+private const val SIT_FROM_HOUR = 7
+private const val SIT_TO_HOUR = 22
+
+/** Today's longest run of waking hours with almost no steps, up to the hour now under way. */
+@Composable
+private fun SittingStreakCard(rows: List<com.solarsync.app.data.entity.StepEntity>, currentHour: Int) {
+    val spot = LocalSpotlight.current
+    val streak = remember(rows, currentHour) {
+        val byHour = rows.groupBy { it.hour }.mapValues { (_, r) -> r.sumOf { it.steps } }
+        longestSittingStreak(byHour, SIT_FROM_HOUR, minOf(currentHour, SIT_TO_HOUR))
+    }
+    val is24h = LocalIs24Hour.current
+    val byHour = remember(rows) { rows.groupBy { it.hour }.mapValues { (_, r) -> r.sumOf { it.steps } } }
+    SpotCard("Longest sitting streak", Modifier.fillMaxWidth()) {
+        if (streak == null) {
+            SpotValue("None")
+        } else {
+            SpotValue("${streak.hours} h", "${hourLabel(streak.startHour, is24h)}–${hourLabel(streak.startHour + streak.hours, is24h)}")
+        }
+        Spacer(Modifier.height(14.dp))
+        // One capsule per waking hour: the streak in the accent, other quiet hours dim, active hours and the
+        // hours still to come as empty track.
+        Row(
+            Modifier.fillMaxWidth().height(28.dp).semantics {
+                contentDescription = streak?.let { "Sitting streak from ${hourLabel(it.startHour, is24h)} for ${it.hours} hours" } ?: "No sitting streak"
+            },
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            (SIT_FROM_HOUR until SIT_TO_HOUR).forEach { h ->
+                val inStreak = streak != null && h in streak.startHour until streak.startHour + streak.hours
+                val past = h < currentHour
+                val quiet = past && (byHour[h] ?: 0) < 100
+                val shape = CircleShape
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(shape).then(
+                        when {
+                            inStreak -> Modifier.background(spot.accentInk)
+                            quiet -> Modifier.background(spot.muted.copy(alpha = 0.5f))
+                            past -> Modifier.background(spot.tile)
+                            else -> Modifier.border(1.dp, spot.tile, shape)
+                        }
+                    )
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Text(hourLabel(SIT_FROM_HOUR, is24h), style = SpotType.foot, color = spot.muted, modifier = Modifier.weight(1f))
+            Text(hourLabel(SIT_TO_HOUR, is24h), style = SpotType.foot, color = spot.muted)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Hours in a row under 100 steps. A short walk each hour breaks it up.",
+            style = SpotType.label, color = spot.muted
+        )
     }
 }
