@@ -264,6 +264,7 @@ class ScreenshotTest {
             onNavigateToHeartRate = {}, onNavigateToSteps = {}, onNavigateToWorkouts = {}, onNavigateToSettings = {}, onNavigateToDebug = {},
             hour = hour,
             today = today,
+            daysWithData = if (withData) setOf(0L, 1L, 3L, 4L).map { today.minusDays(it) }.toSet() else emptySet(),
             showHealthBanner = healthBanner,
             alarms = alarms
         )

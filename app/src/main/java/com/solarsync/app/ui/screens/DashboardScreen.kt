@@ -114,6 +114,7 @@ fun DashboardScreen(
     val lastSyncMs by viewModel.lastSyncMs.collectAsStateWithLifecycle()
     val alarms by viewModel.alarms.collectAsStateWithLifecycle()
     val nights by viewModel.nights.collectAsStateWithLifecycle()
+    val daysWithData by viewModel.daysWithData.collectAsStateWithLifecycle()
 
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
@@ -150,6 +151,7 @@ fun DashboardScreen(
         today = today,
         date = selectedDate,
         onSelectDate = viewModel::selectDate,
+        daysWithData = daysWithData,
         workouts = workouts,
         stepGoal = stepGoal,
         heightCm = heightCm,
@@ -206,6 +208,7 @@ private class Home(
     val onWatchClick: () -> Unit,
     val watchMenu: @Composable () -> Unit,
     val onSelectDate: (LocalDate) -> Unit,
+    val daysWithData: Set<LocalDate>,
     val onHeart: () -> Unit,
     val onSteps: () -> Unit,
     val onWorkouts: () -> Unit,
@@ -242,6 +245,8 @@ fun DashboardContent(
     /** The day shown; [today] unless one was picked. */
     date: LocalDate = today,
     onSelectDate: (LocalDate) -> Unit = {},
+    /** Days on the strip that have synced data; they get a dot. */
+    daysWithData: Set<LocalDate> = emptySet(),
     stepGoal: Int = 8000,
     restingHeartRate: Int = 0,
     heart: List<HeartRateEntity> = emptyList(),
@@ -322,6 +327,7 @@ fun DashboardContent(
             }
         },
         onSelectDate = onSelectDate,
+        daysWithData = daysWithData,
         onHeart = onNavigateToHeartRate,
         onSteps = onNavigateToSteps,
         onWorkouts = onNavigateToWorkouts,
@@ -470,6 +476,7 @@ private fun LazyListScope.spotlightHeader(home: Home) {
             (5 downTo 0).forEach { back ->
                 val day = home.today.minusDays(back.toLong())
                 val selected = day == home.date
+                val hasData = day in home.daysWithData
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -477,7 +484,7 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                         .clip(RoundedCornerShape(18.dp))
                         .background(if (selected) spot.selected else spot.chip)
                         .selectable(selected = selected, role = Role.Tab, onClick = { home.onSelectDate(day) })
-                        .semantics { contentDescription = FULL_DATE.format(day) }
+                        .semantics { contentDescription = FULL_DATE.format(day) + if (hasData) ", has data" else ", no data" }
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
@@ -492,6 +499,19 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                         "${day.dayOfMonth}",
                         style = homeText(18, FontWeight.Bold),
                         color = if (selected) spot.onSelected else spot.text
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    !hasData -> Color.Transparent
+                                    selected -> spot.onSelected
+                                    else -> spot.accentInk
+                                }
+                            )
                     )
                 }
             }
