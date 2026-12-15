@@ -47,7 +47,9 @@ import com.solarsync.app.health.AutostartHelp
 import com.solarsync.app.health.HealthId
 import com.solarsync.app.health.HealthItem
 import com.solarsync.app.health.HealthStatus
+import com.solarsync.app.ble.AckState
 import com.solarsync.app.ble.Gender
+import com.solarsync.app.ble.WatchSetting
 import com.solarsync.app.viewmodel.DayDetailUiState
 import com.solarsync.app.viewmodel.HeartUiState
 import com.solarsync.app.viewmodel.StepsUiState
@@ -792,10 +794,18 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
-    fun settingsWatchAlerts() = capture("settings_watch_alerts") {
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
+    fun settingsWatch() = capture("settings_watch") {
         SettingsContent(
-            settingsState.copy(hrHighAlert = 150, hrLowAlert = 50, lostWarning = true),
+            settingsState.copy(
+                hrHighAlert = 150, hrLowAlert = 50, lostWarning = true, sedentaryEnabled = true,
+                watchIsLs05 = true, watchConnected = true,
+                watchAcks = mapOf(
+                    WatchSetting.PROFILE to AckState.CONFIRMED, WatchSetting.DISPLAY to AckState.CONFIRMED,
+                    WatchSetting.HEART_RATE to AckState.CONFIRMED, WatchSetting.SEDENTARY to AckState.NO_REPLY,
+                    WatchSetting.DND to AckState.CONFIRMED
+                )
+            ),
             object : SettingsActions {}, fakeApps, onBack = {},
             listState = rememberLazyListState(initialFirstVisibleItemIndex = 3)
         )

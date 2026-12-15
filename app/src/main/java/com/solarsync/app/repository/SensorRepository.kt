@@ -80,6 +80,7 @@ class SensorRepository @Inject constructor(
     val silentMode = connectionManager.silentMode
     val firmwareVersion = connectionManager.firmwareVersion
     val watchModel = connectionManager.watchModel
+    val settingAcks = connectionManager.settingAcks
     val bindState = connectionManager.bindState
     val watchFaceInfo = connectionManager.watchFaceInfo
     val watchFaceChosen = connectionManager.chosenFace
@@ -239,7 +240,7 @@ class SensorRepository @Inject constructor(
             }.collectLatest { pending -> if (pending != null) pushSettings(pending.first, pending.second) }
         }
 
-        // LS05-1 alarms and language: sent once the bind is accepted on each connection, and again on every change.
+        // LS05-1 alarms: sent once the bind is accepted on each connection, and again on every change.
         scope.launch {
             combine(connected, bound, settings.alarms.debounce(SETTINGS_DEBOUNCE_MS)) { c, b, alarms -> (c && b) to alarms }
                 .collectLatest { (ready, alarms) -> if (ready) pushAlarms(alarms) }
@@ -261,10 +262,6 @@ class SensorRepository @Inject constructor(
             }.collectLatest { q ->
                 if (q != null) connectionManager.setWatchDoNotDisturb(q.first, q.second / 60, q.second % 60, q.third / 60, q.third % 60)
             }
-        }
-        scope.launch {
-            combine(connected, bound, settings.watchLanguage) { c, b, language -> if (c && b) language else null }
-                .collectLatest { language -> if (language != null) connectionManager.setLanguage(language) }
         }
     }
 

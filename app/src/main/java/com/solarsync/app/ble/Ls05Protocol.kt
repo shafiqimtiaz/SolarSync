@@ -112,7 +112,7 @@ object Ls05WeatherType {
     const val UNKNOWN = 0
 }
 
-/** Language ids for 0x25 (sent, no visible effect observed yet). */
+/** Language ids, sent in byte 16 of the 0x05 user profile. */
 object Ls05Language {
     const val CHINESE = 1
     const val ENGLISH = 2
@@ -717,11 +717,6 @@ object Ls05Protocol {
             )
         )
     }
-
-    // ---- Language (0x25): sent, no visible effect observed yet ----
-
-    fun buildLanguage(languageId: Int): ByteArray =
-        byteArrayOf(CMD_LANGUAGE.toByte(), 0xAB.toByte(), languageId.toByte())
 
     // ---- Music keys from the watch (0x12) ----
 

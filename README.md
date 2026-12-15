@@ -48,10 +48,14 @@ before sending anything model-specific, and LS02 code runs only for an LS02 watc
 | `0x06` | W | Alarm (3 slots, set / disable) and find-my-watch (ring / stop) |
 | `0x0E` | R | Camera shutter key from the watch (`0e 02`); the app's camera screen takes the photo |
 | `0x1A` | W/R | Watch-face query (240x240, 1 MiB max) and upload (packets on 6101, `HSWT` face files) |
-| `0x25` | W | Language (sent, no visible effect observed yet) |
+| `0x05` | W | User profile (19 bytes): height, weight, screen-on time, step goal, raise to wake, heart-rate alerts, age, sex, disconnect alert, language (byte 16), units. The watch's language is set here; the separate `25 ab <id>` command had no effect and is not sent. |
 | `0x12` | R | Music keys from the watch (play/pause, next, previous, volume up/down, find phone) |
 | `0x14` | W | Sit-too-long reminder (`14 <on> <intervalMin> … <start> <end> <skipLunch>`) |
 | `0x15` | W | Do Not Disturb window (`15 00 <startH> <startM> <endH> <endM> <on>`), sent from the app's quiet hours |
+
+Settings with no tested source (`0x01`, `0x05`, `18 01`/`18 02`, `0x14`, `0x15`) are checked on each send: the
+watch echoes the command byte on 6002, the app waits 2 s for it, sends once more without one, and Settings shows
+"Set on watch" or "didn't confirm" for them. Alarms always repeat every day (`0x7f`), the only repeat confirmed.
 
 Dangerous commands `0x07 0x00` (factory reset) and `0x17 0x11` (power off) are never
 sent. The Debug screen's "Send raw" refuses them too, along with any bind (`0x20`) that

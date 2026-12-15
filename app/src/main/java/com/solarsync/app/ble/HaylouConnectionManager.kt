@@ -163,7 +163,13 @@ class HaylouConnectionManager(private val context: Context) {
     init {
         scope.launch { for (packet in incomingRawPackets) _rawPackets.emit(packet) }
         scope.launch { for (event in incomingSensorData) _sensorData.emit(event) }
+        // A confirmation only means something for the current connection.
+        scope.launch { _connectionState.collect { if (it !is ConnectionState.Connected) acks.reset() } }
     }
+
+    private val acks = SettingAcks(scope)
+    /** Whether the LS05-1 echoed each setting the app sent on this connection. */
+    val settingAcks: StateFlow<Map<WatchSetting, AckState>> = acks.state
 
     @Volatile private var stepHistoryJob: Job? = null
     @Volatile private var stepHistoryJobDays = 0
@@ -828,6 +834,7 @@ class HaylouConnectionManager(private val context: Context) {
         if (_watchModel.value == WatchModel.LS05_1 && charUuid == CHAR_DATA_NOTIFY && (data[0].toInt() and 0xFF) == Ls05Protocol.CMD_STEP_HISTORY) {
             stepHistoryEvents.trySend(data.size >= 2 && (data[1].toInt() and 0xFF) == 0xFD)
         }
+        if (_watchModel.value == WatchModel.LS05_1 && charUuid == CHAR_DATA_NOTIFY) acks.onFrame(data)
 
         // Route by watch model AND characteristic. LS05-1 speaks on 6001/6002, plus sleep frames on 6102;
         // 33f2 on an LS05-1 is a config blob, never a command reply. LS02 speaks on
@@ -1066,10 +1073,9 @@ class HaylouConnectionManager(private val context: Context) {
     /** Auto heart-rate monitoring (`18 01`/`18 02`): on 6001 for both models. */
     fun setHeartRateMonitoring(enabled: Boolean) {
         when (_watchModel.value) {
-            WatchModel.LS05_1 -> writeToData(
-                Ls05Protocol.buildHeartRateAuto(enabled), "heart-rate monitoring",
-                Ls05Protocol.maxPayloadBytes(negotiatedMtu)
-            )
+            WatchModel.LS05_1 -> acks.send(WatchSetting.HEART_RATE) {
+                writeToData(Ls05Protocol.buildHeartRateAuto(enabled), "heart-rate monitoring", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+            }
             WatchModel.LS02 -> writeToData(LsProtocol.buildHeartRateMonitoring(enabled), "heart-rate monitoring")
             WatchModel.UNKNOWN -> debugLog.info("setHeartRateMonitoring() refused - watch model unknown")
         }
@@ -1078,10 +1084,9 @@ class HaylouConnectionManager(private val context: Context) {
     /** Display format (0x01): units and 12/24 h. Sent to 6001 on LS05-1, to the general characteristic on LS02. */
     fun setDisplayFormat(metric: Boolean, is24h: Boolean) {
         when (_watchModel.value) {
-            WatchModel.LS05_1 -> writeToData(
-                Ls05Protocol.buildDisplayFormat(metric, is24h), "display format",
-                Ls05Protocol.maxPayloadBytes(negotiatedMtu)
-            )
+            WatchModel.LS05_1 -> acks.send(WatchSetting.DISPLAY) {
+                writeToData(Ls05Protocol.buildDisplayFormat(metric, is24h), "display format", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
+            }
             WatchModel.LS02 -> writeToGeneral(LsProtocol.buildDisplayFormat(metric, is24h), "display format")
             WatchModel.UNKNOWN -> debugLog.info("setDisplayFormat() refused - watch model unknown")
         }
@@ -1097,13 +1102,13 @@ class HaylouConnectionManager(private val context: Context) {
         hrHigh: Int = 255, hrLow: Int = 0, lostWarning: Boolean = false
     ) {
         when (_watchModel.value) {
-            WatchModel.LS05_1 -> writeToData(
-                Ls05Protocol.buildUserProfile(
+            WatchModel.LS05_1 -> {
+                val profile = Ls05Protocol.buildUserProfile(
                     heightCm, weightKg, screenTimeoutSec, stepGoal, liftWrist, age,
                     gender == Gender.MALE, languageId, metric, hrHigh, hrLow, lostWarning
-                ),
-                "user profile", Ls05Protocol.maxPayloadBytes(negotiatedMtu)
-            )
+                )
+                acks.send(WatchSetting.PROFILE) { writeToData(profile, "user profile", Ls05Protocol.maxPayloadBytes(negotiatedMtu)) }
+            }
             WatchModel.LS02 -> writeToGeneral(
                 LsProtocol.buildUserInfo(heightCm, weightKg, screenTimeoutSec, stepGoal, liftWrist, age, gender), "user info"
             )
@@ -1176,10 +1181,8 @@ class HaylouConnectionManager(private val context: Context) {
             debugLog.info("setSedentaryReminder() ignored - watch is not LS05-1 (${_watchModel.value})")
             return
         }
-        writeToData(
-            Ls05Protocol.buildSedentaryReminder(enabled, intervalMin, startHour, startMinute, endHour, endMinute, skipLunch),
-            "sedentary reminder", Ls05Protocol.maxPayloadBytes(negotiatedMtu)
-        )
+        val frame = Ls05Protocol.buildSedentaryReminder(enabled, intervalMin, startHour, startMinute, endHour, endMinute, skipLunch)
+        acks.send(WatchSetting.SEDENTARY) { writeToData(frame, "sedentary reminder", Ls05Protocol.maxPayloadBytes(negotiatedMtu)) }
     }
 
     /** LS05-1 watch Do Not Disturb (0x15). */
@@ -1188,10 +1191,8 @@ class HaylouConnectionManager(private val context: Context) {
             debugLog.info("setWatchDoNotDisturb() ignored - watch is not LS05-1 (${_watchModel.value})")
             return
         }
-        writeToData(
-            Ls05Protocol.buildDoNotDisturb(enabled, startHour, startMinute, endHour, endMinute),
-            "watch do not disturb", Ls05Protocol.maxPayloadBytes(negotiatedMtu)
-        )
+        val frame = Ls05Protocol.buildDoNotDisturb(enabled, startHour, startMinute, endHour, endMinute)
+        acks.send(WatchSetting.DND) { writeToData(frame, "watch do not disturb", Ls05Protocol.maxPayloadBytes(negotiatedMtu)) }
     }
 
     /** LS05-1 watch-face query (0x1A 0x01). Reply lands in [watchFaceInfo]. */
@@ -1460,18 +1461,6 @@ class HaylouConnectionManager(private val context: Context) {
             }
         }
         return FaceSendOutcome.DONE
-    }
-
-    /** LS05-1 language (0x25). Sent, but no visible effect has been observed yet. */
-    fun setLanguage(languageId: Int) {
-        if (_watchModel.value != WatchModel.LS05_1) {
-            debugLog.info("setLanguage() ignored - watch is not LS05-1 (${_watchModel.value})")
-            return
-        }
-        writeToData(
-            Ls05Protocol.buildLanguage(languageId), "language",
-            Ls05Protocol.maxPayloadBytes(negotiatedMtu)
-        )
     }
 
     /**
