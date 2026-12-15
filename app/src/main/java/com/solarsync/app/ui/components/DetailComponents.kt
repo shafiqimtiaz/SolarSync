@@ -1,5 +1,6 @@
 package com.solarsync.app.ui.components
 
+import com.solarsync.app.ui.theme.LocalDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
@@ -119,7 +120,7 @@ private val LIST_SPACING = 16.dp
 
 @Composable
 private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val radius = 24.dp
+    val radius = if (LocalDarkTheme.current) 26.dp else 24.dp
     val shape = when (segment) {
         CardSegment.Header -> RoundedCornerShape(topStart = radius, topEnd = radius)
         CardSegment.Middle -> RectangleShape
@@ -127,7 +128,8 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
         CardSegment.Single -> RoundedCornerShape(radius)
     }
     val surface = MaterialTheme.colorScheme.surfaceContainer
-    val borderColor = MaterialTheme.colorScheme.outline
+    // Borderless like Today's cards: the edge is drawn in the card's own colour.
+    val borderColor = surface
     val closesCard = segment == CardSegment.Last || segment == CardSegment.Single
     Column(
         modifier = modifier

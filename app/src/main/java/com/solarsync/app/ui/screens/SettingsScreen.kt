@@ -1,5 +1,8 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.ui.theme.Daylight
+import com.solarsync.app.ui.theme.Spotlight
+import com.solarsync.app.ui.theme.LocalDarkTheme
 import android.Manifest
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.alpha
@@ -536,7 +539,12 @@ private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
                         .padding(if (chosen) 4.dp else 0.dp)
                         .clip(CircleShape)
                         .then(
-                            if (accent == Accent.SYSTEM) Modifier.background(SystemSwatch) else Modifier.background(accent.color)
+                            when (accent) {
+                                Accent.SYSTEM -> Modifier.background(SystemSwatch)
+                                // Sun is each design's own accent: Spotlight yellow, Daylight orange.
+                                Accent.SUN -> Modifier.background(if (LocalDarkTheme.current) Spotlight.Yellow else Daylight.Orange)
+                                else -> Modifier.background(accent.color)
+                            }
                         )
                         .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(accent) })
                         .semantics { contentDescription = "${accent.label} accent" },
@@ -835,6 +843,7 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
     SettingsCard(
         "Health Connect",
@@ -863,7 +872,7 @@ private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
             }
         }
         if (ui.busy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
+            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
         }
         ui.message?.let { text ->
             Text(

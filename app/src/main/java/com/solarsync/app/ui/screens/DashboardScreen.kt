@@ -1,5 +1,11 @@
 package com.solarsync.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -525,7 +531,15 @@ private fun LazyListScope.spotlightHeader(home: Home) {
 }
 
 private fun LazyListScope.spotlightCards(home: Home) {
-    item(key = "spot-hero") { SpotlightHero(home, Modifier.padding(horizontal = 18.dp).padding(top = 12.dp).riseIn(0)) }
+    item(key = "spot-hero") {
+        // Picking another day crossfades the hero on the expressive effects spring.
+        Crossfade(
+            targetState = home.date,
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+            label = "day",
+            modifier = Modifier.padding(horizontal = 18.dp).padding(top = 12.dp).riseIn(0)
+        ) { SpotlightHero(home) }
+    }
     item(key = "spot-grid") {
         Row(
             modifier = Modifier
@@ -855,7 +869,20 @@ private fun LazyListScope.daylightHeader(home: Home, range: HomeRange, onRange: 
 }
 
 private fun LazyListScope.daylightCards(home: Home, range: HomeRange) {
-    item(key = "day-hero") { DaylightHero(home, range, Modifier.padding(horizontal = 20.dp).padding(top = 10.dp).riseIn(0)) }
+    item(key = "day-hero") {
+        // Switching Day / Week / Month swaps the hero on the expressive springs.
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = range,
+            transitionSpec = {
+                val down = targetState.ordinal > initialState.ordinal
+                (fadeIn(motion.defaultEffectsSpec()) + slideInHorizontally(motion.defaultSpatialSpec()) { if (down) it / 6 else -it / 6 }) togetherWith
+                    fadeOut(motion.fastEffectsSpec())
+            },
+            label = "range",
+            modifier = Modifier.padding(horizontal = 20.dp).padding(top = 10.dp).riseIn(0)
+        ) { shownRange -> DaylightHero(home, shownRange) }
+    }
     item(key = "day-grid") {
         val (distance, unit) = home.distance
         Column(

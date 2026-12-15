@@ -12,6 +12,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,18 +39,18 @@ val Ink = Color(0xFF1F1A17)
 val InkSoft = Color(0xFF6B5E55)
 
 // Metric colours, bright enough to glow on the carbon surfaces.
-val HeartColor = Color(0xFFFF3D5E)
+val HeartColor = Color(0xFFFF4D5E)
 val StepsColor = SolarOrange
 val ActiveColor = SolarAmber
 val BatteryColor = Color(0xFF1ED98A)
-val SleepColor = Color(0xFF7A8CFF)
+val SleepColor = Color(0xFF8B7CFF)
 
-// Light mode: the same flat, hairline cards on cool grey instead of carbon.
-val Mist = Color(0xFFF1F2F4)
-val MistCard = Color(0xFFFFFFFF)
-val MistDeep = Color(0xFFE5E7EB)
-val Slate = Color(0xFF0E1013)
-val SlateSoft = Color(0xFF626873)
+// Light mode (Daylight): white cards on warm paper, black ink.
+val Mist = Daylight.Ground
+val MistCard = Daylight.Card
+val MistDeep = Daylight.Track
+val Slate = Daylight.Ink
+val SlateSoft = Daylight.Muted
 
 private val PopColorScheme = lightColorScheme(
     primary = SolarOrange,
@@ -74,9 +75,9 @@ private val PopColorScheme = lightColorScheme(
     surfaceContainer = MistCard,
     surfaceContainerHigh = MistDeep,
     surfaceContainerHighest = MistDeep,
-    outline = Color(0xFFE1E3E7),
+    outline = MistDeep,
     scrim = Slate.copy(alpha = 0.32f),
-    outlineVariant = Color(0xFFE7E9EC),
+    outlineVariant = Daylight.MeterOff,
     error = Color(0xFFD92D20),
     onError = Color.White
 )
@@ -90,17 +91,19 @@ private fun onest(weight: FontWeight) = Font(
 )
 
 private val Onest = FontFamily(
-    onest(FontWeight.Normal), onest(FontWeight.Medium), onest(FontWeight.SemiBold), onest(FontWeight.Bold)
+    onest(FontWeight.Normal), onest(FontWeight.Medium), onest(FontWeight.SemiBold), onest(FontWeight.Bold), onest(FontWeight.ExtraBold)
 )
 
 /** Lining, proportional figures: Onest's tabular 1 leaves a visible gap in numbers like 124. */
 private const val FIGURES = "lnum, pnum"
 
 private val SolarTypography = Typography(
-    displayLarge = TextStyle(fontFamily = Onest, fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.Bold, letterSpacing = (-2).sp, fontFeatureSettings = FIGURES),
-    displayMedium = TextStyle(fontFamily = Onest, fontSize = 48.sp, lineHeight = 52.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp, fontFeatureSettings = FIGURES),
-    displaySmall = TextStyle(fontFamily = Onest, fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp, fontFeatureSettings = FIGURES),
-    headlineLarge = TextStyle(fontFamily = Onest, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+    // The home numerals: heavy and tightly tracked.
+    displayLarge = TextStyle(fontFamily = Onest, fontSize = 64.sp, lineHeight = 70.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-2.6).sp, fontFeatureSettings = FIGURES),
+    displayMedium = TextStyle(fontFamily = Onest, fontSize = 48.sp, lineHeight = 54.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.8).sp, fontFeatureSettings = FIGURES),
+    displaySmall = TextStyle(fontFamily = Onest, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.2).sp, fontFeatureSettings = FIGURES),
+    // Screen titles, like Daylight's "Today".
+    headlineLarge = TextStyle(fontFamily = Onest, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp),
     headlineMedium = TextStyle(fontFamily = Onest, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
     headlineSmall = TextStyle(fontFamily = Onest, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp, fontFeatureSettings = FIGURES),
     titleLarge = TextStyle(fontFamily = Onest, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, fontFeatureSettings = FIGURES),
@@ -118,7 +121,8 @@ private val SolarShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(16.dp),
+    // Cards: 24 dp, as on Today (Spotlight's cards are 26 dp; SolarCard picks that in the dark theme).
+    large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
@@ -149,14 +153,14 @@ enum class Accent(val label: String, val color: Color) {
     }
 }
 
-// Carbon: flat black background, soft graphite cards and pills, white numbers, grey secondary text.
+// Spotlight: near-black ground, graphite cards and pills, white numbers, grey secondary text.
 // The app's default look.
-val NightPaper = Color(0xFF0D0D0E)
-val NightCard = Color(0xFF1C1C1E)
-val NightDeep = Color(0xFF2A2A2D)
-val Cream = Color(0xFFF5F5F7)
-val CreamSoft = Color(0xFF8E8E93)
-val NightRule = Color(0xFF232325)
+val NightPaper = Spotlight.Ground
+val NightCard = Spotlight.Card
+val NightDeep = Spotlight.Tile
+val Cream = Spotlight.Text
+val CreamSoft = Spotlight.Muted
+val NightRule = Spotlight.Tile
 
 private val NightColorScheme = darkColorScheme(
     primary = SolarOrange,
@@ -181,7 +185,7 @@ private val NightColorScheme = darkColorScheme(
     surfaceContainer = NightCard,
     surfaceContainerHigh = NightDeep,
     surfaceContainerHighest = NightDeep,
-    outline = Color(0xFF232325),
+    outline = NightDeep,
     scrim = Color.Black.copy(alpha = 0.60f),
     outlineVariant = NightRule,
     error = Color(0xFFFF6B5E),
@@ -219,8 +223,12 @@ fun SolarSyncTheme(
         val system = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         base.withAccent(system.primary, system.onPrimary, dark)
     } else {
-        val color = if (accent == Accent.SYSTEM) Accent.SUN.color else accent.color
-        base.withAccent(color, Ink, dark)
+        // Sun is each design's own accent: Spotlight yellow, Daylight orange.
+        val color = when (accent) {
+            Accent.SYSTEM, Accent.SUN -> if (dark) Spotlight.Yellow else Daylight.Orange
+            else -> accent.color
+        }
+        base.withAccent(color, if (color.luminance() > 0.4f) Ink else Color.White, dark)
     }
     CompositionLocalProvider(LocalDarkTheme provides dark) {
         MaterialExpressiveTheme(

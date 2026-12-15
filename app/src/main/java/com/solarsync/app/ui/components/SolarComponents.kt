@@ -1,7 +1,11 @@
 package com.solarsync.app.ui.components
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.semantics.contentDescription
+import kotlin.math.roundToInt
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.graphicsLayer
+import com.solarsync.app.ui.theme.LocalDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -27,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,28 +69,30 @@ fun SolarCard(
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // A flat graphite slab; the hairline edge is barely lighter than the card.
-    val shape = MaterialTheme.shapes.large
-    val ink = MaterialTheme.colorScheme.outline
-    val shadow = MaterialTheme.colorScheme.scrim
+    // A flat, borderless slab as on Today: 26 dp graphite in Spotlight, 24 dp white in Daylight.
+    // Pressing it sinks it slightly on the expressive spatial spring.
+    val shape = if (LocalDarkTheme.current) RoundedCornerShape(26.dp) else MaterialTheme.shapes.large
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val lift by animateDpAsState(if (pressed) 0.dp else PopShadow, label = "lift")
-    val placed = modifier
-        .padding(end = PopShadow, bottom = PopShadow)
-        .offset(PopShadow - lift, PopShadow - lift)
-        .popShadow(shape, lift, shadow)
-    val border = BorderStroke(PopBorder, ink)
+    val scale by animateFloatAsState(
+        if (pressed) 0.97f else 1f,
+        MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "press"
+    )
+    val placed = modifier.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.padding(contentPadding), content = content)
     }
     if (onClick != null) {
         Surface(
-            onClick = onClick, modifier = placed, shape = shape, color = containerColor, border = border,
+            onClick = onClick, modifier = placed, shape = shape, color = containerColor,
             interactionSource = interaction, content = body
         )
     } else {
-        Surface(modifier = placed, shape = shape, color = containerColor, border = border, content = body)
+        Surface(modifier = placed, shape = shape, color = containerColor, content = body)
     }
 }
 
@@ -257,19 +264,19 @@ fun ScreenHeader(
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() }
                 )
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                 actions()
@@ -278,6 +285,7 @@ fun ScreenHeader(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EmptyStateCard(
     icon: ImageVector,
@@ -310,7 +318,7 @@ fun EmptyStateCard(
             )
             if (actionLabel != null && onAction != null) {
                 Spacer(Modifier.height(20.dp))
-                Button(onClick = onAction, shape = CircleShape) { Text(actionLabel) }
+                Button(onClick = onAction, shapes = ButtonDefaults.shapes()) { Text(actionLabel) }
             }
         }
     }
@@ -387,3 +395,34 @@ fun FitText(
 }
 
 private const val MIN_FIT_SP = 14f
+
+/**
+ * Today's goal meter: a row of thin capsules, the first [progress] share filled in [color]. Filling animates on the
+ * expressive spatial spring.
+ */
+@Composable
+fun CapsuleMeter(
+    progress: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+    track: Color = color.copy(alpha = 0.22f),
+    capsules: Int = 32,
+    description: String? = null
+) {
+    val shown by animateFloatAsState(progress.coerceIn(0f, 1f), MaterialTheme.motionScheme.slowSpatialSpec(), label = "meter")
+    val filled = if (progress > 0f) (shown * capsules).roundToInt().coerceIn(1, capsules) else 0
+    Row(
+        modifier = modifier.then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        repeat(capsules) { i ->
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(if (i < filled) color else track)
+            )
+        }
+    }
+}

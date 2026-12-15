@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.solarsync.app.ui
 
 import androidx.compose.foundation.background
@@ -42,7 +44,16 @@ import androidx.compose.ui.unit.dp
 import com.solarsync.app.ui.theme.Daylight
 import com.solarsync.app.ui.theme.LocalDarkTheme
 import com.solarsync.app.ui.theme.Spotlight
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.ui.unit.IntOffset
+import androidx.graphics.shapes.Morph
+import com.solarsync.app.ui.components.MorphShape
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -119,6 +130,9 @@ internal fun NavHostController.back(entry: NavBackStackEntry) {
     if (entry.lifecycle.currentState == Lifecycle.State.RESUMED && previousBackStackEntry != null) popBackStack()
 }
 
+/** Spotlight's tab indicator morphs from a soft cookie to a circle. */
+private val tabMorph = Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Circle)
+
 /**
  * The tab bar: a floating pill. Dark theme (Spotlight): icons on graphite, the current tab a yellow disc.
  * Light theme (Daylight): names on black, the current tab an orange pill.
@@ -153,33 +167,44 @@ fun SolarBottomBar(
                 val item = Modifier
                     .clip(CircleShape)
                     .selectable(selected = selected, role = Role.Tab, onClick = { onTabClick(tab.route) })
+                // The indicator springs in: it grows from a cookie into the final disc or pill as the tab is chosen.
+                val shown by animateFloatAsState(if (selected) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "tab")
+                val fill by animateColorAsState(
+                    if (selected) (if (dark) Spotlight.Yellow else Daylight.Orange) else Color.Transparent,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "tabFill"
+                )
+                val content by animateColorAsState(
+                    when {
+                        !selected -> if (dark) Spotlight.Muted else Daylight.HeroMuted
+                        dark -> Spotlight.Ground
+                        else -> Color.White
+                    },
+                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "tabContent"
+                )
                 if (dark) {
                     Box(
                         modifier = item
                             .size(48.dp)
-                            .background(if (selected) Spotlight.Yellow else Color.Transparent),
+                            .background(fill, MorphShape(tabMorph, shown.coerceIn(0f, 1f))),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (selected) Spotlight.Ground else Spotlight.Muted,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Icon(tab.icon, contentDescription = tab.label, tint = content, modifier = Modifier.size(22.dp))
                     }
                 } else {
                     Box(
                         modifier = item
-                            .then(if (selected) Modifier.weight(1.3f) else Modifier.weight(1f))
+                            .weight(1f + 0.3f * shown.coerceAtLeast(0f))
                             .fillMaxHeight()
-                            .background(if (selected) Daylight.Orange else Color.Transparent),
+                            .background(fill, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             tab.label,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) Color.White else Daylight.HeroMuted,
+                            color = content,
                             maxLines = 1
                         )
                     }
@@ -201,10 +226,19 @@ fun SolarSyncNavGraph(navController: NavHostController) {
     val showBottomBar = currentDestination?.route != Routes.DEBUG && currentDestination?.route != Routes.SETTINGS &&
         currentDestination?.route != Routes.CONNECTION_HEALTH && currentDestination?.route != Routes.CAMERA
 
-    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    // A screen grows in slightly as it fades in, as if opened from the tile that was tapped.
-    val enter = fadeIn(effectsSpec) + scaleIn(MaterialTheme.motionScheme.defaultSpatialSpec(), initialScale = 0.94f)
-    val exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+    val motion = MaterialTheme.motionScheme
+    val effects = motion.defaultEffectsSpec<Float>()
+    val spatial = motion.defaultSpatialSpec<IntOffset>()
+    // Between tabs: a fade-through with a slight zoom. Into a screen: it slides in on the expressive spring
+    // while the one behind drifts back; going back reverses that.
+    val tabEnter = fadeIn(effects) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.94f)
+    val tabExit = fadeOut(motion.fastEffectsSpec())
+    val pushEnter = slideInHorizontally(spatial) { it / 3 } + fadeIn(effects)
+    val pushExit = slideOutHorizontally(spatial) { -it / 8 } + fadeOut(motion.fastEffectsSpec())
+    val popEnter = slideInHorizontally(spatial) { -it / 8 } + fadeIn(effects)
+    val popExit = slideOutHorizontally(spatial) { it / 3 } + fadeOut(motion.fastEffectsSpec())
+    fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs() =
+        initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
 
     Scaffold(
         // Today paints its own ground; the strip behind the floating tab bar matches it there.
@@ -222,11 +256,11 @@ fun SolarSyncNavGraph(navController: NavHostController) {
         NavHost(
             navController = navController,
             startDestination = Routes.DASHBOARD,
-            // Fade and a slight zoom in; the system animation scale applies to these automatically.
-            enterTransition = { enter },
-            exitTransition = { exit },
-            popEnterTransition = { enter },
-            popExitTransition = { exit },
+            // The system animation scale applies to these automatically.
+            enterTransition = { if (betweenTabs()) tabEnter else pushEnter },
+            exitTransition = { if (betweenTabs()) tabExit else pushExit },
+            popEnterTransition = { if (betweenTabs()) tabEnter else popEnter },
+            popExitTransition = { if (betweenTabs()) tabExit else popExit },
             modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
         ) {
             composable(Routes.DASHBOARD) { entry ->

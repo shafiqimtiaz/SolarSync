@@ -638,6 +638,42 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun heartRateLight() = capture("heart_rate_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.HEART_RATE) {
+            HeartRateContent(heartState(StatsRange.DAY), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun stepsWeekLight() = capture("steps_week_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.STEPS) {
+            StepsContent(stepsState(StatsRange.WEEK), onRangeChange = {}, onBack = null, onSyncClick = {}, currentHour = 14)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
+    fun watchLight() = capture("watch_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.WATCH) {
+            WatchContent(
+                watchState,
+                onBack = null, onOpenHealth = {}, onSync = {},
+                onChooseFile = {}, onSendFace = {}, onFindFaces = { _ -> }, onCancelUpload = {},
+                onConnect = {}, onDisconnect = {}, onForget = {},
+                nowProvider = { millis(14, 10) }
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun settingsLight() = capture("settings_light", themeMode = ThemeMode.LIGHT) {
+        SettingsContent(settingsState, object : SettingsActions {}, fakeApps, onBack = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun dashboardDark() = capture("dashboard_dark", themeMode = ThemeMode.DARK) {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 14) }
     }

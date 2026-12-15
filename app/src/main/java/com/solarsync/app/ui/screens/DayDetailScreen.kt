@@ -80,13 +80,10 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
                     ),
                     extra = {
                         Spacer(Modifier.height(12.dp))
-                        LinearProgressIndicator(
-                            progress = { goalProgress(steps, state.goal) },
-                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                        CapsuleMeter(
+                            progress = goalProgress(steps, state.goal),
                             color = StepsColor,
-                            trackColor = StepsColor.copy(alpha = 0.18f),
-                            gapSize = 0.dp,
-                            drawStopIndicator = {}
+                            modifier = Modifier.fillMaxWidth().height(22.dp)
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(

@@ -166,17 +166,12 @@ fun WatchContent(
                     ),
                     extra = {
                         Spacer(Modifier.height(12.dp))
-                        LinearProgressIndicator(
-                            progress = { ((state.battery ?: 0) / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(CircleShape),
-                            color = tint,
-                            trackColor = tint.copy(alpha = 0.18f),
-                            gapSize = 0.dp,
-                            drawStopIndicator = {}
-                        )
+                        CapsuleMeter(
+                                progress = ((state.battery ?: 0) / 100f),
+                                color = tint,
+                                modifier = Modifier.fillMaxWidth().height(22.dp),
+                                description = "Battery ${state.battery ?: 0}%"
+                            )
                         Spacer(Modifier.height(10.dp))
                         Text(
                             batteryEstimateText(state.timeLeft, state.drainPerHour),

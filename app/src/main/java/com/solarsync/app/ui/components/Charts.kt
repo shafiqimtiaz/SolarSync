@@ -267,6 +267,7 @@ fun BarChart(
     val axisStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
     val goalColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+    val stubColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     val measurer = rememberTextMeasurer()
     val chartDensity = rememberChartDensity()
     val safeValues = remember(values) { values.map { finite(it).coerceAtLeast(0f) } }
@@ -295,27 +296,35 @@ fun BarChart(
                 val levelYs = levels.map(::yOf)
                 val goalY = goal?.let(::yOf)
                 val slot = plotRight / safeValues.size
-                val barWidth = (slot * 0.62f).coerceAtMost(26.dp.toPx())
-                val radius = (barWidth / 2f).coerceAtMost(8.dp.toPx())
+                // Thin capsules, as on Today.
+                val barWidth = (slot * 0.5f).coerceAtMost(14.dp.toPx())
+                val radius = barWidth / 2f
                 val peak = safeValues.max()
                 val minBarHeight = 3.dp.toPx()
 
                 class Bar(val path: Path, val brush: Brush)
 
                 val bars = safeValues.mapIndexed { i, v ->
-                    if (v <= 0f) return@mapIndexed null
                     val cx = slot * i + slot / 2f
+                    if (v <= 0f) {
+                        // An empty slot is a short stub, so the run of days stays readable.
+                        val stub = Path().apply {
+                            addRoundRect(RoundRect(cx - barWidth / 2f, bottom - minBarHeight, cx + barWidth / 2f, bottom, CornerRadius(radius)))
+                        }
+                        return@mapIndexed Bar(stub, SolidColor(stubColor))
+                    }
                     val barTop = yOf(v).coerceAtMost(bottom - minBarHeight)
                     val path = Path().apply {
                         addRoundRect(
                             RoundRect(
                                 left = cx - barWidth / 2f, top = barTop, right = cx + barWidth / 2f, bottom = bottom,
                                 topLeftCornerRadius = CornerRadius(radius), topRightCornerRadius = CornerRadius(radius),
-                                bottomLeftCornerRadius = CornerRadius(0f), bottomRightCornerRadius = CornerRadius(0f)
+                                bottomLeftCornerRadius = CornerRadius(radius), bottomRightCornerRadius = CornerRadius(radius)
                             )
                         )
                     }
-                    val emphasis = if (v == peak) 1f else 0.78f
+                    // The peak bar at full strength, the rest dimmed, like Today's heart bars.
+                    val emphasis = if (v == peak) 1f else 0.5f
                     Bar(
                         path,
                         SolidColor(color.copy(alpha = emphasis))

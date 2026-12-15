@@ -96,16 +96,11 @@ fun BatteryContent(
                         },
                         extra = {
                             Spacer(Modifier.height(12.dp))
-                            LinearProgressIndicator(
-                                progress = { ((currentBattery ?: 0) / 100f).coerceIn(0f, 1f) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(CircleShape),
+                            CapsuleMeter(
+                                progress = ((currentBattery ?: 0) / 100f),
                                 color = tint,
-                                trackColor = tint.copy(alpha = 0.18f),
-                                gapSize = 0.dp,
-                                drawStopIndicator = {}
+                                modifier = Modifier.fillMaxWidth().height(22.dp),
+                                description = "Battery ${currentBattery ?: 0}%"
                             )
                         }
                     )
