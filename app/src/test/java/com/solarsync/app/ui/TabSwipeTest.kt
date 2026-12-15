@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
+import com.solarsync.app.ui.components.SwipeSwitcher
 import com.solarsync.app.ui.theme.SolarSyncTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -73,6 +74,26 @@ class TabSwipeTest {
         show(Routes.HEALTH, swiped)
         compose.onNodeWithTag("chart").performTouchInput { swipeLeft(startX = right - 10f, endX = left + 10f, durationMillis = 300) }
         compose.waitForIdle()
+        assertEquals(emptyList<String>(), swiped)
+    }
+
+    @Test fun aRangeSwitcherInsideTakesTheSwipeAndNeverHandsItOn() {
+        val swiped = mutableListOf<String>()
+        val ranges = mutableListOf("Day")
+        compose.setContent {
+            SolarSyncTheme {
+                TabSwipe(Routes.HEALTH, onSwipe = { swiped += it }) {
+                    SwipeSwitcher(listOf("Day", "Week", "Month"), ranges.last(), { ranges += it }, Modifier.size(400.dp).testTag("pages")) {
+                        Text(ranges.last())
+                    }
+                }
+            }
+        }
+        repeat(3) {
+            compose.onNodeWithTag("pages").performTouchInput { swipeLeft(startX = right - 10f, endX = left + 10f, durationMillis = 300) }
+            compose.waitForIdle()
+        }
+        assertEquals(listOf("Day", "Week"), ranges.take(2))
         assertEquals(emptyList<String>(), swiped)
     }
 }
