@@ -146,7 +146,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
 
     private val _sedentary = MutableStateFlow(
         SedentaryReminder(
-            enabled = prefs.getBoolean(SEDENTARY_ENABLED, false),
+            // The phone's old move reminder became this one; keep it on for anyone who had that switched on.
+            enabled = prefs.getBoolean(SEDENTARY_ENABLED, prefs.getBoolean(INACTIVITY_REMINDER, false)),
             intervalMin = prefs.getInt(SEDENTARY_INTERVAL_MIN, 60),
             startMin = prefs.getInt(SEDENTARY_START_MIN, 9 * 60).coerceIn(0, MINUTES_PER_DAY - 1),
             endMin = prefs.getInt(SEDENTARY_END_MIN, 18 * 60).coerceIn(0, MINUTES_PER_DAY - 1),
@@ -227,18 +228,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     private val _forwardedApps = MutableStateFlow(prefs.getStringSet(FORWARDED_APPS, emptySet())?.toSet() ?: emptySet())
     val forwardedApps: StateFlow<Set<String>> = _forwardedApps.asStateFlow()
     fun setForwardedApps(v: Set<String>) = put(_forwardedApps, v.toSet()) { putStringSet(FORWARDED_APPS, v.toSet()) }
-
-    private val _findPhone = MutableStateFlow(prefs.getBoolean(FIND_PHONE, true))
-    val findPhone: StateFlow<Boolean> = _findPhone.asStateFlow()
-    fun setFindPhone(v: Boolean) = put(_findPhone, v) { putBoolean(FIND_PHONE, v) }
-
-    private val _musicControl = MutableStateFlow(prefs.getBoolean(MUSIC_CONTROL, true))
-    val musicControl: StateFlow<Boolean> = _musicControl.asStateFlow()
-    fun setMusicControl(v: Boolean) = put(_musicControl, v) { putBoolean(MUSIC_CONTROL, v) }
-
-    private val _inactivityReminder = MutableStateFlow(prefs.getBoolean(INACTIVITY_REMINDER, false))
-    val inactivityReminder: StateFlow<Boolean> = _inactivityReminder.asStateFlow()
-    fun setInactivityReminder(v: Boolean) = put(_inactivityReminder, v) { putBoolean(INACTIVITY_REMINDER, v) }
 
     private val _weatherEnabled = MutableStateFlow(prefs.getBoolean(WEATHER_ENABLED, true))
     val weatherEnabled: StateFlow<Boolean> = _weatherEnabled.asStateFlow()
@@ -368,8 +357,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val QUIET_START_MIN = "quiet_start_min"
         const val QUIET_END_MIN = "quiet_end_min"
         const val WATCH_LANGUAGE = "watch_language"
-        const val FIND_PHONE = "find_phone"
-        const val MUSIC_CONTROL = "music_control"
         const val INACTIVITY_REMINDER = "inactivity_reminder"
         const val WEATHER_ENABLED = "weather_enabled"
         const val WEATHER_CITY = "weather_city"

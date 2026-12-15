@@ -62,7 +62,6 @@ const val AMAZFIT_FACES_URL = "https://amazfitwatchfaces.com/haylou/fresh?compat
 fun WatchScreen(
     onOpenHealth: () -> Unit,
     onOpenCamera: () -> Unit = {},
-    onOpenAlarms: () -> Unit = {},
     onOpenAutomation: () -> Unit = {},
     onOpenBattery: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -100,7 +99,6 @@ fun WatchScreen(
         onFindWatch = viewModel::findWatch,
         onStopFindWatch = viewModel::stopFindWatch,
         onOpenCamera = onOpenCamera,
-        onOpenAlarms = onOpenAlarms,
         onOpenAutomation = onOpenAutomation,
         onOpenBattery = onOpenBattery,
         onOpenSettings = onOpenSettings
@@ -124,7 +122,6 @@ fun WatchContent(
     onFindWatch: () -> Unit = {},
     onStopFindWatch: () -> Unit = {},
     onOpenCamera: () -> Unit = {},
-    onOpenAlarms: () -> Unit = {},
     onOpenAutomation: () -> Unit = {},
     onOpenBattery: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -168,13 +165,11 @@ fun WatchContent(
             }
             item(key = "watch-app", contentType = "card") {
                 SettingsCard("Watch and app") {
-                    ActionRow("Alarms", onClick = onOpenAlarms, subtitle = "Three alarms on the watch")
-                    SettingsDivider()
                     ActionRow("Battery history", onClick = onOpenBattery, subtitle = "Charge level over the last days")
                     SettingsDivider()
                     ActionRow("Automation", onClick = onOpenAutomation, subtitle = "Rules, webhook and macro pad")
                     SettingsDivider()
-                    ActionRow("Settings", onClick = onOpenSettings, subtitle = "Profile, watch settings, notifications, data")
+                    ActionRow("Settings", onClick = onOpenSettings, subtitle = "Profile, watch settings and alarms, notifications")
                 }
             }
             item(key = "connection", contentType = "card") {

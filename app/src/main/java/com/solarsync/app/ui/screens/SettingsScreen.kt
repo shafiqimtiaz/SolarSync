@@ -2,6 +2,13 @@ package com.solarsync.app.ui.screens
 
 import com.solarsync.app.ui.theme.bestOn
 import android.Manifest
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.alpha
 import com.solarsync.app.weather.PhoneLocation
@@ -93,9 +100,6 @@ data class SettingsState(
     val forwardNotifications: Boolean = false,
     val notificationAccess: Boolean = false,
     val forwardedApps: Set<String> = emptySet(),
-    val findPhone: Boolean = true,
-    val musicControl: Boolean = true,
-    val inactivityReminder: Boolean = false,
     val weatherEnabled: Boolean = false,
     val weatherCity: String = "",
     val weatherStatus: String? = null,
@@ -154,9 +158,6 @@ interface SettingsActions {
     fun setWatchLanguage(id: Int?) {}
     fun openNotificationAccess() {}
     fun toggleApp(packageName: String) {}
-    fun setFindPhone(v: Boolean) {}
-    fun setMusicControl(v: Boolean) {}
-    fun setInactivityReminder(v: Boolean) {}
     fun setWeatherEnabled(v: Boolean) {}
     fun setWeatherCity(v: String) {}
     fun sendWeatherNow() {}
@@ -173,6 +174,7 @@ interface SettingsActions {
     fun openBluetoothLog() {}
     fun openConnectionHealth() {}
     fun openAutomation() {}
+    fun openAlarms() {}
     fun setHealthConnect(v: Boolean) {}
     fun requestHealthAccess() {}
     fun forgetWatch() {}
@@ -186,6 +188,7 @@ fun SettingsScreen(
     onOpenDebug: () -> Unit,
     onOpenHealth: () -> Unit,
     onOpenAutomation: () -> Unit = {},
+    onOpenAlarms: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -224,9 +227,6 @@ fun SettingsScreen(
     val watchConnected by viewModel.watchConnected.collectAsStateWithLifecycle()
     val watchAcks by viewModel.settingAcks.collectAsStateWithLifecycle()
     val forwardedApps by s.forwardedApps.collectAsStateWithLifecycle()
-    val findPhone by s.findPhone.collectAsStateWithLifecycle()
-    val musicControl by s.musicControl.collectAsStateWithLifecycle()
-    val inactivity by s.inactivityReminder.collectAsStateWithLifecycle()
     val weatherEnabled by s.weatherEnabled.collectAsStateWithLifecycle()
     val weatherCity by s.weatherCity.collectAsStateWithLifecycle()
     val autoConnect by s.autoConnect.collectAsStateWithLifecycle()
@@ -248,7 +248,7 @@ fun SettingsScreen(
 
     val state = SettingsState(
         heightCm, weightKg, age, gender, stepGoal, metric, is24h, liftWrist, screenTimeout, hrMonitoring,
-        forward, notificationAccess, forwardedApps, findPhone, musicControl, inactivity,
+        forward, notificationAccess, forwardedApps,
         weatherEnabled, weatherCity, weatherStatus, sendingWeather, autoConnect, syncInterval,
         savedDevice?.name ?: savedDevice?.address, firmware, appVersionName(context),
         healthItems?.let { healthSummary(it) },
@@ -298,9 +298,6 @@ fun SettingsScreen(
                 val current = s.forwardedApps.value
                 s.setForwardedApps(if (packageName in current) current - packageName else current + packageName)
             }
-            override fun setFindPhone(v: Boolean) = s.setFindPhone(v)
-            override fun setMusicControl(v: Boolean) = s.setMusicControl(v)
-            override fun setInactivityReminder(v: Boolean) = s.setInactivityReminder(v)
             override fun setWeatherEnabled(v: Boolean) = s.setWeatherEnabled(v)
             override fun setWeatherCity(v: String) = s.setWeatherCity(v)
             override fun sendWeatherNow() = viewModel.sendWeatherNow()
@@ -317,6 +314,7 @@ fun SettingsScreen(
             override fun openBluetoothLog() = onOpenDebug()
             override fun openConnectionHealth() = onOpenHealth()
             override fun openAutomation() = onOpenAutomation()
+            override fun openAlarms() = onOpenAlarms()
             override fun setHealthConnect(v: Boolean) = viewModel.setHealthConnectEnabled(v)
             override fun requestHealthAccess() = healthLauncher.launch(viewModel.healthPermissions())
             override fun forgetWatch() = viewModel.forgetWatch()
@@ -365,8 +363,11 @@ fun SettingsContent(
     apps: List<AppEntry>?,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    initialPage: SettingsPage? = null
 ) {
+    var page by rememberSaveable { mutableStateOf(initialPage) }
+    BackHandler(enabled = page != null) { page = null }
     var confirm by rememberSaveable { mutableStateOf<Confirm?>(null) }
     var showApps by rememberSaveable { mutableStateOf(false) }
     var showLanguages by rememberSaveable { mutableStateOf(false) }
@@ -411,28 +412,131 @@ fun SettingsContent(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Settings", onBack = onBack)
-        LazyColumn(
-            state = listState,
+        ScreenHeader(title = page?.title ?: "Settings", onBack = if (page != null) ({ page = null }) else onBack)
+        AnimatedContent(
+            targetState = page,
+            transitionSpec = {
+                val forward = targetState != null
+                (slideInHorizontally { if (forward) it / 4 else -it / 4 } + fadeIn()) togetherWith
+                    (slideOutHorizontally { if (forward) -it / 4 else it / 4 } + fadeOut())
+            },
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item(key = "ProfileCard", contentType = "card") { ProfileCard(state, actions) }
-            item(key = "GoalsCard", contentType = "card") { GoalsCard(state, actions) }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                item(key = "AppearanceCard", contentType = "card") { AppearanceCard(state, actions) }
+            label = "settings page"
+        ) { shown ->
+            LazyColumn(
+                state = if (shown == null) listState else rememberLazyListState(),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                when (shown) {
+                    null -> {
+                        item(key = "you", contentType = "card") { YouCard(state) { page = SettingsPage.PROFILE } }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            item(key = "appearance", contentType = "card") { AppearanceCard(state, actions) }
+                        }
+                        item(key = "watch", contentType = "card") { WatchEntryCard(state, actions) { page = SettingsPage.WATCH } }
+                        item(key = "notifications", contentType = "card") {
+                            NotificationsCard(state, actions, onPickApps = { showApps = true }, onOpenQuiet = { page = SettingsPage.QUIET })
+                        }
+                        item(key = "services", contentType = "card") {
+                            ServicesCard(state, actions, onOpenWeather = { page = SettingsPage.WEATHER }, onOpenHealth = { page = SettingsPage.HEALTH })
+                        }
+                        item(key = "advanced", contentType = "card") {
+                            SettingsCard("More") {
+                                ActionRow(
+                                    "Advanced", onClick = { page = SettingsPage.ADVANCED },
+                                    subtitle = "Connection, sync, Bluetooth log, export and about"
+                                )
+                            }
+                        }
+                    }
+                    SettingsPage.PROFILE -> {
+                        item(key = "profile", contentType = "card") { ProfileCard(state, actions) }
+                        item(key = "goals", contentType = "card") { GoalsCard(state, actions) }
+                        item(key = "units", contentType = "card") {
+                            SettingsCard("Units") {
+                                ChoiceRow(
+                                    title = "Distance and weight",
+                                    subtitle = "In the app and on the watch",
+                                    options = listOf(true to "Metric", false to "Imperial"),
+                                    selected = state.metric,
+                                    onSelect = actions::setMetric
+                                )
+                            }
+                        }
+                    }
+                    SettingsPage.WATCH -> {
+                        item(key = "display", contentType = "card") { WatchDisplayCard(state, actions, onPickLanguage = { showLanguages = true }) }
+                        item(key = "heart", contentType = "card") { WatchHeartCard(state, actions) }
+                        item(key = "reminders", contentType = "card") { WatchRemindersCard(state, actions) }
+                    }
+                    SettingsPage.QUIET -> item(key = "quiet", contentType = "card") { QuietHoursCard(state, actions) }
+                    SettingsPage.WEATHER -> item(key = "weather", contentType = "card") { WeatherCard(state, actions) }
+                    SettingsPage.HEALTH -> item(key = "health", contentType = "card") { HealthConnectCard(state.healthConnect, actions) }
+                    SettingsPage.ADVANCED -> {
+                        item(key = "connection", contentType = "card") { ConnectionCard(state, actions, onForget = { confirm = Confirm.FORGET }) }
+                        item(key = "data", contentType = "card") { DataCard(actions, onDelete = { confirm = Confirm.DELETE }) }
+                        item(key = "about", contentType = "card") { AboutCard(state) }
+                    }
+                }
             }
-            item(key = "WatchCard", contentType = "card") { WatchCard(state, actions, onPickLanguage = { showLanguages = true }) }
-            item(key = "NotificationsCard", contentType = "card") { NotificationsCard(state, actions, onPickApps = { showApps = true }) }
-            item(key = "PhoneCard", contentType = "card") { PhoneCard(state, actions) }
-            item(key = "HealthConnectCard", contentType = "card") { HealthConnectCard(state.healthConnect, actions) }
-            item(key = "RemindersCard", contentType = "card") { RemindersCard(state, actions) }
-            item(key = "WeatherCard", contentType = "card") { WeatherCard(state, actions) }
-            item(key = "ConnectionCard", contentType = "card") { ConnectionCard(state, actions, onForget = { confirm = Confirm.FORGET }) }
-            item(key = "DataCard", contentType = "card") { DataCard(actions, onDelete = { confirm = Confirm.DELETE }) }
-            item(key = "AboutCard", contentType = "card") { AboutCard(state) }
         }
+    }
+}
+
+/** The sub-pages behind the top-level rows. */
+enum class SettingsPage(val title: String) {
+    PROFILE("You"), WATCH("Watch settings"), QUIET("Quiet hours"), WEATHER("Weather"), HEALTH("Health Connect"), ADVANCED("Advanced")
+}
+
+@Composable
+private fun YouCard(state: SettingsState, onOpen: () -> Unit) {
+    val units = if (state.metric) "${state.heightCm} cm · ${state.weightKg} kg" else imperialSummary(state.heightCm, state.weightKg)
+    SettingsCard("You") {
+        ActionRow(
+            "Profile and goals", onClick = onOpen,
+            subtitle = "$units · ${state.age} years · ${formatCount(state.stepGoal)} steps a day"
+        )
+    }
+}
+
+private fun imperialSummary(heightCm: Int, weightKg: Int): String {
+    val inches = (heightCm / 2.54).roundToInt()
+    return "${inches / 12}′${inches % 12}″ · ${(weightKg * 2.20462).roundToInt()} lb"
+}
+
+@Composable
+private fun WatchEntryCard(state: SettingsState, actions: SettingsActions, onOpen: () -> Unit) {
+    SettingsCard(
+        "Watch",
+        trailing = if (state.watchIsLs05) ({ WatchSyncPill(state.watchConnected, state.watchAcks) }) else null
+    ) {
+        ActionRow("Watch settings", onClick = onOpen, subtitle = "Display, heart rate, reminders and alerts")
+        SettingsDivider()
+        ActionRow("Alarms", onClick = actions::openAlarms, subtitle = "Three alarms, repeating every day")
+    }
+}
+
+@Composable
+private fun ServicesCard(state: SettingsState, actions: SettingsActions, onOpenWeather: () -> Unit, onOpenHealth: () -> Unit) {
+    SettingsCard("Connected services") {
+        ActionRow(
+            "Weather on watch", onClick = onOpenWeather,
+            subtitle = if (!state.weatherEnabled) "Off" else state.weatherCity.ifBlank { "Phone location" }
+        )
+        SettingsDivider()
+        ActionRow(
+            "Health Connect", onClick = onOpenHealth,
+            subtitle = when {
+                !state.healthConnect.available -> "Not installed"
+                !state.healthConnect.enabled -> "Off"
+                !state.healthConnect.granted -> "On · needs access"
+                else -> "On"
+            }
+        )
+        SettingsDivider()
+        ActionRow("Automation", onClick = actions::openAutomation, subtitle = "Rules, webhook and macro pad")
     }
 }
 
@@ -564,27 +668,21 @@ private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
     }
 }
 
+private fun watchAck(state: SettingsState, setting: WatchSetting): AckState? =
+    if (state.watchIsLs05 && state.watchConnected) state.watchAcks[setting] else null
+
 @Composable
-private fun WatchCard(state: SettingsState, actions: SettingsActions, onPickLanguage: () -> Unit) {
+private fun WatchDisplayCard(state: SettingsState, actions: SettingsActions, onPickLanguage: () -> Unit) {
     SettingsCard(
-        "On the watch",
+        "Display",
         note = "Sent to the watch when it connects and whenever you change one.",
         trailing = if (state.watchIsLs05) ({ WatchSyncPill(state.watchConnected, state.watchAcks) }) else null
     ) {
-        val ack = { setting: WatchSetting -> if (state.watchIsLs05 && state.watchConnected) state.watchAcks[setting] else null }
-        ChoiceRow(
-            title = "Units",
-            subtitle = "For distance and on the watch",
-            options = listOf(true to "Metric", false to "Imperial"),
-            selected = state.metric,
-            onSelect = actions::setMetric
-        )
-        SettingsDivider()
         SwitchRow(
             "24-hour time", state.is24h, actions::setIs24h,
             subtitle = "Times in the app and on the watch"
         )
-        AckNote(ack(WatchSetting.DISPLAY))
+        AckNote(watchAck(state, WatchSetting.DISPLAY))
         SettingsDivider()
         ActionRow(
             "Watch language", onClick = onPickLanguage,
@@ -602,9 +700,21 @@ private fun WatchCard(state: SettingsState, actions: SettingsActions, onPickLang
             selected = state.screenTimeoutSec,
             onSelect = actions::setScreenTimeout
         )
+        AckNote(watchAck(state, WatchSetting.PROFILE))
+    }
+}
+
+@Composable
+private fun WatchHeartCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Heart rate", note = "The watch buzzes when your heart rate crosses an alert. Press − to turn an alert off.") {
+        SwitchRow(
+            "Continuous monitoring", state.hrMonitoring, actions::setHrMonitoring,
+            subtitle = "Lets the watch measure heart rate by itself through the day"
+        )
+        AckNote(watchAck(state, WatchSetting.HEART_RATE))
         SettingsDivider()
         StepperRow(
-            "Heart rate above",
+            "Alert above",
             if (state.hrHighAlert > 0) "${state.hrHighAlert} bpm" else "Off",
             onMinus = { actions.setHrHighAlert(if (state.hrHighAlert <= 105) 0 else state.hrHighAlert - 5) },
             onPlus = { actions.setHrHighAlert(if (state.hrHighAlert == 0) 150 else minOf(220, state.hrHighAlert + 5)) },
@@ -612,27 +722,27 @@ private fun WatchCard(state: SettingsState, actions: SettingsActions, onPickLang
         )
         SettingsDivider()
         StepperRow(
-            "Heart rate below",
+            "Alert below",
             if (state.hrLowAlert > 0) "${state.hrLowAlert} bpm" else "Off",
             onMinus = { actions.setHrLowAlert(if (state.hrLowAlert <= 45) 0 else state.hrLowAlert - 5) },
             onPlus = { actions.setHrLowAlert(if (state.hrLowAlert == 0) 50 else minOf(100, state.hrLowAlert + 5)) },
             canPlus = state.hrLowAlert < 100
         )
+        AckNote(watchAck(state, WatchSetting.PROFILE))
+    }
+}
+
+@Composable
+private fun WatchRemindersCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Reminders and alerts") {
+        SedentaryRows(state, actions)
+        AckNote(watchAck(state, WatchSetting.SEDENTARY), "The watch didn't confirm this, so this phone reminds you instead.")
         SettingsDivider()
         SwitchRow(
             "Phone disconnect alert", state.lostWarning, actions::setLostWarning,
             subtitle = "The watch buzzes when it loses this phone"
         )
-        AckNote(ack(WatchSetting.PROFILE))
-        SettingsDivider()
-        SwitchRow(
-            "Continuous heart-rate monitoring", state.hrMonitoring, actions::setHrMonitoring,
-            subtitle = "Lets the watch measure heart rate by itself through the day"
-        )
-        AckNote(ack(WatchSetting.HEART_RATE))
-        SettingsDivider()
-        SedentaryRows(state, actions)
-        AckNote(ack(WatchSetting.SEDENTARY))
+        AckNote(watchAck(state, WatchSetting.PROFILE))
     }
 }
 
@@ -661,10 +771,10 @@ private fun WatchSyncPill(connected: Boolean, acks: Map<WatchSetting, AckState>)
 
 /** Shown under a group of rows when the watch did not echo what was sent for them. */
 @Composable
-private fun AckNote(state: AckState?) {
+private fun AckNote(state: AckState?, text: String = "The watch didn't confirm this. It may not support it.") {
     if (state != AckState.NO_REPLY) return
     Text(
-        "The watch didn't confirm this. It may not support it.",
+        text,
         style = MaterialTheme.typography.bodySmall,
         color = LocalSpotlight.current.warn,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)
@@ -690,8 +800,13 @@ private fun SedentaryRows(state: SettingsState, actions: SettingsActions) {
     var picking by rememberSaveable { mutableStateOf<QuietEdge?>(null) }
     val clock = clockFormat()
     SwitchRow(
-        "Sit-too-long reminder", state.sedentaryEnabled, actions::setSedentaryEnabled,
-        subtitle = "The watch buzzes when you have not stood up for a while"
+        "Move reminder", state.sedentaryEnabled, actions::setSedentaryEnabled,
+        subtitle = if (state.sedentaryEnabled) {
+            val every = listOf(30 to "30 min", 45 to "45 min", 60 to "1 h", 90 to "1.5 h").firstOrNull { it.first == state.sedentaryIntervalMin }?.second
+                ?: "${state.sedentaryIntervalMin} min"
+            "After $every still, ${LocalTime.ofSecondOfDay(state.sedentaryStartMin * 60L).format(clock)}–" +
+                LocalTime.ofSecondOfDay(state.sedentaryEndMin * 60L).format(clock)
+        } else "A buzz on the watch when you have not moved for a while"
     )
     if (state.sedentaryEnabled) {
         SettingsDivider()
@@ -759,7 +874,7 @@ private fun LanguageDialog(selected: Int?, onSelect: (Int?) -> Unit, onDismiss: 
 }
 
 @Composable
-private fun NotificationsCard(state: SettingsState, actions: SettingsActions, onPickApps: () -> Unit) {
+private fun NotificationsCard(state: SettingsState, actions: SettingsActions, onPickApps: () -> Unit, onOpenQuiet: () -> Unit) {
     SettingsCard("Notifications to watch", note = "Shows notifications from the apps you pick on your watch.") {
         SwitchRow("Send notifications to watch", state.forwardNotifications, actions::setForwardNotifications)
         if (state.forwardNotifications && !state.notificationAccess) {
@@ -786,11 +901,21 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions, on
         // Quiet hours also switch the watch itself to Do Not Disturb, so they are shown even when
         // notifications are not forwarded.
         SettingsDivider()
-        SwitchRow(
-            "Quiet hours", state.quietHoursEnabled, actions::setQuietHoursEnabled,
-            subtitle = "Nothing is sent to the watch in this window, calls included. The watch also stays quiet."
+        val clock = clockFormat()
+        ActionRow(
+            "Quiet hours", onClick = onOpenQuiet,
+            subtitle = if (state.quietHoursEnabled) {
+                LocalTime.ofSecondOfDay(state.quietStartMin * 60L).format(clock) + "–" + LocalTime.ofSecondOfDay(state.quietEndMin * 60L).format(clock)
+            } else "Off"
         )
-        AckNote(if (state.watchIsLs05 && state.watchConnected) state.watchAcks[WatchSetting.DND] else null)
+    }
+}
+
+@Composable
+private fun QuietHoursCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Quiet hours", note = "Nothing is sent to the watch in this window, calls included. The watch's own Do Not Disturb is set too.") {
+        SwitchRow("Quiet hours", state.quietHoursEnabled, actions::setQuietHoursEnabled)
+        AckNote(watchAck(state, WatchSetting.DND))
         if (state.quietHoursEnabled) {
             var picking by rememberSaveable { mutableStateOf<QuietEdge?>(null) }
             val clock = clockFormat()
@@ -818,30 +943,6 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions, on
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun PhoneCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Phone") {
-        ActionRow(
-            "Automation", onClick = actions::openAutomation,
-            subtitle = "Rules, webhook and macro pad"
-        )
-        SettingsDivider()
-        SwitchRow("Find my phone", state.findPhone, actions::setFindPhone, subtitle = "Rings this phone when you ask from the watch")
-        SettingsDivider()
-        SwitchRow("Music controls from the watch", state.musicControl, actions::setMusicControl, subtitle = "Play, pause and skip tracks")
-    }
-}
-
-@Composable
-private fun RemindersCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Reminders") {
-        SwitchRow(
-            "Move reminder", state.inactivityReminder, actions::setInactivityReminder,
-            subtitle = if (LocalIs24Hour.current) "09:00–21:00, after an hour with no steps" else "9 AM–9 PM, after an hour with no steps"
-        )
     }
 }
 

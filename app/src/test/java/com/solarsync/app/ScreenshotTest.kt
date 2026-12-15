@@ -674,7 +674,13 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun settingsTop() = capture("settings_top") {
-        SettingsContent(settingsState, object : SettingsActions {}, fakeApps, onBack = {})
+        SettingsContent(
+            settingsState.copy(
+                watchIsLs05 = true, watchConnected = true,
+                watchAcks = WatchSetting.entries.associateWith { AckState.CONFIRMED }
+            ),
+            object : SettingsActions {}, fakeApps, onBack = {}
+        )
     }
 
     @Test
@@ -785,8 +791,7 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun settingsAppearanceDark() = capture("settings_appearance_dark", themeMode = ThemeMode.DARK, accent = Accent.BUBBLEGUM) {
         SettingsContent(
-            settingsState.copy(themeMode = ThemeMode.DARK, accent = Accent.BUBBLEGUM), object : SettingsActions {}, fakeApps, onBack = {},
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 2)
+            settingsState.copy(themeMode = ThemeMode.DARK, accent = Accent.BUBBLEGUM), object : SettingsActions {}, fakeApps, onBack = {}
         )
     }
 
@@ -807,8 +812,9 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun settingsNotifications() = capture("settings_notifications") {
         SettingsContent(
-            settingsState, object : SettingsActions {}, fakeApps, onBack = {},
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 4)
+            settingsState.copy(quietHoursEnabled = true, watchIsLs05 = true, watchConnected = true),
+            object : SettingsActions {}, fakeApps, onBack = {},
+            initialPage = SettingsPage.QUIET
         )
     }
 
@@ -817,7 +823,7 @@ class ScreenshotTest {
     fun settingsBottom() = capture("settings_bottom") {
         SettingsContent(
             settingsState, object : SettingsActions {}, fakeApps, onBack = {},
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 9)
+            initialPage = SettingsPage.ADVANCED
         )
     }
 
@@ -835,20 +841,16 @@ class ScreenshotTest {
                 )
             ),
             object : SettingsActions {}, fakeApps, onBack = {},
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 3)
+            initialPage = SettingsPage.WATCH
         )
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
-    fun settingsReminders() = capture("settings_reminders") {
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun settingsProfile() = capture("settings_profile") {
         SettingsContent(
-            settingsState.copy(
-                sedentaryEnabled = true, sedentaryIntervalMin = 45,
-                sedentaryStartMin = 9 * 60, sedentaryEndMin = 18 * 60, sedentarySkipLunch = true
-            ),
-            object : SettingsActions {}, fakeApps, onBack = {},
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 7)
+            settingsState, object : SettingsActions {}, fakeApps, onBack = {},
+            initialPage = SettingsPage.PROFILE
         )
     }
 
@@ -869,12 +871,11 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1450dp-xxhdpi")
-    fun settingsWatchLs05() = capture("settings_watch_ls05") {
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun settingsWeather() = capture("settings_weather") {
         SettingsContent(
-            settingsState.copy(watchIsLs05 = true, watchLanguage = 5, quietHoursEnabled = true),
-            object : SettingsActions {}, fakeApps, onBack = {},
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 2)
+            settingsState, object : SettingsActions {}, fakeApps, onBack = {},
+            initialPage = SettingsPage.WEATHER
         )
     }
 
@@ -885,7 +886,7 @@ class ScreenshotTest {
                 healthConnect = com.solarsync.app.health.HealthConnectUi(enabled = true, granted = false)
             ),
             object : SettingsActions {}, fakeApps, onBack = {},
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 6)
+            initialPage = SettingsPage.HEALTH
         )
     }
 

@@ -1,5 +1,7 @@
 package com.solarsync.app.service
 
+import com.solarsync.app.ble.AckState
+import com.solarsync.app.ble.WatchSetting
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -202,7 +204,7 @@ class WatchConnectionService : Service() {
 
     private fun handleWatchAction(kind: WatchAction.Kind) {
         when (kind) {
-            WatchAction.Kind.FIND_PHONE -> if (settings.findPhone.value) startFindPhone()
+            WatchAction.Kind.FIND_PHONE -> startFindPhone()
             WatchAction.Kind.STOP_FIND_PHONE -> stopFindPhone()
             WatchAction.Kind.PLAY_PAUSE -> mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             WatchAction.Kind.NEXT -> mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_NEXT)
@@ -224,13 +226,11 @@ class WatchConnectionService : Service() {
     }
 
     private fun adjustVolume(direction: Int) {
-        if (!settings.musicControl.value) return
         val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
     }
 
     private fun sendMediaKey(keyCode: Int) {
-        if (!settings.musicControl.value) return
         val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
@@ -323,18 +323,22 @@ class WatchConnectionService : Service() {
     // ---- Inactivity reminder ----
 
     private suspend fun checkInactivity() {
-        if (!settings.inactivityReminder.value) return
+        // One move reminder: the watch's own when it confirmed the setting, otherwise this phone's.
+        val reminder = settings.sedentary.value
+        if (!reminder.enabled || repository.settingAcks.value[WatchSetting.SEDENTARY] == AckState.CONFIRMED) return
         val now = System.currentTimeMillis()
-        // Connected for a full hour, so a gap in minute data really means no steps (not just no phone nearby).
-        if (connectedSince == 0L || now - connectedSince < HOUR_MS) return
-        val hour = LocalTime.now().hour
-        if (hour < 9 || hour >= 21) return
-        if (now - lastInactivityReminder < 2 * HOUR_MS) return
+        val still = reminder.intervalMin.coerceAtLeast(15) * 60_000L
+        // Connected for the whole stretch, so a gap in minute data really means no steps (not just no phone nearby).
+        if (connectedSince == 0L || now - connectedSince < still) return
+        val minute = LocalTime.now().let { it.hour * 60 + it.minute }
+        if (minute < reminder.startMin || minute >= reminder.endMin) return
+        if (reminder.skipLunch && minute in 12 * 60 until 13 * 60) return
+        if (now - lastInactivityReminder < maxOf(still, HOUR_MS)) return
         if (!repository.hasMinuteStepsToday()) return
-        if (repository.movingMinutesSince(now - HOUR_MS) > 0) return
+        if (repository.movingMinutesSince(now - still) > 0) return
 
         lastInactivityReminder = now
-        val text = "You've been still for an hour — a short walk helps."
+        val text = "You've been still for a while — a short walk helps."
         notificationManager.notify(
             INACTIVITY_NOTIFICATION_ID,
             NotificationCompat.Builder(this, CHANNEL_REMINDERS)
