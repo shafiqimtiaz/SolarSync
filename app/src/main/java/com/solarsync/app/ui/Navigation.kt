@@ -2,6 +2,11 @@
 
 package com.solarsync.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +20,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Timeline
+import androidx.compose.material.icons.outlined.Watch
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -29,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontWeight
@@ -76,13 +89,13 @@ object Routes {
     fun dayDetail(date: LocalDate) = "day/$date"
 }
 
-private data class TopLevelTab(val route: String, val label: String)
+private data class TopLevelTab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    TopLevelTab(Routes.DASHBOARD, "Today"),
-    TopLevelTab(Routes.HEALTH, "Health"),
-    TopLevelTab(Routes.TRENDS, "Trends"),
-    TopLevelTab(Routes.WATCH, "Watch")
+    TopLevelTab(Routes.DASHBOARD, "Today", Icons.Outlined.Home),
+    TopLevelTab(Routes.HEALTH, "Health", Icons.Outlined.FavoriteBorder),
+    TopLevelTab(Routes.TRENDS, "Trends", Icons.Outlined.Timeline),
+    TopLevelTab(Routes.WATCH, "Watch", Icons.Outlined.Watch)
 )
 
 private val tabRoutes = tabs.map { it.route }.toSet()
@@ -119,8 +132,8 @@ internal fun NavHostController.back(entry: NavBackStackEntry) {
 }
 
 /**
- * The tab bar, as on the Daylight mockup: a full-width graphite pill of tab names, the current tab an accent pill
- * that springs wider as it is chosen.
+ * The tab bar, after the Daylight mockup: a full-width graphite pill of outline icons, the current tab an accent
+ * pill with its icon and name that springs wider as it is chosen.
  */
 @Composable
 fun SolarBottomBar(
@@ -156,20 +169,38 @@ fun SolarBottomBar(
             )
             Box(
                 modifier = Modifier
-                    .weight(1f + 0.3f * grow.coerceAtLeast(0f))
+                    .weight(1f + 1.2f * grow.coerceAtLeast(0f))
                     .fillMaxHeight()
                     .clip(CircleShape)
                     .background(fill)
                     .selectable(selected = selected, role = Role.Tab, onClick = { onTabClick(tab.route) }),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    tab.label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = content,
-                    maxLines = 1
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        tab.icon,
+                        contentDescription = if (selected) null else tab.label,
+                        tint = content,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    AnimatedVisibility(
+                        visible = selected,
+                        enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                            expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                            shrinkHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec())
+                    ) {
+                        Text(
+                            tab.label,
+                            modifier = Modifier.padding(start = 6.dp),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = content,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
     }
