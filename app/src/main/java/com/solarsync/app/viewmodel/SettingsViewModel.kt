@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.net.Uri
+import com.solarsync.app.export.Backup
 import java.io.File
 import javax.inject.Inject
 
@@ -34,6 +36,7 @@ class SettingsViewModel @Inject constructor(
     val settings: SettingsRepository,
     private val repository: SensorRepository,
     private val exporter: CsvExporter,
+    private val backup: Backup,
     private val health: ConnectionHealthMonitor,
     private val healthSync: HealthSyncManager
 ) : ViewModel() {
@@ -131,4 +134,13 @@ class SettingsViewModel @Inject constructor(
     }
 
     suspend fun exportCsv(): File = exporter.export(context.cacheDir)
+
+    suspend fun backup(): File = backup.write(context.cacheDir)
+
+    /** Merges a backup into this phone's data; returns the rows read. */
+    suspend fun restore(uri: Uri): Int {
+        val rows = context.contentResolver.openInputStream(uri)?.use { backup.restore(it) } ?: error("Cannot open the file")
+        com.solarsync.app.widget.SolarWidget.refresh(context)
+        return rows
+    }
 }

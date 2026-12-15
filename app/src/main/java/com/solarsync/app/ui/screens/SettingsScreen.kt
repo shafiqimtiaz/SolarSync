@@ -130,6 +130,9 @@ data class SettingsState(
     val hrLowAlert: Int = 0,
     /** The watch buzzes when it loses the phone. */
     val lostWarning: Boolean = false,
+    val bedtimeReminder: Boolean = true,
+    val weeklyRecap: Boolean = true,
+    val chargeReminder: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accent: Accent = Accent.SUN,
     val watchConnected: Boolean = false,
@@ -171,6 +174,9 @@ interface SettingsActions {
     fun setHrHighAlert(bpm: Int) {}
     fun setHrLowAlert(bpm: Int) {}
     fun setLostWarning(v: Boolean) {}
+    fun setBedtimeReminder(v: Boolean) {}
+    fun setWeeklyRecap(v: Boolean) {}
+    fun setChargeReminder(v: Boolean) {}
     fun openBluetoothLog() {}
     fun openConnectionHealth() {}
     fun openAutomation() {}
@@ -179,6 +185,8 @@ interface SettingsActions {
     fun requestHealthAccess() {}
     fun forgetWatch() {}
     fun exportCsv() {}
+    fun backup() {}
+    fun restore() {}
     fun deleteAllData() {}
 }
 
@@ -222,6 +230,9 @@ fun SettingsScreen(
     val hrHighAlert by s.hrHighAlert.collectAsStateWithLifecycle()
     val hrLowAlert by s.hrLowAlert.collectAsStateWithLifecycle()
     val lostWarning by s.lostWarning.collectAsStateWithLifecycle()
+    val bedtimeReminder by s.bedtimeReminder.collectAsStateWithLifecycle()
+    val weeklyRecap by s.weeklyRecap.collectAsStateWithLifecycle()
+    val chargeReminder by s.chargeReminder.collectAsStateWithLifecycle()
     val watchLanguage by s.watchLanguage.collectAsStateWithLifecycle()
     val watchIsLs05 by viewModel.watchIsLs05.collectAsStateWithLifecycle()
     val watchConnected by viewModel.watchConnected.collectAsStateWithLifecycle()
@@ -239,6 +250,20 @@ fun SettingsScreen(
     val healthItems by viewModel.healthItems.collectAsStateWithLifecycle()
     val healthConnectUi by viewModel.healthConnect.collectAsStateWithLifecycle()
 
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val message = try {
+                    "Restored ${formatCount(viewModel.restore(uri))} rows"
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    "Restore failed: ${e.message}"
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     val healthLauncher = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract()
     ) { granted ->
@@ -266,6 +291,9 @@ fun SettingsScreen(
         hrHighAlert = hrHighAlert,
         hrLowAlert = hrLowAlert,
         lostWarning = lostWarning,
+        bedtimeReminder = bedtimeReminder,
+        weeklyRecap = weeklyRecap,
+        chargeReminder = chargeReminder,
         themeMode = themeMode,
         accent = accent,
         watchConnected = watchConnected,
@@ -311,6 +339,9 @@ fun SettingsScreen(
             override fun setHrHighAlert(bpm: Int) = s.setHrHighAlert(bpm)
             override fun setHrLowAlert(bpm: Int) = s.setHrLowAlert(bpm)
             override fun setLostWarning(v: Boolean) = s.setLostWarning(v)
+            override fun setBedtimeReminder(v: Boolean) = s.setBedtimeReminder(v)
+            override fun setWeeklyRecap(v: Boolean) = s.setWeeklyRecap(v)
+            override fun setChargeReminder(v: Boolean) = s.setChargeReminder(v)
             override fun openBluetoothLog() = onOpenDebug()
             override fun openConnectionHealth() = onOpenHealth()
             override fun openAutomation() = onOpenAutomation()
@@ -329,6 +360,18 @@ fun SettingsScreen(
                     }
                 }
             }
+            override fun backup() {
+                scope.launch {
+                    try {
+                        shareExport(context, viewModel.backup(), "SolarSync backup")
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "Backup failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            override fun restore() = restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
             override fun deleteAllData() = viewModel.deleteAllData()
         }
     }
@@ -339,12 +382,12 @@ fun SettingsScreen(
 private fun hasNotificationAccess(context: Context): Boolean =
     context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
 
-private fun shareExport(context: Context, file: java.io.File) {
+private fun shareExport(context: Context, file: java.io.File, subject: String = "SolarSync data export") {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "application/zip"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_SUBJECT, "SolarSync data export")
+        putExtra(Intent.EXTRA_SUBJECT, subject)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Export data"))
@@ -439,6 +482,7 @@ fun SettingsContent(
                         item(key = "notifications", contentType = "card") {
                             NotificationsCard(state, actions, onPickApps = { showApps = true }, onOpenQuiet = { page = SettingsPage.QUIET })
                         }
+                        item(key = "reminders", contentType = "card") { PhoneRemindersCard(state, actions) }
                         item(key = "services", contentType = "card") {
                             ServicesCard(state, actions, onOpenWeather = { page = SettingsPage.WEATHER }, onOpenHealth = { page = SettingsPage.HEALTH })
                         }
@@ -858,6 +902,17 @@ private fun LanguageDialog(selected: Int?, onSelect: (Int?) -> Unit, onDismiss: 
 }
 
 @Composable
+private fun PhoneRemindersCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Reminders on this phone") {
+        SwitchRow("Bedtime", state.bedtimeReminder, actions::setBedtimeReminder, subtitle = "30 min before your body-clock bedtime")
+        SettingsDivider()
+        SwitchRow("Weekly recap", state.weeklyRecap, actions::setWeeklyRecap, subtitle = "Mondays")
+        SettingsDivider()
+        SwitchRow("Charge watch", state.chargeReminder, actions::setChargeReminder, subtitle = "Under 2 days of battery left")
+    }
+}
+
+@Composable
 private fun NotificationsCard(state: SettingsState, actions: SettingsActions, onPickApps: () -> Unit, onOpenQuiet: () -> Unit) {
     SettingsCard("Notifications to watch") {
         SwitchRow("Send notifications to watch", state.forwardNotifications, actions::setForwardNotifications)
@@ -1058,9 +1113,11 @@ private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onFor
 @Composable
 private fun DataCard(actions: SettingsActions, onDelete: () -> Unit) {
     SettingsCard("Data") {
-        ActionRow(
-            "Export CSV", onClick = actions::exportCsv,
-        )
+        ActionRow("Back up", onClick = actions::backup, subtitle = "Everything, to restore on any phone")
+        SettingsDivider()
+        ActionRow("Restore", onClick = actions::restore)
+        SettingsDivider()
+        ActionRow("Export CSV", onClick = actions::exportCsv)
         SettingsDivider()
         ActionRow(
             "Delete all data", onClick = onDelete,

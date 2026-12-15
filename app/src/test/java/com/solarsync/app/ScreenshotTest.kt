@@ -293,7 +293,9 @@ class ScreenshotTest {
             today = today,
             daysWithData = if (withData) setOf(0L, 1L, 3L, 4L).map { today.minusDays(it) }.toSet() else emptySet(),
             showHealthBanner = healthBanner,
-            alarms = alarms
+            alarms = alarms,
+            stepStreak = if (withData) 5 else 0,
+            sleepStreak = if (withData) 1 else 0
         )
     }
 
@@ -467,7 +469,10 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun workouts() = capture("workouts") {
         Framed(Routes.WORKOUTS) {
-            WorkoutsContent(workouts = fakeWorkouts(), onBack = {}, today = today, onStartLive = {})
+            WorkoutsContent(
+                workouts = fakeWorkouts(), onBack = {}, today = today, onStartLive = {},
+                walks = listOf(com.solarsync.app.domain.WalkCandidate(millis(17, 0), 2640))
+            )
         }
     }
 

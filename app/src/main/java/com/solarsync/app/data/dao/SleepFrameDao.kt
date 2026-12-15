@@ -9,6 +9,9 @@ interface SleepFrameDao {
     @Insert
     suspend fun insert(frame: SleepFrameEntity)
 
+    @Query("SELECT COUNT(*) FROM sleep_frames WHERE timestamp = :timestamp AND hex = :hex")
+    suspend fun countSame(timestamp: Long, hex: String): Int
+
     @Query("SELECT * FROM sleep_frames ORDER BY timestamp DESC LIMIT :limit")
     fun getRecent(limit: Int = 100): Flow<List<SleepFrameEntity>>
 

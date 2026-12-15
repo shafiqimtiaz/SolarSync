@@ -53,6 +53,7 @@ import com.solarsync.app.domain.MIN_VALID_BPM
 import com.solarsync.app.domain.lineChartDescription
 import com.solarsync.app.domain.WorkoutSummary
 import com.solarsync.app.domain.durationText
+import com.solarsync.app.domain.WalkCandidate
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.service.hasPreciseLocation
@@ -62,6 +63,7 @@ import com.solarsync.app.viewmodel.WorkoutLiveViewModel
 import com.solarsync.app.viewmodel.WorkoutsViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.material3.TextButton
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -78,6 +80,7 @@ fun WorkoutsScreen(
     val active by liveModel.workout.collectAsStateWithLifecycle()
     val distance by liveModel.distanceMeters.collectAsStateWithLifecycle()
     val heartRate by liveModel.heartRate.collectAsStateWithLifecycle()
+    val walks by viewModel.walks.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -101,6 +104,9 @@ fun WorkoutsScreen(
         activeDistanceMeters = distance,
         activeHeartRate = heartRate,
         permissionDenied = permissionDenied,
+        walks = walks,
+        onSaveWalk = viewModel::saveWalk,
+        onDismissWalk = viewModel::dismissWalk,
         onStartLive = {
             if (hasPreciseLocation(context)) liveModel.start(context)
             else permissionLauncher.launch(
@@ -140,6 +146,9 @@ fun WorkoutsContent(
     onStartLive: (() -> Unit)? = null,
     onStopLive: (() -> Unit)? = null,
     onShareGpx: ((WorkoutEntity) -> Unit)? = null,
+    walks: List<WalkCandidate> = emptyList(),
+    onSaveWalk: (Long) -> Unit = {},
+    onDismissWalk: (Long) -> Unit = {},
     clock: () -> Long = System::currentTimeMillis
 ) {
     // The id survives rotation and process death; the summary itself is looked up again from the list.
@@ -181,6 +190,9 @@ fun WorkoutsContent(
                 } else if (onStartLive != null) {
                     StartWorkoutCard(onStart = onStartLive, permissionDenied = permissionDenied, empty = workouts?.isEmpty() == true)
                 }
+            }
+            items(walks, key = { "walk-${it.startMs}" }, contentType = { "walk" }) { walk ->
+                WalkSuggestionCard(walk, today, onSave = { onSaveWalk(walk.startMs) }, onDismiss = { onDismissWalk(walk.startMs) })
             }
             if (workouts != null && workouts.isEmpty() && onStartLive == null) {
                 item(key = "empty", contentType = "card") {
@@ -288,6 +300,43 @@ internal fun paceText(elapsedSec: Long, distanceMeters: Double): String {
 }
 
 /** As Today's workout card: icon tile, what it does, and a Start pill in the accent. */
+/** A step-heavy hour offered as a walk: save it to history, or say it wasn't one. */
+@Composable
+private fun WalkSuggestionCard(walk: WalkCandidate, today: LocalDate, onSave: () -> Unit, onDismiss: () -> Unit) {
+    val spot = LocalSpotlight.current
+    val start = Instant.ofEpochMilli(walk.startMs).atZone(ZoneId.systemDefault())
+    val day = when (start.toLocalDate()) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> start.format(DateTimeFormatter.ofPattern("EEE"))
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(SpotRadius)).background(spot.card).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Walk?", style = SpotType.strong.copy(fontSize = 15.sp), color = spot.text, maxLines = 1)
+            Text(
+                "$day ${start.toLocalTime().format(clockFormat())} · ${formatCount(walk.steps)} steps",
+                style = SpotType.foot.copy(fontSize = 12.sp), color = spot.muted, maxLines = 1
+            )
+        }
+        TextButton(onClick = onDismiss) { Text("No", color = spot.muted) }
+        Box(
+            Modifier
+                .minimumInteractiveComponentSize()
+                .heightIn(min = 40.dp)
+                .clip(CircleShape)
+                .background(spot.selected)
+                .clickable(role = Role.Button, onClickLabel = "Save as a walk", onClick = onSave)
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Save", style = SpotType.strong.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = spot.onSelected)
+        }
+    }
+}
+
 @Composable
 private fun StartWorkoutCard(onStart: () -> Unit, permissionDenied: Boolean, empty: Boolean) {
     val spot = LocalSpotlight.current

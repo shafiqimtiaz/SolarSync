@@ -9,6 +9,9 @@ interface BatteryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(battery: BatteryEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(rows: List<BatteryEntity>)
+
     @Query("SELECT * FROM battery ORDER BY timestamp DESC LIMIT 1")
     fun getLatest(): Flow<BatteryEntity?>
 

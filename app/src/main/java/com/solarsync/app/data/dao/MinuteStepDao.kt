@@ -8,6 +8,9 @@ interface MinuteStepDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(step: MinuteStepEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(steps: List<MinuteStepEntity>)
+
     @Query("SELECT SUM(steps) FROM minute_steps WHERE timestamp BETWEEN :startTs AND :endTs")
     suspend fun getTotal(startTs: Long, endTs: Long): Int?
 

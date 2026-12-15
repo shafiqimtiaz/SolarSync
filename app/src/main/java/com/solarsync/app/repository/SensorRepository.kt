@@ -19,6 +19,8 @@ import com.solarsync.app.data.dao.*
 import com.solarsync.app.data.entity.*
 import com.solarsync.app.domain.MAX_VALID_BPM
 import com.solarsync.app.domain.OUTDOOR_SPORT_KIND
+import com.solarsync.app.domain.WALK_SPORT_KIND
+import com.solarsync.app.domain.WALK_SPORT_NAME
 import com.solarsync.app.domain.OUTDOOR_SPORT_NAME
 import com.solarsync.app.domain.MIN_VALID_BPM
 import com.solarsync.app.domain.SleepReplyFilter
@@ -706,6 +708,15 @@ class SensorRepository @Inject constructor(
     )
 
     suspend fun finishWorkout(id: Long) = workoutDao.setEnd(id, System.currentTimeMillis())
+
+    /** Saves a step-heavy hour as a walk, trimmed to the minutes with steps when the watch sent them. */
+    suspend fun saveWalk(hourStartMs: Long): Long {
+        val hourEnd = hourStartMs + 60 * 60_000L
+        val moving = minuteStepDao.getListInRange(hourStartMs, hourEnd - 1).filter { it.steps > 0 }
+        val start = moving.minOfOrNull { it.timestamp } ?: hourStartMs
+        val end = moving.maxOfOrNull { it.timestamp + 60_000L } ?: hourEnd
+        return workoutDao.insert(WorkoutEntity(startTime = start, endTime = end, sportKind = WALK_SPORT_KIND, sportName = WALK_SPORT_NAME))
+    }
 
     fun observeWorkoutsBetween(startTs: Long, endTs: Long): Flow<List<WorkoutEntity>> =
         workoutDao.observeInRange(startTs, endTs).safe(emptyList())

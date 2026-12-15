@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.*
@@ -53,6 +54,7 @@ import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.describe
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.SLEEP_GOAL_MIN
 import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.SleepStage
 import com.solarsync.app.domain.barChartDescription
@@ -115,6 +117,8 @@ fun DashboardScreen(
     val alarms by viewModel.alarms.collectAsStateWithLifecycle()
     val nights by viewModel.nights.collectAsStateWithLifecycle()
     val daysWithData by viewModel.daysWithData.collectAsStateWithLifecycle()
+    val stepStreak by viewModel.stepStreak.collectAsStateWithLifecycle()
+    val sleepStreak by viewModel.sleepStreak.collectAsStateWithLifecycle()
 
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
@@ -159,6 +163,8 @@ fun DashboardScreen(
         metric = metric,
         lastSyncMs = lastSyncMs,
         alarms = alarms,
+        stepStreak = stepStreak,
+        sleepStreak = sleepStreak,
         onConnectClick = {
             if (savedDevice != null) {
                 viewModel.connectSaved()
@@ -213,7 +219,9 @@ private class Home(
     val onSteps: () -> Unit,
     val onWorkouts: () -> Unit,
     val onSleep: () -> Unit,
-    val onSettings: () -> Unit
+    val onSettings: () -> Unit,
+    val stepStreak: Int,
+    val sleepStreak: Int
 ) {
     val isToday get() = date == today
     val bpm: Int? get() = heart.lastOrNull()?.bpm
@@ -257,6 +265,9 @@ fun DashboardContent(
     metric: Boolean = true,
     lastSyncMs: Long = 0L,
     alarms: List<AlarmSlot> = emptyList(),
+    /** Days in a row at the step goal and nights in a row at the sleep goal. */
+    stepStreak: Int = 0,
+    sleepStreak: Int = 0,
     /** The clock behind "synced …" and the live heart dot; tests pass a fixed one. */
     nowProvider: () -> Long = System::currentTimeMillis,
     showHealthBanner: Boolean = false,
@@ -332,7 +343,9 @@ fun DashboardContent(
         onSteps = onNavigateToSteps,
         onWorkouts = onNavigateToWorkouts,
         onSleep = onNavigateToSleep,
-        onSettings = onNavigateToSettings
+        onSettings = onNavigateToSettings,
+        stepStreak = stepStreak,
+        sleepStreak = sleepStreak
     )
 
     SyncRefreshBox(isSyncing = isSyncing, enabled = isConnected, onSync = onSyncClick, modifier = modifier.fillMaxSize()) {
@@ -546,6 +559,21 @@ private fun LazyListScope.spotlightCards(home: Home) {
             }
         }
     }
+    if (home.isToday && (home.stepStreak > 0 || home.sleepStreak > 0)) {
+        item(key = "spot-streaks") {
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 18.dp)
+                    .padding(top = 10.dp)
+                    .fillMaxWidth()
+                    .riseIn(2),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                StreakTile(home.stepStreak, "day", "Step goal", home.onSteps, Modifier.weight(1f))
+                StreakTile(home.sleepStreak, "night", "${SLEEP_GOAL_MIN / 60} h sleep", home.onSleep, Modifier.weight(1f))
+            }
+        }
+    }
     item(key = "spot-workout") {
         val (title, sub) = workoutLines(home, emptyTitle = "No workout yet")
         Row(
@@ -573,6 +601,31 @@ private fun LazyListScope.spotlightCards(home: Home) {
             }
             Spacer(Modifier.width(10.dp))
             StartPill(container = spot.text, content = spot.ground, onClick = home.onWorkouts)
+        }
+    }
+}
+
+/** "5 days" in a row at a goal, with the goal underneath. */
+@Composable
+private fun StreakTile(count: Int, unit: String, goal: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val spot = LocalSpotlight.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(spot.card)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Rounded.LocalFireDepartment, contentDescription = null,
+            tint = if (count > 0) spot.accentInk else spot.muted, modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text("$count $unit${if (count == 1) "" else "s"}", style = homeText(16, FontWeight.Bold), color = spot.text, maxLines = 1)
+            Text(goal, style = homeText(12, FontWeight.Medium), color = spot.muted, maxLines = 1)
         }
     }
 }

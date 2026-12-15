@@ -151,6 +151,7 @@ then uninstall the old app before installing the new one.
 4. Accept the pairing prompt on the watch
 5. The app auto-syncs time, battery, step history, and heart rate history, and automatically reconnects (with backoff) if the connection drops
 6. Use the Dashboard for an overview, or navigate to detail screens for trends
+7. Back up from Settings → Advanced → Data: one zip of everything, restorable on any phone (restore merges, so running it twice adds nothing). The watch can't be read back, so this is the only copy of older history
 
 ## Capturing the protocol
 
