@@ -1,49 +1,78 @@
 package com.solarsync.app.ui.screens
 
-import com.solarsync.app.ui.clockFormat
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Watch
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import com.solarsync.app.R
 import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.describe
+import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.SleepNight
+import com.solarsync.app.domain.SleepStage
+import com.solarsync.app.domain.barChartDescription
 import com.solarsync.app.domain.caloriesKcal
+import com.solarsync.app.domain.compactDuration
 import com.solarsync.app.domain.distanceText
 import com.solarsync.app.domain.durationText
+import com.solarsync.app.domain.filledSegments
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.domain.goalProgress
+import com.solarsync.app.domain.greeting
 import com.solarsync.app.domain.nextAlarm
 import com.solarsync.app.domain.nextAlarmText
+import com.solarsync.app.domain.nightEndingOn
+import com.solarsync.app.domain.recentBpm
 import com.solarsync.app.domain.relativeTimeText
-import com.solarsync.app.domain.TodayCard
-import com.solarsync.app.domain.TodayLayout
 import com.solarsync.app.domain.todayInsight
 import com.solarsync.app.repository.SensorRepository.TodayStats
+import com.solarsync.app.ui.LocalIs24Hour
+import com.solarsync.app.ui.clockFormat
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.*
 import com.solarsync.app.viewmodel.DashboardViewModel
@@ -51,9 +80,10 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 const val ACTIVE_MINUTES_GOAL = 30
-const val HR_HOURS_GOAL = 12
 
 @Composable
 fun DashboardScreen(
@@ -72,11 +102,10 @@ fun DashboardScreen(
     val batteryLevel by viewModel.batteryLevel.collectAsStateWithLifecycle()
     val todayStats by viewModel.todayStats.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
+    val selectedDate by viewModel.selectedDate.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
-    val heartSeries by viewModel.heartSeries.collectAsStateWithLifecycle()
-    val stepSpark by viewModel.stepSpark.collectAsStateWithLifecycle()
+    val heart by viewModel.dayHeart.collectAsStateWithLifecycle()
     val todaySummary by viewModel.todaySummary.collectAsStateWithLifecycle()
-    val streak by viewModel.streak.collectAsStateWithLifecycle()
     val workouts by viewModel.todayWorkouts.collectAsStateWithLifecycle()
     val stepGoal by viewModel.stepGoal.collectAsStateWithLifecycle()
     val heightCm by viewModel.heightCm.collectAsStateWithLifecycle()
@@ -84,8 +113,7 @@ fun DashboardScreen(
     val metric by viewModel.metric.collectAsStateWithLifecycle()
     val lastSyncMs by viewModel.lastSyncMs.collectAsStateWithLifecycle()
     val alarms by viewModel.alarms.collectAsStateWithLifecycle()
-    val lastNightAsleepMin by viewModel.lastNightAsleepMin.collectAsStateWithLifecycle()
-    val layout by viewModel.todayLayout.collectAsStateWithLifecycle()
+    val nights by viewModel.nights.collectAsStateWithLifecycle()
 
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
@@ -117,21 +145,18 @@ fun DashboardScreen(
         stats = todayStats,
         activeMinutes = todaySummary?.activeMinutes ?: 0,
         restingHeartRate = todaySummary?.restingHeartRate ?: 0,
-        hrHours = heartSeries.hours,
-        hrCount = heartSeries.count,
-        stepSpark = stepSpark,
-        date = today,
+        heart = heart,
+        night = nightEndingOn(nights, selectedDate),
+        today = today,
+        date = selectedDate,
+        onSelectDate = viewModel::selectDate,
         workouts = workouts,
-        streakDays = streak,
         stepGoal = stepGoal,
         heightCm = heightCm,
         weightKg = weightKg,
         metric = metric,
         lastSyncMs = lastSyncMs,
         alarms = alarms,
-        lastNightAsleepMin = lastNightAsleepMin,
-        layout = layout,
-        onLayoutChange = viewModel::setTodayLayout,
         onConnectClick = {
             if (savedDevice != null) {
                 viewModel.connectSaved()
@@ -155,6 +180,42 @@ fun DashboardScreen(
     )
 }
 
+
+/** What both home designs show: one day's numbers plus the watch and the callbacks. */
+private class Home(
+    val isConnected: Boolean,
+    val isLinked: Boolean,
+    val isBusy: Boolean,
+    val statusColor: Color,
+    val watchLabel: String,
+    val batteryLevel: Int?,
+    val today: LocalDate,
+    val date: LocalDate,
+    val hour: Int,
+    val stats: TodayStats,
+    val activeMinutes: Int,
+    val restingHeartRate: Int,
+    val heart: List<HeartRateEntity>,
+    val live: Boolean,
+    val night: SleepNight?,
+    val workouts: List<WorkoutEntity>,
+    val stepGoal: Int,
+    val distance: Pair<String, String>,
+    val kcal: Int,
+    val syncLine: String,
+    val onWatchClick: () -> Unit,
+    val watchMenu: @Composable () -> Unit,
+    val onSelectDate: (LocalDate) -> Unit,
+    val onHeart: () -> Unit,
+    val onSteps: () -> Unit,
+    val onWorkouts: () -> Unit,
+    val onSleep: () -> Unit,
+    val onSettings: () -> Unit
+) {
+    val isToday get() = date == today
+    val bpm: Int? get() = heart.lastOrNull()?.bpm
+}
+
 @Composable
 fun DashboardContent(
     connectionState: ConnectionState,
@@ -162,12 +223,9 @@ fun DashboardContent(
     hasSavedDevice: Boolean,
     batteryLevel: Int?,
     isSyncing: Boolean,
-    /** Null while today's numbers are still loading. */
+    /** Null while the day's numbers are still loading. */
     stats: TodayStats?,
     activeMinutes: Int,
-    hrHours: Int,
-    hrCount: Int,
-    stepSpark: List<Float>,
     onConnectClick: () -> Unit,
     onDisconnectClick: () -> Unit,
     onForgetClick: () -> Unit,
@@ -180,346 +238,643 @@ fun DashboardContent(
     onNavigateToSleep: () -> Unit = {},
     modifier: Modifier = Modifier,
     hour: Int = LocalTime.now().hour,
-    date: LocalDate = LocalDate.now(),
+    today: LocalDate = LocalDate.now(),
+    /** The day shown; [today] unless one was picked. */
+    date: LocalDate = today,
+    onSelectDate: (LocalDate) -> Unit = {},
     stepGoal: Int = 8000,
     restingHeartRate: Int = 0,
+    heart: List<HeartRateEntity> = emptyList(),
+    night: SleepNight? = null,
     workouts: List<WorkoutEntity> = emptyList(),
-    streakDays: Int = 0,
     heightCm: Int = 170,
     weightKg: Int = 70,
     metric: Boolean = true,
     lastSyncMs: Long = 0L,
     alarms: List<AlarmSlot> = emptyList(),
-    lastNightAsleepMin: Int? = null,
-    layout: TodayLayout = TodayLayout.Default,
-    onLayoutChange: (TodayLayout) -> Unit = {},
-    /** The clock behind "Synced …"; tests pass a fixed one. */
+    /** The clock behind "synced …" and the live heart dot; tests pass a fixed one. */
     nowProvider: () -> Long = System::currentTimeMillis,
     showHealthBanner: Boolean = false,
     onFixHealth: () -> Unit = {},
     onDismissHealthBanner: () -> Unit = {}
 ) {
     val isConnected = connectionState is ConnectionState.Connected
-    val isUnknownProtocol = connectionState is ConnectionState.ConnectedUnknownProtocol
-    val isLinked = isConnected || isUnknownProtocol
+    val isLinked = isConnected || connectionState is ConnectionState.ConnectedUnknownProtocol
     val isBusy = connectionState is ConnectionState.Connecting || connectionState is ConnectionState.Reconnecting
     val isLoading = stats == null
     val shown = stats ?: EMPTY_STATS
-    val hasData = !isLoading && (shown.totalSteps > 0 || shown.avgHeartRate > 0f || hrCount > 0 || stepSpark.isNotEmpty())
+    val anyData = shown.totalSteps > 0 || heart.isNotEmpty() || night != null || workouts.isNotEmpty()
+    // A picked day with nothing on it still shows its (empty) cards; only an empty today asks to connect.
+    val showCards = !isLoading && (anyData || date != today)
+    val spot = LocalSpotlight.current
 
-    var menuOpen by rememberSaveable { mutableStateOf(false) }
-    var editing by rememberSaveable { mutableStateOf(false) }
-    val statusColor = when {
-        isLinked -> BatteryColor
-        isBusy -> SolarAmber
-        else -> Color(0xFFB0B8C4)
-    }
-    val chipLabel = when {
-        isLinked -> deviceLabel
-        isBusy -> "Connecting..."
-        else -> "Tap to connect"
-    }
-
-    SyncRefreshBox(isSyncing = isSyncing, enabled = isConnected, onSync = onSyncClick, modifier = modifier.fillMaxSize()) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        item {
-            Column(
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .padding(horizontal = ScreenGutter)
-                    .padding(top = 8.dp)
-            ) {
-                Box(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Row(modifier = Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-                        if (streakDays > 0) StreakChip(streakDays)
-                    }
-                    TopPill(modifier = Modifier.align(Alignment.Center)) {
-                        Text("Today", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                    Row(modifier = Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                        Box {
-                            WatchPill(
-                                statusColor = statusColor,
-                                label = chipLabel,
-                                batteryPercent = if (isLinked) batteryLevel else null,
-                                onClick = { if (isLinked || isBusy) menuOpen = true else onConnectClick() }
-                            )
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(if (isLinked) "Disconnect" else "Cancel") },
-                                    onClick = {
-                                        menuOpen = false
-                                        onDisconnectClick()
-                                    }
-                                )
-                            }
-                        }
-                        IconButton(onClick = onNavigateToSettings) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
-                if (isConnected) {
-                    SyncStatusText(
-                        isSyncing, lastSyncMs, nowProvider,
-                        Modifier.fillMaxWidth().padding(top = 2.dp)
-                    )
-                }
-                if (hasData) {
-                    Spacer(Modifier.height(20.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        MiniRing(
-                            label = "Sleep",
-                            value = lastNightAsleepMin?.let { "${countUp(percentOf(it, SLEEP_GOAL_MIN))}%" } ?: "--",
-                            progress = goalProgress(lastNightAsleepMin ?: 0, SLEEP_GOAL_MIN),
-                            color = SleepColor,
-                            description = lastNightAsleepMin?.let { "Sleep, ${formatDuration(it)} last night" } ?: "Sleep, none recorded",
-                            onClick = onNavigateToSleep
-                        )
-                        MiniRing(
-                            label = "Steps",
-                            value = "${countUp(percentOf(shown.totalSteps, stepGoal))}%",
-                            progress = goalProgress(shown.totalSteps, stepGoal),
-                            color = StepsColor,
-                            description = "Steps, ${formatCount(shown.totalSteps)} of ${formatCount(stepGoal)}",
-                            onClick = onNavigateToSteps
-                        )
-                        MiniRing(
-                            label = "Active",
-                            value = "${countUp(activeMinutes)}",
-                            progress = goalProgress(activeMinutes, ACTIVE_MINUTES_GOAL),
-                            color = ActiveColor,
-                            description = "Active, $activeMinutes of $ACTIVE_MINUTES_GOAL minutes",
-                            onClick = onNavigateToSteps
-                        )
-                    }
-                    Spacer(Modifier.height(24.dp))
-                    val (distance, distanceUnit) = distanceText(shown.totalSteps, heightCm, metric)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
-                            MetricTile(
-                                value = formatCount(countUp(shown.totalSteps)),
-                                sub = "of ${formatCount(stepGoal)}",
-                                icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
-                                label = "Steps",
-                                color = StepsColor,
-                                onClick = onNavigateToSteps,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            )
-                            MetricTile(
-                                value = "$distance $distanceUnit",
-                                sub = "${formatCount(caloriesKcal(shown.totalSteps, weightKg))} kcal",
-                                icon = Icons.Rounded.Route,
-                                label = "Distance",
-                                color = SolarOrange,
-                                onClick = onNavigateToSteps,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
-                            MetricTile(
-                                value = "$hrHours h",
-                                sub = "of $HR_HOURS_GOAL h worn",
-                                icon = Icons.Rounded.Watch,
-                                label = "Worn",
-                                color = HeartColor,
-                                onClick = onNavigateToHeartRate,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            )
-                            MetricTile(
-                                value = batteryLevel?.let { "$it%" } ?: "--",
-                                sub = if (isLinked) deviceLabel else "Not connected",
-                                icon = Icons.Rounded.BatteryFull,
-                                label = "Watch battery",
-                                color = BatteryColor,
-                                onClick = null,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Column(
-                modifier = Modifier.padding(horizontal = ScreenGutter),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Spacer(Modifier.height(4.dp))
-                when (connectionState) {
-                    is ConnectionState.Reconnecting, ConnectionState.Connecting -> StatusBanner(
-                        text = if (connectionState is ConnectionState.Reconnecting) connectionState.describe() else "Connecting to $deviceLabel...",
-                        tone = SolarAmber,
-                        actionLabel = "Cancel",
-                        onAction = onDisconnectClick
-                    )
-                    is ConnectionState.ConnectedUnknownProtocol -> StatusBanner(
-                        text = "Connected, but this watch doesn't speak the known protocol. Open Debug and export a log so the protocol can be added.",
-                        tone = SleepColor,
-                        actionLabel = "Open Debug",
-                        onAction = onNavigateToDebug
-                    )
-                    is ConnectionState.Error -> StatusBanner(
-                        text = connectionState.message,
-                        tone = MaterialTheme.colorScheme.error
-                    )
-                    else -> Unit
-                }
-                if (showHealthBanner) {
-                    StatusBanner(
-                        text = "Android may close the connection in the background.",
-                        tone = SolarAmber,
-                        actionLabel = "Fix",
-                        onAction = onFixHealth,
-                        onDismiss = onDismissHealthBanner
-                    )
-                }
-                if (alarms.any { it.enabled }) {
-                    NextAlarmText(alarms, Modifier.fillMaxWidth(), nowProvider)
-                }
-            }
-        }
-
-        if (hasData) {
-            item(key = "myday") {
-                Column(modifier = Modifier.padding(horizontal = ScreenGutter).padding(top = 20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "My day",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f).semantics { heading() }
-                        )
-                        FilledIconButton(
-                            onClick = { editing = !editing },
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = if (editing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = if (editing) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface
-                            )
-                        ) {
-                            Icon(
-                                if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
-                                contentDescription = if (editing) "Done" else "Edit cards",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    DashRow(
-                        icon = Icons.Rounded.AutoAwesome,
-                        color = SolarAmber,
-                        title = "Your day so far",
-                        sub = todayInsight(shown.totalSteps, stepGoal, activeMinutes, ACTIVE_MINUTES_GOAL, hour),
-                        onClick = null
-                    )
-                }
-            }
-            val cards = if (editing) layout.order else layout.visible
-            cards.forEachIndexed { index, card ->
-                item(key = card.name) {
-                    Column(modifier = Modifier.padding(horizontal = ScreenGutter).padding(top = 10.dp).riseIn(index)) {
-                        if (editing) {
-                            CardEditBar(
-                                card = card,
-                                hidden = card in layout.hidden,
-                                canMoveUp = layout.order.first() != card,
-                                canMoveDown = layout.order.last() != card,
-                                onMove = { by -> onLayoutChange(layout.move(card, by)) },
-                                onToggle = { onLayoutChange(layout.toggle(card)) }
-                            )
-                        }
-                        val dim = if (editing && card in layout.hidden) Modifier.alpha(0.4f) else Modifier
-                        Box(modifier = dim) {
-                            when (card) {
-                                TodayCard.HEART -> HeartCard(
-                                    stats = shown,
-                                    restingHeartRate = restingHeartRate,
-                                    onClick = if (editing) null else onNavigateToHeartRate
-                                )
-                                TodayCard.WORKOUTS -> WorkoutsToday(
-                                    workouts = workouts,
-                                    onClick = if (editing) null else onNavigateToWorkouts
-                                )
-                                TodayCard.SLEEP -> SleepCard(
-                                    lastNightAsleepMin = lastNightAsleepMin,
-                                    onClick = if (editing) null else onNavigateToSleep
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (!isLoading) {
-            item {
-                EmptyDashboard(
-                    isLinked = isLinked,
-                    isBusy = isBusy,
-                    hasSavedDevice = hasSavedDevice,
-                    onConnectClick = onConnectClick,
-                    onForgetClick = onForgetClick,
-                    modifier = Modifier.padding(horizontal = ScreenGutter, vertical = 16.dp)
-                )
-            }
-        }
-    }
-    }
-}
-
-/** "Synced 5 min ago · pull to sync" under the watch chip; "Syncing…" while a sync runs. */
-@Composable
-private fun SyncStatusText(isSyncing: Boolean, lastSyncMs: Long, nowProvider: () -> Long, modifier: Modifier = Modifier) {
     val nowMs by produceState(nowProvider()) {
         while (true) {
             kotlinx.coroutines.delay(30_000)
             value = nowProvider()
         }
     }
-    Text(
-        text = when {
-            isSyncing -> "Syncing…"
-            lastSyncMs > 0L -> "Synced ${relativeTimeText(nowMs, lastSyncMs)} · pull to sync"
-            else -> "Pull down to sync"
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    val home = Home(
+        isConnected = isConnected,
+        isLinked = isLinked,
+        isBusy = isBusy,
+        statusColor = when {
+            isLinked -> spot.live
+            isBusy -> WarnColor
+            else -> Color(0xFFB0B8C4)
         },
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
+        watchLabel = when {
+            isLinked -> deviceLabel
+            isBusy -> "Connecting..."
+            else -> "Tap to connect"
+        },
+        batteryLevel = if (isLinked) batteryLevel else null,
+        today = today,
+        date = date,
+        hour = hour,
+        stats = shown,
+        activeMinutes = activeMinutes,
+        restingHeartRate = restingHeartRate,
+        heart = heart,
+        live = isConnected && date == today && heart.lastOrNull()?.let { nowMs - it.timestamp < LIVE_MS } == true,
+        night = night,
+        workouts = workouts,
+        stepGoal = stepGoal,
+        distance = distanceText(shown.totalSteps, heightCm, metric),
+        kcal = caloriesKcal(shown.totalSteps, weightKg),
+        syncLine = when {
+            isSyncing -> "syncing…"
+            lastSyncMs > 0L -> "synced ${relativeTimeText(nowMs, lastSyncMs)}"
+            isConnected -> "pull down to sync"
+            else -> "not connected"
+        },
+        onWatchClick = { if (isLinked || isBusy) menuOpen = true else onConnectClick() },
+        watchMenu = {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (isLinked) "Disconnect" else "Cancel") },
+                    onClick = {
+                        menuOpen = false
+                        onDisconnectClick()
+                    }
+                )
+            }
+        },
+        onSelectDate = onSelectDate,
+        onHeart = onNavigateToHeartRate,
+        onSteps = onNavigateToSteps,
+        onWorkouts = onNavigateToWorkouts,
+        onSleep = onNavigateToSleep,
+        onSettings = onNavigateToSettings
+    )
+
+    SyncRefreshBox(isSyncing = isSyncing, enabled = isConnected, onSync = onSyncClick, modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().background(spot.ground),
+            contentPadding = PaddingValues(bottom = 16.dp)
+        ) {
+            spotlightHeader(home)
+            item {
+                Banners(
+                    connectionState = connectionState,
+                    deviceLabel = deviceLabel,
+                    onDisconnectClick = onDisconnectClick,
+                    onNavigateToDebug = onNavigateToDebug,
+                    showHealthBanner = showHealthBanner,
+                    onFixHealth = onFixHealth,
+                    onDismissHealthBanner = onDismissHealthBanner,
+                    alarms = alarms,
+                    nowProvider = nowProvider,
+                    modifier = Modifier.padding(horizontal = 18.dp)
+                )
+            }
+            if (showCards) {
+                spotlightCards(home)
+            } else if (!isLoading) {
+                item {
+                    EmptyDashboard(
+                        isLinked = isLinked,
+                        isBusy = isBusy,
+                        hasSavedDevice = hasSavedDevice,
+                        onConnectClick = onConnectClick,
+                        onForgetClick = onForgetClick,
+                        modifier = Modifier.padding(horizontal = ScreenGutter, vertical = 16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Banners(
+    connectionState: ConnectionState,
+    deviceLabel: String,
+    onDisconnectClick: () -> Unit,
+    onNavigateToDebug: () -> Unit,
+    showHealthBanner: Boolean,
+    onFixHealth: () -> Unit,
+    onDismissHealthBanner: () -> Unit,
+    alarms: List<AlarmSlot>,
+    nowProvider: () -> Long,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Spacer(Modifier.height(4.dp))
+        when (connectionState) {
+            is ConnectionState.Reconnecting, ConnectionState.Connecting -> StatusBanner(
+                text = if (connectionState is ConnectionState.Reconnecting) connectionState.describe() else "Connecting to $deviceLabel...",
+                tone = WarnColor,
+                actionLabel = "Cancel",
+                onAction = onDisconnectClick
+            )
+            is ConnectionState.ConnectedUnknownProtocol -> StatusBanner(
+                text = "Connected, but this watch doesn't speak the known protocol. Open Debug and export a log so the protocol can be added.",
+                tone = SleepColor,
+                actionLabel = "Open Debug",
+                onAction = onNavigateToDebug
+            )
+            is ConnectionState.Error -> StatusBanner(
+                text = connectionState.message,
+                tone = MaterialTheme.colorScheme.error
+            )
+            else -> Unit
+        }
+        if (showHealthBanner) {
+            StatusBanner(
+                text = "Android may close the connection in the background.",
+                tone = WarnColor,
+                actionLabel = "Fix",
+                onAction = onFixHealth,
+                onDismiss = onDismissHealthBanner
+            )
+        }
+        if (alarms.any { it.enabled }) {
+            NextAlarmText(alarms, Modifier.fillMaxWidth(), nowProvider)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Spotlight
+// ---------------------------------------------------------------------------------------------
+
+private fun LazyListScope.spotlightHeader(home: Home) {
+    item(key = "spot-header") {
+        Row(
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(horizontal = 18.dp)
+                .padding(top = 12.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(spot.tile)
+                    .clickable(role = Role.Button, onClickLabel = "Open settings", onClick = home.onSettings),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = spot.text, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(greeting(home.hour), style = homeText(12, FontWeight.Medium), color = spot.muted, maxLines = 1)
+                Text(
+                    LONG_DATE.format(home.date),
+                    style = homeText(17, FontWeight.SemiBold),
+                    color = spot.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
+            Box {
+                WatchPill(home, container = spot.card, content = spot.text)
+                home.watchMenu()
+            }
+        }
+    }
+    item(key = "spot-days") {
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 18.dp)
+                .padding(top = 18.dp)
+                .fillMaxWidth()
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            (5 downTo 0).forEach { back ->
+                val day = home.today.minusDays(back.toLong())
+                val selected = day == home.date
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 58.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (selected) spot.selected else spot.chip)
+                        .selectable(selected = selected, role = Role.Tab, onClick = { home.onSelectDate(day) })
+                        .semantics { contentDescription = FULL_DATE.format(day) }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()),
+                        style = homeText(11, FontWeight.SemiBold),
+                        color = if (selected) spot.onSelected else spot.muted
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "${day.dayOfMonth}",
+                        style = homeText(18, FontWeight.Bold),
+                        color = if (selected) spot.onSelected else spot.text
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.spotlightCards(home: Home) {
+    item(key = "spot-hero") {
+        // Picking another day crossfades the hero on the expressive effects spring.
+        Crossfade(
+            targetState = home.date,
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+            label = "day",
+            modifier = Modifier.padding(horizontal = 18.dp).padding(top = 12.dp).riseIn(0)
+        ) { SpotlightHero(home) }
+    }
+    item(key = "spot-grid") {
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 18.dp)
+                .padding(top = 10.dp)
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .riseIn(1),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SpotlightHeart(home, Modifier.weight(1f).fillMaxHeight().heightIn(min = 222.dp))
+            Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SpotlightSleep(home, Modifier.weight(1f).fillMaxWidth())
+                SpotlightActive(home, Modifier.weight(1f).fillMaxWidth())
+            }
+        }
+    }
+    item(key = "spot-workout") {
+        val (title, sub) = workoutLines(home, emptyTitle = "No workout yet")
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 18.dp)
+                .padding(top = 10.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(spot.card)
+                .clickable(onClickLabel = "Open workouts", onClick = home.onWorkouts)
+                .padding(14.dp)
+                .riseIn(2),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(spot.tile),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = spot.accentInk, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = homeText(15, FontWeight.SemiBold), color = spot.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, style = homeText(12, FontWeight.Medium), color = spot.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(10.dp))
+            StartPill(container = spot.text, content = spot.ground, onClick = home.onWorkouts)
+        }
+    }
+}
+
+@Composable
+private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
+    val steps = home.stats.totalSteps
+    val goal = home.stepGoal
+    val (distance, unit) = home.distance
+    val toGo = if (steps >= goal) "Goal reached" else "${formatCount(goal - steps)} to go"
+    Column(
         modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(spot.accent)
+            .clickable(onClickLabel = "Open steps", onClick = home.onSteps)
+            .padding(start = 20.dp, end = 18.dp, top = 16.dp, bottom = 20.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Steps", style = homeText(13, FontWeight.SemiBold), color = spot.onAccent, modifier = Modifier.weight(1f))
+            Text(
+                "${percentOf(steps, goal)}% of goal",
+                style = homeText(12, FontWeight.SemiBold),
+                color = spot.accent,
+                maxLines = 1,
+                modifier = Modifier.clip(CircleShape).background(spot.onAccent).padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+        }
+        FitText(
+            text = formatCount(countUp(steps)),
+            style = homeText(76, FontWeight.ExtraBold, tracking = -3f, lineHeight = 84),
+            color = spot.onAccent,
+            modifier = Modifier.padding(top = 10.dp)
+        )
+        Text(
+            "$toGo · $distance $unit · ${formatCount(home.kcal)} kcal",
+            style = homeText(13, FontWeight.Medium),
+            color = spot.onAccentSoft
+        )
+        Spacer(Modifier.height(20.dp))
+        val filled = filledSegments(steps, goal, METER_CAPSULES)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .semantics(mergeDescendants = true) { contentDescription = "${formatCount(steps)} of ${formatCount(goal)} steps" },
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            repeat(METER_CAPSULES) { i ->
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(if (i < filled) spot.onAccent else spot.accentDim)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpotCard(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(26.dp))
+            .background(spot.card)
+            .clickable(onClickLabel = "Open $label", onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        content = content
     )
 }
 
 @Composable
-private fun CardEditBar(
-    card: TodayCard,
-    hidden: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onMove: (Int) -> Unit,
-    onToggle: () -> Unit
-) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            card.label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).padding(start = 4.dp)
+private fun SpotlightHeart(home: Home, modifier: Modifier = Modifier) {
+    SpotCard("heart rate", home.onHeart, modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Heart rate", style = homeText(13, FontWeight.Medium), color = spot.muted, modifier = Modifier.weight(1f))
+            if (home.live) LiveDot(spot.heart)
+        }
+        Spacer(Modifier.height(14.dp))
+        ValueWithUnit(home.bpm?.let { "${countUp(it)}" } ?: "--", "bpm", 44, -1.5f, spot.text, spot.muted, unitSize = 14)
+        Spacer(Modifier.weight(1f).heightIn(min = 14.dp))
+        HeartBars(recentBpm(home.heart), Modifier.fillMaxWidth().height(72.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(restMax(home), style = homeText(11, FontWeight.Medium), color = spot.muted, maxLines = 1)
+    }
+}
+
+@Composable
+private fun SpotlightSleep(home: Home, modifier: Modifier = Modifier) {
+    val night = home.night
+    SpotCard("sleep", home.onSleep, modifier) {
+        Text("Sleep", style = homeText(13, FontWeight.Medium), color = spot.muted)
+        Spacer(Modifier.height(6.dp))
+        FitText(
+            night?.let { compactDuration(it.asleepMin) } ?: "--",
+            style = homeText(28, FontWeight.Bold, tracking = -0.8f),
+            color = spot.text
         )
-        IconButton(onClick = { onMove(-1) }, enabled = canMoveUp) {
-            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move ${card.label} up")
+        Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
+        SleepStageBar(night, Modifier.fillMaxWidth().height(8.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            night?.let { "${formatTime(it.startMs, clockFormat())} to ${formatTime(it.endMs, clockFormat())}" } ?: "No sleep recorded",
+            style = homeText(11, FontWeight.Medium),
+            color = spot.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun SpotlightActive(home: Home, modifier: Modifier = Modifier) {
+    SpotCard("activity", home.onSteps, modifier) {
+        Text("Active", style = homeText(13, FontWeight.Medium), color = spot.muted)
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ValueWithUnit("${countUp(home.activeMinutes)}", "min", 28, -0.8f, spot.text, spot.muted, modifier = Modifier.weight(1f))
+            ProgressRing(
+                progress = goalProgress(home.activeMinutes, ACTIVE_MINUTES_GOAL),
+                color = spot.active,
+                track = spot.activeTrack,
+                modifier = Modifier.size(32.dp)
+            )
         }
-        IconButton(onClick = { onMove(1) }, enabled = canMoveDown) {
-            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move ${card.label} down")
+        Spacer(Modifier.weight(1f).heightIn(min = 4.dp))
+        Text("of $ACTIVE_MINUTES_GOAL min", style = homeText(11, FontWeight.Medium), color = spot.muted, maxLines = 1)
+    }
+}
+
+/** Recent heart readings as thin bars, the newest at full strength. */
+@Composable
+private fun HeartBars(bpm: List<Int>, modifier: Modifier = Modifier) {
+    val description = if (bpm.isEmpty()) "No heart rate readings" else "Last ${bpm.size} heart rate readings, ${bpm.min()} to ${bpm.max()} bpm, latest ${bpm.last()}"
+    val p = spot
+    Canvas(modifier.semantics { contentDescription = description }) {
+        val slots = HEART_BARS
+        val barW = 3.4.dp.toPx()
+        val gap = if (slots > 1) (size.width - barW * slots) / (slots - 1) else 0f
+        val radius = CornerRadius(barW / 2, barW / 2)
+        if (bpm.isEmpty()) {
+            repeat(slots) { i ->
+                val h = 4.dp.toPx()
+                drawRoundRect(p.tile, Offset(i * (barW + gap), size.height - h), Size(barW, h), radius)
+            }
+            return@Canvas
         }
-        IconButton(onClick = onToggle) {
-            Icon(
-                if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                contentDescription = if (hidden) "Show ${card.label}" else "Hide ${card.label}"
+        val lo = bpm.min() - 10
+        val hi = maxOf(bpm.max(), lo + 20)
+        val minH = 6.dp.toPx()
+        val offset = slots - bpm.size
+        bpm.forEachIndexed { i, v ->
+            val h = minH + (size.height - minH) * (v - lo) / (hi - lo).toFloat()
+            val x = (offset + i) * (barW + gap)
+            drawRoundRect(
+                p.heart.copy(alpha = if (i == bpm.lastIndex) 1f else 0.45f),
+                Offset(x, size.height - h), Size(barW, h), radius
             )
         }
     }
+}
+
+/** The night's stages left to right, each as long as it lasted. */
+@Composable
+private fun SleepStageBar(night: SleepNight?, modifier: Modifier = Modifier) {
+    val runs = remember(night) { night?.let { stageRuns(it) } ?: emptyList() }
+    if (runs.isEmpty()) {
+        Box(modifier.clip(CircleShape).background(spot.tile))
+        return
+    }
+    Row(modifier.semantics { contentDescription = "Sleep stages" }, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        runs.forEach { (stage, minutes) ->
+            Box(
+                Modifier
+                    .weight(minutes.coerceAtLeast(1).toFloat())
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(
+                        when (stage) {
+                            SleepStage.AWAKE -> spot.awake
+                            SleepStage.LIGHT -> spot.light
+                            SleepStage.DEEP -> spot.deep
+                            SleepStage.REM -> spot.rem
+                        }
+                    )
+            )
+        }
+    }
+}
+
+/** Consecutive spans of the same stage joined, so the bar shows stretches rather than slivers. */
+private fun stageRuns(night: SleepNight): List<Pair<SleepStage, Int>> {
+    val runs = ArrayList<Pair<SleepStage, Int>>()
+    night.spans.sortedBy { it.startMs }.forEach { s ->
+        val minutes = ((s.endMs - s.startMs) / 60_000L).toInt()
+        val last = runs.lastOrNull()
+        if (last != null && last.first == s.stage) runs[runs.lastIndex] = last.first to last.second + minutes else runs += s.stage to minutes
+    }
+    return runs
+}
+
+@Composable
+private fun ProgressRing(progress: Float, color: Color, track: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 6.dp.toPx()
+        val inset = stroke / 2
+        val arcSize = Size(size.width - stroke, size.height - stroke)
+        drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+        if (progress > 0f) {
+            drawArc(color, -90f, 360f * progress.coerceIn(0f, 1f), false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shared pieces
+// ---------------------------------------------------------------------------------------------
+
+/** The watch at the top right: a status dot and the battery, or what to do when it isn't linked. */
+@Composable
+private fun WatchPill(home: Home, container: Color, content: Color) {
+    val battery = home.batteryLevel
+    Row(
+        modifier = Modifier
+            .heightIn(min = 36.dp)
+            .clip(CircleShape)
+            .background(container)
+            .clickable(role = Role.Button, onClick = home.onWatchClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (battery != null) "${home.watchLabel}, battery $battery%" else home.watchLabel
+            }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(home.statusColor))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (battery != null) "$battery%" else home.watchLabel,
+            style = homeText(13, FontWeight.SemiBold),
+            color = content,
+            maxLines = 1
+        )
+        if (battery != null) {
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Rounded.Watch, contentDescription = null, tint = content, modifier = Modifier.size(15.dp))
+        }
+    }
+}
+
+@Composable
+private fun StartPill(container: Color, content: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 36.dp)
+            .clip(CircleShape)
+            .background(container)
+            .clickable(role = Role.Button, onClickLabel = "Start a workout", onClick = onClick)
+            .padding(horizontal = 22.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text("Start", style = homeText(13, FontWeight.Bold), color = content, maxLines = 1)
+    }
+}
+
+@Composable
+private fun LiveDot(color: Color) {
+    Box(
+        Modifier
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(color)
+            .semantics { contentDescription = "Live" }
+    )
+}
+
+/** A big number with its unit set small on the same baseline; the number shrinks to fit. */
+@Composable
+private fun ValueWithUnit(
+    value: String,
+    unit: String,
+    size: Int,
+    tracking: Float,
+    color: Color,
+    unitColor: Color,
+    modifier: Modifier = Modifier,
+    unitSize: Int = 13
+) {
+    Row(modifier = modifier, verticalAlignment = Alignment.Bottom) {
+        FitText(
+            value,
+            style = homeText(size, FontWeight.Bold, tracking = tracking),
+            color = color,
+            modifier = Modifier.weight(1f, fill = false).alignByBaseline()
+        )
+        if (unit.isNotEmpty()) {
+            Spacer(Modifier.width(4.dp))
+            Text(unit, style = homeText(unitSize, FontWeight.Medium), color = unitColor, maxLines = 1, modifier = Modifier.alignByBaseline())
+        }
+    }
+}
+
+private fun restMax(home: Home): String {
+    fun bpm(v: Int) = if (v > 0) "$v" else "--"
+    return "Rest ${bpm(home.restingHeartRate)} · Max ${bpm(home.stats.maxHeartRate)}"
+}
+
+/** The workout card's two lines: the day's newest workout, or a nudge (today) or the last one recorded. */
+@Composable
+private fun workoutLines(home: Home, emptyTitle: String): Pair<String, String> {
+    val latest = home.workouts.maxByOrNull { it.startTime }
+    if (latest != null) {
+        val end = latest.endTime
+        val length = if (end == null) "In progress" else durationText(((end - latest.startTime) / 60_000L).toInt().coerceAtLeast(0))
+        val more = if (home.workouts.size > 1) " · +${home.workouts.size - 1} more" else ""
+        return latest.sportName to "${formatTime(latest.startTime, clockFormat())} · $length$more"
+    }
+    if (!home.isToday) return "No workout" to "Nothing recorded this day"
+    val insight = todayInsight(home.stats.totalSteps, home.stepGoal, home.activeMinutes, ACTIVE_MINUTES_GOAL, home.hour)
+    return emptyTitle to insight
 }
 
 /** "Next alarm Tue 07:30", or nothing when no enabled alarm has a day chosen. */
@@ -541,242 +896,40 @@ internal fun NextAlarmText(alarms: List<AlarmSlot>, modifier: Modifier = Modifie
     )
 }
 
+@OptIn(ExperimentalTextApi::class)
+private fun onestAt(weight: FontWeight) = Font(
+    R.font.onest, weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
+)
+
+/** Onest up to ExtraBold, for the heavy home numerals. */
+private val HomeFont = FontFamily(
+    onestAt(FontWeight.Medium), onestAt(FontWeight.SemiBold), onestAt(FontWeight.Bold), onestAt(FontWeight.ExtraBold)
+)
+
+private fun homeText(size: Int, weight: FontWeight, tracking: Float = 0f, lineHeight: Int = (size * 1.3f).toInt()) = TextStyle(
+    fontFamily = HomeFont,
+    fontSize = size.sp,
+    lineHeight = lineHeight.sp,
+    fontWeight = weight,
+    letterSpacing = tracking.sp,
+    fontFeatureSettings = "lnum, pnum"
+)
+
 private val EMPTY_STATS = TodayStats(0, 0f, 0, 0, 0, 0)
 
-private const val SLEEP_GOAL_MIN = 8 * 60
+private const val METER_CAPSULES = 40
+private const val HEART_BARS = 24
+private const val LIVE_MS = 10 * 60_000L
+
+private val LONG_DATE = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
+private val FULL_DATE = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault())
+
+/** The resolved Spotlight palette, accent included. */
+private val spot: SpotlightPalette
+    @Composable @ReadOnlyComposable get() = LocalSpotlight.current
 
 private fun percentOf(value: Int, goal: Int): Int = if (goal <= 0) 0 else (value * 100 / goal)
-
-/** One of the three rings across the top: the number inside, the name and a chevron under it. */
-@Composable
-private fun MiniRing(
-    label: String,
-    value: String,
-    progress: Float,
-    color: Color,
-    description: String,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClickLabel = "Open $label", onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-    ) {
-        ActivityRings(
-            rings = listOf(RingSpec(progress, color)),
-            description = description,
-            modifier = Modifier.size(92.dp)
-        ) {
-            Text(
-                value,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-            Icon(
-                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-    }
-}
-
-/** A compact grid tile: the value and a chevron on top, a grey line under it, the metric's icon and name at the foot. */
-@Composable
-private fun MetricTile(
-    value: String,
-    sub: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    color: Color,
-    onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier
-) {
-    SolarCard(modifier = modifier, onClick = onClick, contentPadding = PaddingValues(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FitText(
-                text = value,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            Spacer(Modifier.weight(1f))
-            if (onClick != null) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-        Text(
-            sub,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.weight(1f).defaultMinSize(minHeight = 18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-        }
-    }
-}
-
-/** A slim list row: a rounded icon well, a bold line and a grey line, and a chevron when it opens something. */
-@Composable
-private fun DashRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    color: Color,
-    title: String,
-    sub: String,
-    onClick: (() -> Unit)?
-) {
-    SolarCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (onClick != null) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-/** A dark pill in the top bar. */
-@Composable
-private fun TopPill(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable RowScope.() -> Unit) {
-    val base = modifier
-        .heightIn(min = 36.dp)
-        .clip(CircleShape)
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-    Row(
-        modifier = (if (onClick != null) base.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick) else base)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content
-    )
-}
-
-/** The watch's state at the top right: a status dot and the battery, or what to do when it isn't linked. */
-@Composable
-private fun WatchPill(statusColor: Color, label: String, batteryPercent: Int?, onClick: () -> Unit) {
-    TopPill(onClick = onClick, modifier = Modifier.semantics { contentDescription = if (batteryPercent != null) "$label, battery $batteryPercent%" else label }) {
-        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            if (batteryPercent != null) "$batteryPercent%" else label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1
-        )
-        Spacer(Modifier.width(6.dp))
-        Icon(Icons.Rounded.Watch, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
-    }
-}
-
-@Composable
-private fun HeartCard(
-    stats: TodayStats,
-    restingHeartRate: Int,
-    onClick: (() -> Unit)?
-) {
-    fun bpm(v: Int) = if (v > 0) "$v" else "--"
-    DashRow(
-        icon = Icons.Rounded.Favorite,
-        color = HeartColor,
-        title = if (stats.avgHeartRate > 0f) "${stats.avgHeartRate.toInt()} bpm" else "-- bpm",
-        sub = "Resting ${bpm(restingHeartRate)} · Max ${bpm(stats.maxHeartRate)} · Min ${bpm(stats.minHeartRate)}",
-        onClick = onClick
-    )
-}
-
-@Composable
-private fun SleepCard(lastNightAsleepMin: Int?, onClick: (() -> Unit)?) {
-    DashRow(
-        icon = Icons.Rounded.Bedtime,
-        color = SleepColor,
-        title = lastNightAsleepMin?.let { formatDuration(it) } ?: "Sleep",
-        sub = if (lastNightAsleepMin != null) "Asleep last night" else "No sleep recorded yet. Wear the watch overnight",
-        onClick = onClick
-    )
-}
-
-@Composable
-private fun StreakChip(days: Int, modifier: Modifier = Modifier) {
-    TopPill(modifier = modifier.semantics(mergeDescendants = true) { contentDescription = "$days-day streak" }) {
-        Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(4.dp))
-        Text("$days", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-    }
-}
-
-/** Today's workouts: a row per workout with its start time in a tinted pill, like a timeline. */
-@Composable
-private fun WorkoutsToday(
-    workouts: List<WorkoutEntity>,
-    onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier
-) {
-    if (workouts.isEmpty()) {
-        DashRow(icon = Icons.Rounded.FitnessCenter, color = ActiveColor, title = "Workouts", sub = "None today", onClick = onClick)
-        return
-    }
-    SolarCard(modifier = modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Today's activities", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-            if (onClick != null) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        workouts.forEach { w ->
-            Spacer(Modifier.height(10.dp))
-            val end = w.endTime
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ActiveColor.copy(alpha = 0.18f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = ActiveColor, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(formatTime(w.startTime, clockFormat()), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(w.sportName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                Text(
-                    if (end == null) "In progress" else durationText(((end - w.startTime) / 60_000L).toInt().coerceAtLeast(0)),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun EmptyDashboard(

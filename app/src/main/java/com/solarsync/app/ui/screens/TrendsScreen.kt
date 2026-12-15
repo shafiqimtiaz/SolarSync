@@ -8,7 +8,6 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -104,6 +103,17 @@ fun TrendsContent(
                     )
                 }
             } else {
+                item(key = "all-time", contentType = "card") {
+                    HeadlineMetricCard(
+                        label = "All-time steps",
+                        value = formatCount(allTimeStats.totalSteps),
+                        unit = "steps",
+                        secondary = listOf(
+                            "Best day" to formatCount(dailySummaries.maxOf { it.totalSteps }),
+                            "Avg / day" to formatCount(dailySummaries.map { it.totalSteps }.average().toInt())
+                        )
+                    )
+                }
                 item(key = "weekly", contentType = "card") { WeeklyReport(comparison) }
                 item(key = "month", contentType = "card") {
                     MonthCard(
@@ -133,19 +143,6 @@ fun TrendsContent(
                 if (insights.hasData && week != null) {
                     item(key = "highlights", contentType = "card") { HighlightsCard(insights, week) }
                     item(key = "zones", contentType = "card") { WeekZonesCard(insights) }
-                }
-                item(key = "all-time", contentType = "card") {
-                    HeadlineMetricCard(
-                        icon = Icons.Rounded.Timeline,
-                        label = "All-time steps",
-                        value = formatCount(allTimeStats.totalSteps),
-                        unit = "steps",
-                        color = SleepColor,
-                        secondary = listOf(
-                            "Best day" to formatCount(dailySummaries.maxOf { it.totalSteps }),
-                            "Avg / day" to formatCount(dailySummaries.map { it.totalSteps }.average().toInt())
-                        )
-                    )
                 }
                 }
                 listCardItems(

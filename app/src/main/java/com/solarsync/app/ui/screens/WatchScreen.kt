@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,8 +44,7 @@ import com.solarsync.app.domain.nextAlarmText
 import com.solarsync.app.domain.relativeTimeText
 import com.solarsync.app.ui.clockFormat
 import com.solarsync.app.ui.components.*
-import com.solarsync.app.ui.theme.BatteryColor
-import com.solarsync.app.ui.theme.SolarAmber
+import com.solarsync.app.ui.theme.WarnColor
 import com.solarsync.app.viewmodel.WatchUiState
 import com.solarsync.app.viewmodel.WatchViewModel
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +131,6 @@ fun WatchContent(
     nowProvider: () -> Long = System::currentTimeMillis
 ) {
     val connected = state.connection is ConnectionState.Connected || state.connection is ConnectionState.ConnectedUnknownProtocol
-    val tint = if ((state.battery ?: 100) < 20) MaterialTheme.colorScheme.error else BatteryColor
     var faceOpen by rememberSaveable { mutableStateOf(false) }
     var uploadOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
@@ -155,34 +152,17 @@ fun WatchContent(
         ) {
             item(key = "battery", contentType = "card") {
                 HeadlineMetricCard(
-                    icon = Icons.Rounded.BatteryChargingFull,
                     label = "Watch charge",
                     value = state.battery?.toString() ?: "--",
                     unit = "%",
-                    color = tint,
+                    chip = if ((state.battery ?: 100) < LOW_BATTERY) "Low battery" else null,
+                    sub = batteryEstimateText(state.timeLeft, state.drainPerHour),
                     secondary = listOf(
                         "Charged today" to "+${state.gainedToday}%",
                         "Last reading" to (state.batteryAt?.let { relativeTimeText(nowProvider(), it) } ?: "--")
                     ),
                     extra = {
-                        Spacer(Modifier.height(12.dp))
-                        LinearProgressIndicator(
-                            progress = { ((state.battery ?: 0) / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(CircleShape),
-                            color = tint,
-                            trackColor = tint.copy(alpha = 0.18f),
-                            gapSize = 0.dp,
-                            drawStopIndicator = {}
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            batteryEstimateText(state.timeLeft, state.drainPerHour),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        HeroMeter((state.battery ?: 0) / 100f, "Battery ${state.battery ?: 0}%")
                     }
                 )
             }
@@ -219,7 +199,7 @@ fun WatchContent(
                 item(key = "find", contentType = "card") {
                     SettingsCard("Find my watch") {
                         if (state.ringing) {
-                            ActionRow("Ringing… Stop", onClick = onStopFindWatch, showChevron = false, titleColor = SolarAmber)
+                            ActionRow("Ringing… Stop", onClick = onStopFindWatch, showChevron = false, titleColor = WarnColor)
                         } else {
                             ActionRow(
                                 "Find watch", onClick = onFindWatch,
@@ -376,7 +356,7 @@ private fun FaceUploadCard(
                 Text(
                     "This is not a .bin file. The watch may reject it.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = SolarAmber,
+                    color = WarnColor,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                 )
             }
@@ -384,7 +364,7 @@ private fun FaceUploadCard(
                 Text(
                     "This file does not look like an LS05 face (it should start with HSWT).",
                     style = MaterialTheme.typography.bodySmall,
-                    color = SolarAmber,
+                    color = WarnColor,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                 )
             }
@@ -476,3 +456,6 @@ private fun readFile(context: Context, uri: Uri): Pair<String, ByteArray> {
     }
     return name to bytes
 }
+
+/** Below this the hero says the battery is low. */
+private const val LOW_BATTERY = 20

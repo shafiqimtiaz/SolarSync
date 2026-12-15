@@ -8,8 +8,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
-import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -25,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.domain.*
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.HeartColor
+import com.solarsync.app.ui.theme.LocalSpotlight
 import com.solarsync.app.ui.theme.StepsColor
 import com.solarsync.app.viewmodel.StepsUiState
 import com.solarsync.app.viewmodel.StepsViewModel
@@ -83,8 +82,7 @@ fun StepsContent(
                 SegmentedToggle(
                     options = StatsRange.entries.map { it to it.label },
                     selected = state.range,
-                    onSelect = onRangeChange,
-                    accent = StepsColor
+                    onSelect = onRangeChange
                 )
             }
             if (state.range == StatsRange.DAY) dayItems(state, currentHour, listOpen) { listOpen = !listOpen } else periodItems(state)
@@ -114,17 +112,17 @@ private fun LazyListScope.dayItems(
     }
     val total = state.todayTotal
     item(key = "headline", contentType = "card") {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            SquareGauge(
-                progress = goalProgress(total, state.goal),
-                value = "${countUp(goalPercent(total, state.goal))}%",
-                label = "${formatCount(countUp(total))} of ${formatCount(state.goal)}",
-                color = StepsColor,
-                description = "${formatCount(total)} steps, ${goalPercent(total, state.goal)}% of the ${formatCount(state.goal)} goal",
-                modifier = Modifier.padding(top = 8.dp)
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SpotHero(
+                label = "Steps",
+                value = formatCount(countUp(total)),
+                chip = "${goalPercent(total, state.goal)}% of goal",
+                sub = if (total >= state.goal) "Goal reached" else "${formatCount(state.goal - total)} to go · goal ${formatCount(state.goal)}"
+            ) {
+                HeroMeter(goalProgress(total, state.goal), "${formatCount(total)} of ${formatCount(state.goal)} steps")
+            }
             // Only the numbers the watch actually reported: an all-zero row next to a real total looks broken.
-            GaugeStats(buildList {
+            SpotStats(buildList {
                 val walk = steps.sumOf { it.walkSteps }
                 val run = steps.sumOf { it.runSteps }
                 if (walk > 0 || run > 0) {
@@ -200,25 +198,25 @@ private fun LazyListScope.periodItems(state: StepsUiState) {
     val dates = (0 until days).map { from.plusDays(it.toLong()) }
     item(key = "headline", contentType = "card") {
         HeadlineMetricCard(
-            icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
             label = "Total, last $days days",
             value = formatCount(stats.totalSteps),
             unit = "steps",
-            color = StepsColor,
+            chip = "Goal met ${stats.daysGoalMet} of $days",
+            sub = stats.bestDay?.let { "Best day was ${it.format(BEST_DAY)}. The average counts days with steps recorded." },
             secondary = listOf(
                 "Daily average" to formatCount(stats.dailyAverage),
-                "Best day" to formatCount(stats.bestSteps),
-                "Goal met" to "${stats.daysGoalMet} of $days"
+                "Best day" to formatCount(stats.bestSteps)
             ),
             extra = {
-                stats.bestDay?.let {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Best day was ${it.format(BEST_DAY)}. The average counts days with steps recorded.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                ThinBars(
+                    values = dates.map { (stepsByDate[it] ?: 0).toFloat() },
+                    color = LocalSpotlight.current.onAccent,
+                    dim = LocalSpotlight.current.onAccentSoft,
+                    highlight = dates.indexOf(stats.bestDay),
+                    description = "Steps per day, best day highlighted",
+                    barWidth = if (week) 14.dp else 5.dp,
+                    modifier = Modifier.padding(top = 18.dp).fillMaxWidth().height(56.dp)
+                )
             }
         )
     }
@@ -262,7 +260,6 @@ private fun DistanceCaloriesRow(steps: Int, state: StepsUiState) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(modifier = Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatTile(
-                icon = Icons.Rounded.Route,
                 label = "Distance",
                 value = distance,
                 unit = unit,
@@ -271,7 +268,6 @@ private fun DistanceCaloriesRow(steps: Int, state: StepsUiState) {
                 modifier = Modifier.weight(1f).fillMaxHeight()
             )
             StatTile(
-                icon = Icons.Rounded.LocalFireDepartment,
                 label = "Calories",
                 value = formatCount(caloriesKcal(steps, state.weightKg)),
                 unit = "kcal",

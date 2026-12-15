@@ -1,5 +1,6 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.ui.theme.bestOn
 import android.Manifest
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.alpha
@@ -523,27 +524,31 @@ private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(12.dp))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             accentChoices.forEach { accent ->
                 val chosen = accent == selected
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .then(if (chosen) Modifier.border(2.dp, ring, CircleShape) else Modifier)
                         .padding(if (chosen) 4.dp else 0.dp)
                         .clip(CircleShape)
                         .then(
-                            if (accent == Accent.SYSTEM) Modifier.background(SystemSwatch) else Modifier.background(accent.color)
+                            when (accent) {
+                                Accent.SYSTEM -> Modifier.background(SystemSwatch)
+                                else -> Modifier.background(accent.color)
+                            }
                         )
                         .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(accent) })
                         .semantics { contentDescription = "${accent.label} accent" },
                     contentAlignment = Alignment.Center
                 ) {
                     if (chosen) {
-                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = if (accent == Accent.SYSTEM) Ink else bestOn(accent.color), modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -835,6 +840,7 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
     SettingsCard(
         "Health Connect",
@@ -863,7 +869,7 @@ private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
             }
         }
         if (ui.busy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
+            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
         }
         ui.message?.let { text ->
             Text(

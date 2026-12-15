@@ -33,63 +33,21 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
+/** A screen's opening figure: Spotlight's accent hero with its small figures underneath. */
 @Composable
 fun HeadlineMetricCard(
-    icon: ImageVector,
     label: String,
     value: String,
     unit: String,
-    color: Color,
     modifier: Modifier = Modifier,
+    chip: String? = null,
+    sub: String? = null,
     secondary: List<Pair<String, String>> = emptyList(),
     extra: @Composable ColumnScope.() -> Unit = {}
 ) {
-    SolarCard(modifier = modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(icon, size = 40.dp, color = color)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            FitText(
-                text = value,
-                style = MaterialTheme.typography.displayLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = unit,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
-        }
+    SpotHero(label = label, value = value, unit = unit, chip = chip, sub = sub, modifier = modifier) {
         extra()
-        if (secondary.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Row(modifier = Modifier.fillMaxWidth()) {
-                secondary.forEach { (title, v) ->
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = v,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
+        HeroFigures(secondary)
     }
 }
 
@@ -119,7 +77,7 @@ private val LIST_SPACING = 16.dp
 
 @Composable
 private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val radius = 24.dp
+    val radius = SpotRadius
     val shape = when (segment) {
         CardSegment.Header -> RoundedCornerShape(topStart = radius, topEnd = radius)
         CardSegment.Middle -> RectangleShape
@@ -127,7 +85,8 @@ private fun CardSlice(segment: CardSegment, modifier: Modifier = Modifier, conte
         CardSegment.Single -> RoundedCornerShape(radius)
     }
     val surface = MaterialTheme.colorScheme.surfaceContainer
-    val borderColor = MaterialTheme.colorScheme.outline
+    // Borderless like Today's cards: the edge is drawn in the card's own colour.
+    val borderColor = surface
     val closesCard = segment == CardSegment.Last || segment == CardSegment.Single
     Column(
         modifier = modifier

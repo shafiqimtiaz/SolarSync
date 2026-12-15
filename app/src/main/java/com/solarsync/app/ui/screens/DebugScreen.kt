@@ -55,7 +55,6 @@ import com.solarsync.app.ui.components.SettingsDivider
 import com.solarsync.app.ui.components.SwitchRow
 import com.solarsync.app.ui.components.SolarCard
 import com.solarsync.app.ui.theme.BatteryColor
-import com.solarsync.app.ui.theme.SleepColor
 import com.solarsync.app.viewmodel.DebugViewModel
 import java.io.File
 import java.time.Instant
@@ -382,8 +381,7 @@ fun DebugContent(
                     SegmentedToggle(
                         options = FilterOptions,
                         selected = filter,
-                        onSelect = { filter = it },
-                        accent = SleepColor
+                        onSelect = { filter = it }
                     )
                 }
             }

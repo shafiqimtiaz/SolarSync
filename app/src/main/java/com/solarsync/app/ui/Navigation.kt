@@ -1,20 +1,30 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.solarsync.app.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Timeline
-import androidx.compose.material.icons.rounded.Watch
-import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Timeline
+import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.ShortNavigationBarItemDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,12 +32,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import com.solarsync.app.ui.components.PopBorder
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.solarsync.app.ui.theme.LocalSpotlight
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.ui.unit.IntOffset
+import androidx.graphics.shapes.Morph
+import com.solarsync.app.ui.components.MorphShape
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -65,10 +87,10 @@ object Routes {
 private data class TopLevelTab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    TopLevelTab(Routes.DASHBOARD, "Today", Icons.Rounded.WbSunny),
-    TopLevelTab(Routes.HEALTH, "Health", Icons.Rounded.Favorite),
-    TopLevelTab(Routes.TRENDS, "Trends", Icons.Rounded.Timeline),
-    TopLevelTab(Routes.WATCH, "Watch", Icons.Rounded.Watch)
+    TopLevelTab(Routes.DASHBOARD, "Today", Icons.Outlined.Home),
+    TopLevelTab(Routes.HEALTH, "Health", Icons.Outlined.FavoriteBorder),
+    TopLevelTab(Routes.TRENDS, "Trends", Icons.Outlined.Timeline),
+    TopLevelTab(Routes.WATCH, "Watch", Icons.Outlined.Watch)
 )
 
 private val tabRoutes = tabs.map { it.route }.toSet()
@@ -104,36 +126,62 @@ internal fun NavHostController.back(entry: NavBackStackEntry) {
     if (entry.lifecycle.currentState == Lifecycle.State.RESUMED && previousBackStackEntry != null) popBackStack()
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** The tab indicator morphs from a soft cookie to a circle. */
+private val tabMorph = Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Circle)
+
+/** The tab bar: Spotlight's floating graphite pill, outline icons, the current tab an accent disc. */
 @Composable
 fun SolarBottomBar(
     selectedTab: String,
     onTabClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val ink = MaterialTheme.colorScheme.outlineVariant
-    ShortNavigationBar(
-        modifier = modifier.drawBehind {
-            drawLine(ink, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = PopBorder.toPx())
-        },
-        containerColor = MaterialTheme.colorScheme.background
+    val spot = LocalSpotlight.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(vertical = 10.dp)
+            .selectableGroup(),
+        contentAlignment = Alignment.Center
     ) {
-        tabs.forEach { tab ->
-            val selected = tab.route == selectedTab
-            ShortNavigationBarItem(
-                selected = selected,
-                onClick = { onTabClick(tab.route) },
-                // Icons only; the name is still read out by screen readers.
-                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                label = null,
-                colors = ShortNavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                    selectedTextColorTopIconPosition = MaterialTheme.colorScheme.onSurface,
-                    selectedIndicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+        Row(
+            modifier = Modifier
+                .widthIn(max = 282.dp)
+                .fillMaxWidth(0.72f)
+                .height(60.dp)
+                .clip(CircleShape)
+                .background(spot.navBar)
+                .padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val selected = tab.route == selectedTab
+                // The disc springs in: it grows from a cookie into a circle as the tab is chosen.
+                val shown by animateFloatAsState(if (selected) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "tab")
+                val fill by animateColorAsState(
+                    if (selected) spot.navAccent else Color.Transparent,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "tabFill"
                 )
-            )
+                val content by animateColorAsState(
+                    if (selected) spot.onNavAccent else spot.navMuted,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "tabContent"
+                )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .selectable(selected = selected, role = Role.Tab, onClick = { onTabClick(tab.route) })
+                        .padding(2.dp)
+                        .background(fill, MorphShape(tabMorph, shown.coerceIn(0f, 1f))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(tab.icon, contentDescription = tab.label, tint = content, modifier = Modifier.size(20.dp))
+                }
+            }
         }
     }
 }
@@ -150,10 +198,19 @@ fun SolarSyncNavGraph(navController: NavHostController) {
     val showBottomBar = currentDestination?.route != Routes.DEBUG && currentDestination?.route != Routes.SETTINGS &&
         currentDestination?.route != Routes.CONNECTION_HEALTH && currentDestination?.route != Routes.CAMERA
 
-    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    // A screen grows in slightly as it fades in, as if opened from the tile that was tapped.
-    val enter = fadeIn(effectsSpec) + scaleIn(MaterialTheme.motionScheme.defaultSpatialSpec(), initialScale = 0.94f)
-    val exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+    val motion = MaterialTheme.motionScheme
+    val effects = motion.defaultEffectsSpec<Float>()
+    val spatial = motion.defaultSpatialSpec<IntOffset>()
+    // Between tabs: a fade-through with a slight zoom. Into a screen: it slides in on the expressive spring
+    // while the one behind drifts back; going back reverses that.
+    val tabEnter = fadeIn(effects) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.94f)
+    val tabExit = fadeOut(motion.fastEffectsSpec())
+    val pushEnter = slideInHorizontally(spatial) { it / 3 } + fadeIn(effects)
+    val pushExit = slideOutHorizontally(spatial) { -it / 8 } + fadeOut(motion.fastEffectsSpec())
+    val popEnter = slideInHorizontally(spatial) { -it / 8 } + fadeIn(effects)
+    val popExit = slideOutHorizontally(spatial) { it / 3 } + fadeOut(motion.fastEffectsSpec())
+    fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs() =
+        initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -170,11 +227,11 @@ fun SolarSyncNavGraph(navController: NavHostController) {
         NavHost(
             navController = navController,
             startDestination = Routes.DASHBOARD,
-            // Fade and a slight zoom in; the system animation scale applies to these automatically.
-            enterTransition = { enter },
-            exitTransition = { exit },
-            popEnterTransition = { enter },
-            popExitTransition = { exit },
+            // The system animation scale applies to these automatically.
+            enterTransition = { if (betweenTabs()) tabEnter else pushEnter },
+            exitTransition = { if (betweenTabs()) tabExit else pushExit },
+            popEnterTransition = { if (betweenTabs()) tabEnter else popEnter },
+            popExitTransition = { if (betweenTabs()) tabExit else popExit },
             modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
         ) {
             composable(Routes.DASHBOARD) { entry ->

@@ -1,0 +1,65 @@
+package com.solarsync.app.ui.theme
+
+import androidx.compose.ui.graphics.Color
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** WCAG 2 AA for every accent in both themes: 4.5:1 for text, 3:1 for large text and UI parts. */
+class SpotlightContrastTest {
+
+    private val palettes = Accent.entries.flatMap { accent ->
+        listOf(SpotlightPalette.Dark, SpotlightPalette.Light).map { "${accent.name}/${if (it.dark) "dark" else "light"}" to it.withAccent(accent.color) }
+    } + listOf(
+        // A phone's own accent can be anything, dark or pale.
+        "system-navy/light" to SpotlightPalette.Light.withAccent(Color(0xFF2B4A80)),
+        "system-pale/dark" to SpotlightPalette.Dark.withAccent(Color(0xFFD6E3FF)),
+        "system-navy/dark" to SpotlightPalette.Dark.withAccent(Color(0xFF2B4A80))
+    )
+
+    private fun check(name: String, what: String, fg: Color, bg: Color, min: Float) {
+        val ratio = contrast(fg, bg)
+        assertTrue("$name: $what is ${"%.2f".format(ratio)}:1, needs $min:1", ratio >= min)
+    }
+
+    @Test
+    fun textReadsOnEverySurface() = palettes.forEach { (name, p) ->
+        listOf("ground" to p.ground, "card" to p.card, "chip" to p.chip, "tile" to p.tile).forEach { (bg, c) ->
+            check(name, "text on $bg", p.text, c, AA_TEXT)
+            check(name, "muted on $bg", p.muted, c, AA_TEXT)
+        }
+        check(name, "nav icons", p.navMuted, p.navBar, AA_TEXT)
+    }
+
+    @Test
+    fun heroTextAndMeterRead() = palettes.forEach { (name, p) ->
+        check(name, "text on the accent", p.onAccent, p.accent, AA_TEXT)
+        check(name, "secondary text on the accent", p.onAccentSoft, p.accent, AA_TEXT)
+        check(name, "filled vs empty meter capsules", p.onAccent, p.accentDim, AA_UI)
+    }
+
+    @Test
+    fun accentControlsStandOut() = palettes.forEach { (name, p) ->
+        listOf("ground" to p.ground, "card" to p.card, "chip" to p.chip).forEach { (bg, c) ->
+            check(name, "accent ink on $bg", p.accentInk, c, AA_TEXT)
+        }
+        check(name, "accent ink on tile", p.accentInk, p.tile, AA_UI)
+        check(name, "text on accent ink", p.onAccentInk, p.accentInk, AA_TEXT)
+        listOf("ground" to p.ground, "card" to p.card, "chip" to p.chip).forEach { (bg, c) ->
+            check(name, "selected chip on $bg", p.selected, c, AA_UI)
+        }
+        check(name, "text on a selected chip", p.onSelected, p.selected, AA_TEXT)
+        check(name, "selected tab", p.navAccent, p.navBar, AA_UI)
+        check(name, "icon on selected tab", p.onNavAccent, p.navAccent, AA_UI)
+    }
+
+    @Test
+    fun metricColoursStandOut() = listOf(SpotlightPalette.Dark, SpotlightPalette.Light).forEach { p ->
+        val name = if (p.dark) "dark" else "light"
+        listOf("heart" to p.heart, "active" to p.active, "live" to p.live, "sleep" to p.light, "warn" to p.warn).forEach { (what, c) ->
+            check(name, "$what on card", c, p.card, AA_UI)
+            check(name, "$what on ground", c, p.ground, AA_UI)
+        }
+        check(name, "active ring vs its track", p.active, p.activeTrack, AA_UI)
+        check(name, "warning text on card", p.warn, p.card, AA_TEXT)
+    }
+}

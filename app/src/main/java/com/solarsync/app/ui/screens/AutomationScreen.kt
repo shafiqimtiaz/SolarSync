@@ -28,7 +28,7 @@ import com.solarsync.app.domain.RuleConditionKind
 import com.solarsync.app.domain.durationSecondsText
 import com.solarsync.app.domain.ruleThresholdText
 import com.solarsync.app.ui.components.*
-import com.solarsync.app.ui.theme.SolarAmber
+import com.solarsync.app.ui.theme.WarnColor
 import com.solarsync.app.viewmodel.AutomationViewModel
 import com.solarsync.app.viewmodel.AutomationViewModel.MacroButton
 
@@ -129,7 +129,7 @@ fun AutomationContent(
                 item(key = "rules-empty", contentType = "card") {
                     EmptyStateCard(
                         icon = Icons.Rounded.Bolt,
-                        color = SolarAmber,
+                        color = WarnColor,
                         title = "No rules yet",
                         message = "A rule watches your heart rate, your steps or the watch link, then does something on this phone.",
                         actionLabel = "New rule",

@@ -11,9 +11,10 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -35,49 +36,13 @@ val CardPaper = Color(0xFFFFFCF6)
 val Ink = Color(0xFF1F1A17)
 val InkSoft = Color(0xFF6B5E55)
 
-// Metric colours, bright enough to glow on the carbon surfaces.
-val HeartColor = Color(0xFFFF3D5E)
-val StepsColor = SolarOrange
-val ActiveColor = SolarAmber
-val BatteryColor = Color(0xFF1ED98A)
-val SleepColor = Color(0xFF7A8CFF)
-
-// Light mode: the same flat, hairline cards on cool grey instead of carbon.
-val Mist = Color(0xFFF1F2F4)
-val MistCard = Color(0xFFFFFFFF)
-val MistDeep = Color(0xFFE5E7EB)
-val Slate = Color(0xFF0E1013)
-val SlateSoft = Color(0xFF626873)
-
-private val PopColorScheme = lightColorScheme(
-    primary = SolarOrange,
-    onPrimary = Ink,
-    primaryContainer = SolarOrangeLight,
-    onPrimaryContainer = Slate,
-    secondary = SolarAmber,
-    onSecondary = Ink,
-    secondaryContainer = Color(0xFFFFE08A),
-    onSecondaryContainer = Slate,
-    tertiary = SleepColor,
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFD9DDFF),
-    background = Mist,
-    onBackground = Slate,
-    surface = Mist,
-    onSurface = Slate,
-    surfaceVariant = MistDeep,
-    onSurfaceVariant = SlateSoft,
-    surfaceContainerLowest = MistCard,
-    surfaceContainerLow = MistCard,
-    surfaceContainer = MistCard,
-    surfaceContainerHigh = MistDeep,
-    surfaceContainerHighest = MistDeep,
-    outline = Color(0xFFE1E3E7),
-    scrim = Slate.copy(alpha = 0.32f),
-    outlineVariant = Color(0xFFE7E9EC),
-    error = Color(0xFFD92D20),
-    onError = Color.White
-)
+// Metric colours. They follow the theme: deeper shades on white, so each keeps 3:1 against the cards.
+val HeartColor: Color @Composable @ReadOnlyComposable get() = LocalSpotlight.current.heart
+val StepsColor: Color @Composable @ReadOnlyComposable get() = LocalSpotlight.current.accentInk
+val ActiveColor: Color @Composable @ReadOnlyComposable get() = LocalSpotlight.current.active
+val BatteryColor: Color @Composable @ReadOnlyComposable get() = LocalSpotlight.current.live
+val SleepColor: Color @Composable @ReadOnlyComposable get() = LocalSpotlight.current.light
+val WarnColor: Color @Composable @ReadOnlyComposable get() = LocalSpotlight.current.warn
 
 // Onest throughout: a clean grotesque, heavy for the numbers and titles, regular for everything you read.
 // It is a variable font bundled in res/font.
@@ -88,17 +53,19 @@ private fun onest(weight: FontWeight) = Font(
 )
 
 private val Onest = FontFamily(
-    onest(FontWeight.Normal), onest(FontWeight.Medium), onest(FontWeight.SemiBold), onest(FontWeight.Bold)
+    onest(FontWeight.Normal), onest(FontWeight.Medium), onest(FontWeight.SemiBold), onest(FontWeight.Bold), onest(FontWeight.ExtraBold)
 )
 
 /** Lining, proportional figures: Onest's tabular 1 leaves a visible gap in numbers like 124. */
 private const val FIGURES = "lnum, pnum"
 
 private val SolarTypography = Typography(
-    displayLarge = TextStyle(fontFamily = Onest, fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.Bold, letterSpacing = (-2).sp, fontFeatureSettings = FIGURES),
-    displayMedium = TextStyle(fontFamily = Onest, fontSize = 48.sp, lineHeight = 52.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp, fontFeatureSettings = FIGURES),
-    displaySmall = TextStyle(fontFamily = Onest, fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp, fontFeatureSettings = FIGURES),
-    headlineLarge = TextStyle(fontFamily = Onest, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+    // The home numerals: heavy and tightly tracked.
+    displayLarge = TextStyle(fontFamily = Onest, fontSize = 64.sp, lineHeight = 70.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-2.6).sp, fontFeatureSettings = FIGURES),
+    displayMedium = TextStyle(fontFamily = Onest, fontSize = 48.sp, lineHeight = 54.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.8).sp, fontFeatureSettings = FIGURES),
+    displaySmall = TextStyle(fontFamily = Onest, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.2).sp, fontFeatureSettings = FIGURES),
+    // Screen titles.
+    headlineLarge = TextStyle(fontFamily = Onest, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp),
     headlineMedium = TextStyle(fontFamily = Onest, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
     headlineSmall = TextStyle(fontFamily = Onest, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp, fontFeatureSettings = FIGURES),
     titleLarge = TextStyle(fontFamily = Onest, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, fontFeatureSettings = FIGURES),
@@ -116,7 +83,8 @@ private val SolarShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(16.dp),
+    // Spotlight's cards.
+    large = RoundedCornerShape(26.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
@@ -130,13 +98,16 @@ enum class ThemeMode(val label: String) {
 }
 
 /**
- * The app's accent: buttons, switches, the selected tab and other controls. Metric colours stay fixed.
- * [SYSTEM] takes the phone's own accent (Android 12+) and falls back to [SUN] on older phones.
+ * The app's accent: the hero card, the selected tab, buttons, switches and other controls.
+ * [SUN] is Spotlight's yellow and the default. [SYSTEM] takes the phone's own accent (Android 12+)
+ * and falls back to [SUN] on older phones.
  */
 enum class Accent(val label: String, val color: Color) {
-    SYSTEM("System", SolarOrange),
-    SUN("Sun", SolarOrange),
+    SYSTEM("System", SpotlightPalette.Yellow),
+    SUN("Sun", SpotlightPalette.Yellow),
+    EMBER("Ember", SolarOrange),
     SUNFLOWER("Sunflower", SolarAmber),
+    LIME("Lime", Color(0xFFC6F432)),
     BUBBLEGUM("Bubblegum", Color(0xFFFF6FB5)),
     MINT("Mint", Color(0xFF3DDC97)),
     SKY("Sky", Color(0xFF4DB8FF)),
@@ -147,53 +118,48 @@ enum class Accent(val label: String, val color: Color) {
     }
 }
 
-// Carbon: flat black background, soft graphite cards and pills, white numbers, grey secondary text.
-// The app's default look.
-val NightPaper = Color(0xFF0D0D0E)
-val NightCard = Color(0xFF1C1C1E)
-val NightDeep = Color(0xFF2A2A2D)
-val Cream = Color(0xFFF5F5F7)
-val CreamSoft = Color(0xFF8E8E93)
-val NightRule = Color(0xFF232325)
+/** Material's colour roles, filled from a resolved Spotlight palette. */
+internal fun SpotlightPalette.colorScheme(): ColorScheme {
+    val roles = if (dark) darkColorScheme() else lightColorScheme()
+    return roles.copy(
+        primary = selected,
+        onPrimary = onSelected,
+        primaryContainer = accent,
+        onPrimaryContainer = onAccent,
+        inversePrimary = accent,
+        secondary = selected,
+        onSecondary = onSelected,
+        secondaryContainer = tile,
+        onSecondaryContainer = text,
+        tertiary = light,
+        onTertiary = bestOn(light),
+        tertiaryContainer = tile,
+        onTertiaryContainer = text,
+        background = ground,
+        onBackground = text,
+        surface = ground,
+        onSurface = text,
+        surfaceVariant = tile,
+        onSurfaceVariant = muted,
+        surfaceTint = Color.Transparent,
+        surfaceBright = card,
+        surfaceDim = ground,
+        surfaceContainerLowest = ground,
+        surfaceContainerLow = card,
+        surfaceContainer = card,
+        surfaceContainerHigh = tile,
+        surfaceContainerHighest = tile,
+        inverseSurface = text,
+        inverseOnSurface = ground,
+        outline = muted,
+        outlineVariant = tile,
+        scrim = Color.Black.copy(alpha = if (dark) 0.6f else 0.32f),
+        error = if (dark) Color(0xFFFF6B5E) else Color(0xFFC4281C),
+        onError = if (dark) NearInk else Color.White
+    )
+}
 
-private val NightColorScheme = darkColorScheme(
-    primary = SolarOrange,
-    onPrimary = Ink,
-    primaryContainer = Color(0xFF4A2410),
-    onPrimaryContainer = Cream,
-    secondary = SolarAmber,
-    onSecondary = Ink,
-    secondaryContainer = Color(0xFF4A3A10),
-    onSecondaryContainer = Cream,
-    tertiary = SleepColor,
-    onTertiary = Ink,
-    tertiaryContainer = Color(0xFF262C5A),
-    background = NightPaper,
-    onBackground = Cream,
-    surface = NightPaper,
-    onSurface = Cream,
-    surfaceVariant = NightDeep,
-    onSurfaceVariant = CreamSoft,
-    surfaceContainerLowest = NightCard,
-    surfaceContainerLow = NightCard,
-    surfaceContainer = NightCard,
-    surfaceContainerHigh = NightDeep,
-    surfaceContainerHighest = NightDeep,
-    outline = Color(0xFF232325),
-    scrim = Color.Black.copy(alpha = 0.60f),
-    outlineVariant = NightRule,
-    error = Color(0xFFFF6B5E),
-    onError = Ink
-)
-
-private fun ColorScheme.withAccent(accent: Color, onAccent: Color, dark: Boolean): ColorScheme = copy(
-    primary = accent,
-    onPrimary = onAccent,
-    primaryContainer = if (dark) lerp(NightCard, accent, 0.30f) else lerp(MistCard, accent, 0.35f),
-    onPrimaryContainer = if (dark) Cream else Slate,
-    secondary = accent,
-    onSecondary = onAccent
-)
+private val NearInk = Color(0xFF0A0A0A)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -207,21 +173,21 @@ fun SolarSyncTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val base = if (dark) NightColorScheme else PopColorScheme
-    val colorScheme = if (accent == Accent.SYSTEM && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        // Only the accent comes from the phone; the carbon or mist surfaces stay.
+    val fill = if (accent == Accent.SYSTEM && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // Only the accent comes from the phone; the Spotlight surfaces stay.
         val context = LocalContext.current
-        val system = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        base.withAccent(system.primary, system.onPrimary, dark)
+        (if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).primary
     } else {
-        val color = if (accent == Accent.SYSTEM) Accent.SUN.color else accent.color
-        base.withAccent(color, Ink, dark)
+        accent.color
     }
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        motionScheme = MotionScheme.expressive(),
-        typography = SolarTypography,
-        shapes = SolarShapes,
-        content = content
-    )
+    val palette = (if (dark) SpotlightPalette.Dark else SpotlightPalette.Light).withAccent(fill)
+    CompositionLocalProvider(LocalSpotlight provides palette) {
+        MaterialExpressiveTheme(
+            colorScheme = palette.colorScheme(),
+            motionScheme = MotionScheme.expressive(),
+            typography = SolarTypography,
+            shapes = SolarShapes,
+            content = content
+        )
+    }
 }
