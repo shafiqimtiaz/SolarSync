@@ -31,6 +31,12 @@ import com.solarsync.app.ui.theme.SleepColor
 import com.solarsync.app.ui.theme.StepsColor
 import com.solarsync.app.ui.theme.LocalSpotlight
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
 import com.solarsync.app.viewmodel.InsightsUiState
 import com.solarsync.app.viewmodel.InsightsViewModel
 import com.solarsync.app.viewmodel.TrendsViewModel
@@ -297,7 +303,7 @@ private fun dayLabel(date: String): String = parseDate(date)?.dayOfMonth?.toStri
 private fun longDate(date: String): String =
     parseDate(date)?.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)) ?: date
 
-/** The week in a few plain sentences: steps, goal days, sleep and anything that stood out. */
+/** The week in a few plain sentences: a lead line, then the rest as short bullets. */
 @Composable
 private fun WeeklyStoryCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>, today: LocalDate, goal: Int) {
     val spot = LocalSpotlight.current
@@ -305,14 +311,21 @@ private fun WeeklyStoryCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>
     val from = today.minusDays(6)
     val range = "${from.format(STORY_DATE)} – ${today.format(STORY_DATE)}"
     SpotCard(
-        if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) "Your week, Sunday recap" else "Your week so far",
+        if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) "Sunday recap" else "Your week so far",
         Modifier.fillMaxWidth(),
         trailing = { Text(range, style = SpotType.foot, color = spot.muted) }
     ) {
-        Spacer(Modifier.height(4.dp))
-        story.forEachIndexed { i, line ->
-            if (i > 0) Spacer(Modifier.height(8.dp))
-            Text(line, style = MaterialTheme.typography.bodyMedium, color = if (i == 0) spot.text else spot.muted)
+        Spacer(Modifier.height(2.dp))
+        story.firstOrNull()?.let {
+            Text(it, style = SpotType.value.copy(fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = 0.sp), color = spot.text)
+        }
+        story.drop(1).forEach { line ->
+            Spacer(Modifier.height(10.dp))
+            Row {
+                Box(Modifier.padding(top = 7.dp).size(6.dp).clip(CircleShape).background(spot.accentInk))
+                Spacer(Modifier.width(10.dp))
+                Text(line, style = MaterialTheme.typography.bodyMedium, color = spot.muted)
+            }
         }
     }
 }
@@ -324,31 +337,42 @@ private val STORY_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault(
 private fun OffPatternCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>, today: LocalDate, onDayClick: (LocalDate) -> Unit) {
     val spot = LocalSpotlight.current
     val days = remember(steps, nights, today) { offPatternDays(steps, nights, today) }
-    SpotCard("Off-pattern days", Modifier.fillMaxWidth(), trailing = { Text("Last 7 days", style = SpotType.foot, color = spot.muted) }) {
+    SpotCard(
+        "Off-pattern days",
+        Modifier.fillMaxWidth(),
+        trailing = { Text(if (days.isEmpty()) "Last 7 days" else "${days.size} this week", style = SpotType.foot, color = spot.muted) }
+    ) {
         if (days.isEmpty()) {
             Text(
-                "Nothing unusual. Days are compared with your last four weeks once a week of data is in.",
+                "Nothing unusual this week. Each day is compared with your last four weeks once a week of data is in.",
                 style = SpotType.label, color = spot.muted
             )
             return@SpotCard
         }
-        days.forEachIndexed { i, day ->
-            if (i > 0) Spacer(Modifier.height(6.dp))
-            Column(
+        days.forEach { day ->
+            Row(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable(onClickLabel = "Open day") { onDayClick(day.date) }
-                    .padding(vertical = 6.dp)
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    day.date.format(DateTimeFormatter.ofPattern("EEEE d MMM", Locale.getDefault())),
-                    style = SpotType.strong.copy(fontSize = 15.sp),
-                    color = spot.text
-                )
-                day.reasons.forEach { reason ->
-                    Text(reason.replaceFirstChar { it.uppercase() }, style = SpotType.foot.copy(fontSize = 12.sp), color = spot.muted)
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(spot.tile), contentAlignment = Alignment.Center) {
+                    Text(day.date.dayOfMonth.toString(), style = SpotType.strong.copy(fontSize = 16.sp), color = spot.text)
                 }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        day.date.format(DateTimeFormatter.ofPattern("EEEE", Locale.getDefault())),
+                        style = SpotType.strong.copy(fontSize = 15.sp),
+                        color = spot.text
+                    )
+                    day.reasons.forEach { reason ->
+                        Text(reason.replaceFirstChar { it.uppercase() }, style = SpotType.foot.copy(fontSize = 12.sp), color = spot.muted)
+                    }
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = spot.muted)
             }
         }
     }
