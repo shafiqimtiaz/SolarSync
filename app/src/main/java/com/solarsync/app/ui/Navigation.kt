@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -18,14 +18,13 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Timeline
-import androidx.compose.material.icons.rounded.Watch
-import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Timeline
+import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,11 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.solarsync.app.ui.theme.Daylight
-import com.solarsync.app.ui.theme.LocalDarkTheme
-import com.solarsync.app.ui.theme.Spotlight
+import com.solarsync.app.ui.theme.LocalSpotlight
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -91,10 +87,10 @@ object Routes {
 private data class TopLevelTab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    TopLevelTab(Routes.DASHBOARD, "Today", Icons.Rounded.WbSunny),
-    TopLevelTab(Routes.HEALTH, "Health", Icons.Rounded.Favorite),
-    TopLevelTab(Routes.TRENDS, "Trends", Icons.Rounded.Timeline),
-    TopLevelTab(Routes.WATCH, "Watch", Icons.Rounded.Watch)
+    TopLevelTab(Routes.DASHBOARD, "Today", Icons.Outlined.Home),
+    TopLevelTab(Routes.HEALTH, "Health", Icons.Outlined.FavoriteBorder),
+    TopLevelTab(Routes.TRENDS, "Trends", Icons.Outlined.Timeline),
+    TopLevelTab(Routes.WATCH, "Watch", Icons.Outlined.Watch)
 )
 
 private val tabRoutes = tabs.map { it.route }.toSet()
@@ -130,84 +126,60 @@ internal fun NavHostController.back(entry: NavBackStackEntry) {
     if (entry.lifecycle.currentState == Lifecycle.State.RESUMED && previousBackStackEntry != null) popBackStack()
 }
 
-/** Spotlight's tab indicator morphs from a soft cookie to a circle. */
+/** The tab indicator morphs from a soft cookie to a circle. */
 private val tabMorph = Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Circle)
 
-/**
- * The tab bar: a floating pill. Dark theme (Spotlight): icons on graphite, the current tab a yellow disc.
- * Light theme (Daylight): names on black, the current tab an orange pill.
- */
+/** The tab bar: Spotlight's floating graphite pill, outline icons, the current tab an accent disc. */
 @Composable
 fun SolarBottomBar(
     selectedTab: String,
     onTabClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val dark = LocalDarkTheme.current
+    val spot = LocalSpotlight.current
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = if (dark) 54.dp else 20.dp, vertical = 10.dp)
+            .padding(vertical = 10.dp)
             .selectableGroup(),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(if (dark) 60.dp else 56.dp)
+                .widthIn(max = 282.dp)
+                .fillMaxWidth(0.72f)
+                .height(60.dp)
                 .clip(CircleShape)
-                .background(if (dark) Spotlight.NavBar else Daylight.Ink)
-                .padding(6.dp),
+                .background(spot.navBar)
+                .padding(horizontal = 18.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEach { tab ->
                 val selected = tab.route == selectedTab
-                val item = Modifier
-                    .clip(CircleShape)
-                    .selectable(selected = selected, role = Role.Tab, onClick = { onTabClick(tab.route) })
-                // The indicator springs in: it grows from a cookie into the final disc or pill as the tab is chosen.
+                // The disc springs in: it grows from a cookie into a circle as the tab is chosen.
                 val shown by animateFloatAsState(if (selected) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "tab")
                 val fill by animateColorAsState(
-                    if (selected) (if (dark) Spotlight.Yellow else Daylight.Orange) else Color.Transparent,
+                    if (selected) spot.navAccent else Color.Transparent,
                     MaterialTheme.motionScheme.defaultEffectsSpec(),
                     label = "tabFill"
                 )
                 val content by animateColorAsState(
-                    when {
-                        !selected -> if (dark) Spotlight.Muted else Daylight.HeroMuted
-                        dark -> Spotlight.Ground
-                        else -> Color.White
-                    },
+                    if (selected) spot.onNavAccent else spot.navMuted,
                     MaterialTheme.motionScheme.defaultEffectsSpec(),
                     label = "tabContent"
                 )
-                if (dark) {
-                    Box(
-                        modifier = item
-                            .size(48.dp)
-                            .background(fill, MorphShape(tabMorph, shown.coerceIn(0f, 1f))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(tab.icon, contentDescription = tab.label, tint = content, modifier = Modifier.size(22.dp))
-                    }
-                } else {
-                    Box(
-                        modifier = item
-                            .weight(1f + 0.3f * shown.coerceAtLeast(0f))
-                            .fillMaxHeight()
-                            .background(fill, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            tab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = content,
-                            maxLines = 1
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .selectable(selected = selected, role = Role.Tab, onClick = { onTabClick(tab.route) })
+                        .padding(2.dp)
+                        .background(fill, MorphShape(tabMorph, shown.coerceIn(0f, 1f))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(tab.icon, contentDescription = tab.label, tint = content, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -241,8 +213,7 @@ fun SolarSyncNavGraph(navController: NavHostController) {
         initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
 
     Scaffold(
-        // Today paints its own ground; the strip behind the floating tab bar matches it there.
-        containerColor = if (currentDestination?.route == Routes.DASHBOARD) homeGround() else MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBottomBar) {

@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +27,8 @@ import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.domain.*
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.HeartColor
-import com.solarsync.app.ui.theme.SolarAmber
+import com.solarsync.app.ui.theme.LocalSpotlight
+import com.solarsync.app.ui.theme.WarnColor
 import com.solarsync.app.viewmodel.HeartRateViewModel
 import com.solarsync.app.viewmodel.HeartUiState
 import java.time.Instant
@@ -108,8 +108,7 @@ fun HeartRateContent(
                 SegmentedToggle(
                     options = StatsRange.entries.map { it to it.label },
                     selected = state.range,
-                    onSelect = onRangeChange,
-                    accent = HeartColor
+                    onSelect = onRangeChange
                 )
             }
             if (isDay) dayItems(state, onDayChange, listOpen) { listOpen = !listOpen } else periodItems(state)
@@ -149,17 +148,25 @@ private fun LazyListScope.dayItems(
     val average = bpm.average().toInt()
     item(key = "headline", contentType = "card") {
         val maxHr = maxHeartRate(state.age)
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ArcGauge(
-                progress = (average - GAUGE_FLOOR_BPM).toFloat() / (maxHr - GAUGE_FLOOR_BPM),
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val recent = remember(readings) { recentBpm(readings, HERO_BARS) }
+            SpotHero(
+                label = if (state.day == state.today) "Average today" else "Average",
                 value = "${countUp(average)}",
-                label = if (state.day == state.today) "bpm average today" else "bpm average",
-                color = HeartColor,
-                description = "Average heart rate $average bpm",
-                minLabel = "$GAUGE_FLOOR_BPM",
-                maxLabel = "$maxHr"
-            )
-            GaugeStats(listOf("Max bpm" to "${bpm.max()}", "Min bpm" to "${bpm.min()}", "Readings" to "${readings.size}"))
+                unit = "bpm",
+                chip = "${(average * 100 / maxHr)}% of max",
+                sub = "Your maximum is about $maxHr bpm at age ${state.age}"
+            ) {
+                ThinBars(
+                    values = recent.map { it.toFloat() },
+                    color = LocalSpotlight.current.onAccent,
+                    dim = LocalSpotlight.current.onAccentSoft,
+                    description = "Last ${recent.size} readings, latest ${recent.lastOrNull() ?: 0} bpm",
+                    floor = (recent.minOrNull() ?: 0) - 10f,
+                    modifier = Modifier.padding(top = 18.dp).fillMaxWidth().height(64.dp)
+                )
+            }
+            SpotStats(listOf("Max bpm" to "${bpm.max()}", "Min bpm" to "${bpm.min()}", "Readings" to "${readings.size}"))
         }
     }
     if (readings.size >= 2) {
@@ -168,10 +175,11 @@ private fun LazyListScope.dayItems(
                 val values = remember(readings) { bpm.map { it.toFloat() } }
                 val outliers = remember(readings) { heartOutliers(bpm) }
                 val maxHr = maxHeartRate(state.age)
-                val bands = remember(maxHr) {
-                    HrZone.entries.map { zone ->
+                val zoneColors = HrZone.entries.map { zoneColor(it) }
+                val bands = remember(maxHr, zoneColors) {
+                    HrZone.entries.mapIndexed { i, zone ->
                         val (from, to) = zoneBpmRange(zone, maxHr)
-                        Triple(from.toFloat(), (to ?: maxHr).toFloat() + 1f, zoneColor(zone))
+                        Triple(from.toFloat(), (to ?: maxHr).toFloat() + 1f, zoneColors[i])
                     }
                 }
                 val timeFormat = clockFormat()
@@ -222,8 +230,8 @@ private fun LazyListScope.dayItems(
 
 private const val RECENT_READINGS = 50
 
-/** The left end of the heart-rate gauge; its right end is the age-based maximum. */
-private const val GAUGE_FLOOR_BPM = 40
+/** How many of the latest readings the hero's bars show. */
+private const val HERO_BARS = 40
 
 private fun LazyListScope.periodItems(state: HeartUiState) {
     val window = windowOf(state.summaries, state.today, state.range.days)
@@ -241,11 +249,9 @@ private fun LazyListScope.periodItems(state: HeartUiState) {
     }
     item(key = "headline", contentType = "card") {
         HeadlineMetricCard(
-            icon = Icons.Rounded.Favorite,
             label = "Average, last ${state.range.days} days",
             value = "${withHr.map { it.avgHeartRate }.average().toInt()}",
             unit = "bpm",
-            color = HeartColor,
             secondary = listOf(
                 "Highest" to "${withHr.maxOf { it.maxHeartRate }} bpm",
                 "Lowest" to "${withHr.filter { it.minHeartRate > 0 }.minOfOrNull { it.minHeartRate } ?: 0} bpm"
@@ -366,11 +372,11 @@ private fun RestingCard(state: HeartUiState) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.small)
-                    .background(SolarAmber.copy(alpha = 0.12f))
+                    .background(WarnColor.copy(alpha = 0.12f))
                     .padding(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                androidx.compose.material3.Icon(Icons.Rounded.Info, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(18.dp))
+                androidx.compose.material3.Icon(Icons.Rounded.Info, contentDescription = null, tint = WarnColor, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
                     "Unusual resting heart rate $whenText. If this keeps happening, consider checking with a doctor.",

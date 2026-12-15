@@ -5,7 +5,11 @@ import kotlin.math.roundToInt
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.graphicsLayer
-import com.solarsync.app.ui.theme.LocalDarkTheme
+import com.solarsync.app.ui.theme.AA_UI
+import com.solarsync.app.ui.theme.LocalSpotlight
+import com.solarsync.app.ui.theme.ensureContrast
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -47,7 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-val ScreenGutter = 16.dp
+val ScreenGutter = 18.dp
 
 /** How far a card's hard shadow sits below and to the right of it. Zero: cards are flat, edged by a hairline. */
 val PopShadow = 0.dp
@@ -69,9 +73,8 @@ fun SolarCard(
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // A flat, borderless slab as on Today: 26 dp graphite in Spotlight, 24 dp white in Daylight.
-    // Pressing it sinks it slightly on the expressive spatial spring.
-    val shape = if (LocalDarkTheme.current) RoundedCornerShape(26.dp) else MaterialTheme.shapes.large
+    // Spotlight's flat, borderless graphite slab. Pressing it sinks it slightly on the expressive spatial spring.
+    val shape = RoundedCornerShape(SpotRadius)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -103,14 +106,16 @@ fun IconChip(
     size: Dp = 36.dp,
     color: Color = MaterialTheme.colorScheme.primary
 ) {
-    // A dim disc of the metric's colour with the glyph lit in that colour.
+    // Spotlight's icon tile, as on Today's workout card: a rounded graphite square with the glyph in the
+    // metric's colour, deepened or lightened as needed to keep 3:1 against the tile.
+    val spot = LocalSpotlight.current
     Box(
         modifier = modifier
             .size(size)
-            .background(color.copy(alpha = 0.16f), CircleShape),
+            .background(spot.tile, RoundedCornerShape(size * 0.32f)),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(size * 0.55f))
+        Icon(icon, contentDescription = null, tint = ensureContrast(color, listOf(spot.tile), AA_UI, spot.text), modifier = Modifier.size(size * 0.5f))
     }
 }
 
@@ -135,7 +140,6 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: String? 
 
 @Composable
 fun StatTile(
-    icon: ImageVector,
     label: String,
     value: String,
     unit: String,
@@ -147,53 +151,14 @@ fun StatTile(
     onClick: (() -> Unit)? = null,
     glyph: @Composable (() -> Unit)? = null
 ) {
-    SolarCard(modifier = modifier, onClick = onClick, contentPadding = PaddingValues(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(icon, color = color, size = 32.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            glyph?.invoke()
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            FitText(
-                text = value,
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = unit,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 6.dp)
-            )
-        }
+    // Spotlight's small card, as Today's: label on top, a bold figure, grey notes, an optional sparkline.
+    SpotCard(label = label, modifier = modifier, onClick = onClick, trailing = glyph) {
+        SpotValue(value, unit, Modifier.semantics { contentDescription = "$label, $value $unit" })
         if (subtitle != null) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text(text = subtitle, style = SpotType.foot, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (secondSubtitle != null) {
-            Text(
-                text = secondSubtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text(text = secondSubtitle, style = SpotType.foot, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.weight(1f, fill = true).defaultMinSize(minHeight = 10.dp))
         if (sparkline.size >= 2) {
@@ -250,37 +215,46 @@ fun ScreenHeader(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    // No colour wash or accent rule: the sunrise sky on Today is the app's one coloured surface.
-    Box(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .statusBarsPadding()
-                .padding(start = if (onBack != null) 4.dp else ScreenGutter, end = ScreenGutter, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
-                }
+    // Spotlight's header, as on Today: a round graphite button (back), a small grey line over the title,
+    // and any actions on the right.
+    val spot = LocalSpotlight.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = ScreenGutter)
+            .padding(top = 12.dp, bottom = 10.dp)
+            .heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(spot.tile)
+                    .clickable(role = Role.Button, onClickLabel = "Go back", onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = spot.text, modifier = Modifier.size(20.dp))
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { heading() }
-                )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            if (subtitle != null) {
+                Text(subtitle, style = SpotType.label.copy(fontSize = 12.sp), color = spot.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                actions()
-            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium,
+                color = spot.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
+        CompositionLocalProvider(LocalContentColor provides spot.text) {
+            actions()
         }
     }
 }

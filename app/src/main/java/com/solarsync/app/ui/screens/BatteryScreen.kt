@@ -57,7 +57,6 @@ fun BatteryContent(
     canSync: Boolean = false
 ) {
     var listOpen by rememberSaveable { mutableStateOf(false) }
-    val tint = if ((currentBattery ?: 100) < 20) MaterialTheme.colorScheme.error else BatteryColor
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Battery",
@@ -82,11 +81,10 @@ fun BatteryContent(
             } else {
                 item(key = "headline", contentType = "card") {
                     HeadlineMetricCard(
-                        icon = Icons.Rounded.BatteryChargingFull,
                         label = "Charge level",
                         value = currentBattery?.toString() ?: "--",
                         unit = "%",
-                        color = tint,
+                        chip = if ((currentBattery ?: 100) < LOW_BATTERY) "Low battery" else null,
                         secondary = buildList {
                             add("Drain" to (drainRate?.let { String.format(Locale.US, "%.1f %%/h", it) } ?: "--"))
                             val hoursLeft = if (currentBattery != null && drainRate != null && drainRate > 0f) {
@@ -95,13 +93,7 @@ fun BatteryContent(
                             add("Time left" to (hoursLeft?.let { formatHours(it) } ?: "--"))
                         },
                         extra = {
-                            Spacer(Modifier.height(12.dp))
-                            CapsuleMeter(
-                                progress = ((currentBattery ?: 0) / 100f),
-                                color = tint,
-                                modifier = Modifier.fillMaxWidth().height(22.dp),
-                                description = "Battery ${currentBattery ?: 0}%"
-                            )
+                            HeroMeter((currentBattery ?: 0) / 100f, "Battery ${currentBattery ?: 0}%")
                         }
                     )
                 }
@@ -146,3 +138,6 @@ fun BatteryContent(
 private fun formatHours(hours: Float): String =
     if (hours >= 48f) "${(hours / 24f).toInt()} d" else "${hours.toInt()} h"
 
+
+/** Below this the hero says the battery is low. */
+private const val LOW_BATTERY = 20

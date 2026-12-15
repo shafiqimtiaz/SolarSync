@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -23,7 +22,6 @@ import com.solarsync.app.domain.*
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.HeartColor
 import com.solarsync.app.ui.theme.SleepColor
-import com.solarsync.app.ui.theme.StepsColor
 import com.solarsync.app.viewmodel.DayDetailUiState
 import com.solarsync.app.viewmodel.DayDetailViewModel
 import java.time.format.DateTimeFormatter
@@ -68,29 +66,18 @@ fun DayDetailContent(state: DayDetailUiState, onBack: (() -> Unit)?, modifier: M
             item(key = "steps", contentType = "card") {
                 val (distance, unit) = distanceText(steps, state.heightCm, state.metric)
                 HeadlineMetricCard(
-                    icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
                     label = "Steps",
                     value = formatCount(steps),
                     unit = "steps",
-                    color = StepsColor,
+                    chip = "${goalPercent(steps, state.goal)}% of goal",
+                    sub = "Goal ${formatCount(state.goal)}",
                     secondary = listOf(
                         "Distance (est.)" to "$distance $unit",
                         "Calories (est.)" to "${formatCount(caloriesKcal(steps, state.weightKg))} kcal",
                         "Active" to "${state.summary?.activeMinutes ?: 0} min"
                     ),
                     extra = {
-                        Spacer(Modifier.height(12.dp))
-                        CapsuleMeter(
-                            progress = goalProgress(steps, state.goal),
-                            color = StepsColor,
-                            modifier = Modifier.fillMaxWidth().height(22.dp)
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "${goalPercent(steps, state.goal)}% of ${formatCount(state.goal)} goal",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        HeroMeter(goalProgress(steps, state.goal), "${formatCount(steps)} of ${formatCount(state.goal)} steps")
                     }
                 )
             }

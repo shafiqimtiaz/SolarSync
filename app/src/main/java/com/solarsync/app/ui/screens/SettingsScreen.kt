@@ -1,8 +1,6 @@
 package com.solarsync.app.ui.screens
 
-import com.solarsync.app.ui.theme.Daylight
-import com.solarsync.app.ui.theme.Spotlight
-import com.solarsync.app.ui.theme.LocalDarkTheme
+import com.solarsync.app.ui.theme.bestOn
 import android.Manifest
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.alpha
@@ -526,23 +524,22 @@ private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(12.dp))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             accentChoices.forEach { accent ->
                 val chosen = accent == selected
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .then(if (chosen) Modifier.border(2.dp, ring, CircleShape) else Modifier)
                         .padding(if (chosen) 4.dp else 0.dp)
                         .clip(CircleShape)
                         .then(
                             when (accent) {
                                 Accent.SYSTEM -> Modifier.background(SystemSwatch)
-                                // Sun is each design's own accent: Spotlight yellow, Daylight orange.
-                                Accent.SUN -> Modifier.background(if (LocalDarkTheme.current) Spotlight.Yellow else Daylight.Orange)
                                 else -> Modifier.background(accent.color)
                             }
                         )
@@ -551,7 +548,7 @@ private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
                     contentAlignment = Alignment.Center
                 ) {
                     if (chosen) {
-                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = if (accent == Accent.SYSTEM) Ink else bestOn(accent.color), modifier = Modifier.size(18.dp))
                     }
                 }
             }

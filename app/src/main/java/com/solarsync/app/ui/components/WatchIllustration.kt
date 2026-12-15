@@ -20,6 +20,8 @@ import com.solarsync.app.ui.theme.SolarOrange
 
 @Composable
 fun WatchIllustration(modifier: Modifier = Modifier, size: Dp = 180.dp) {
+    val activeColor = ActiveColor
+    val heartColor = HeartColor
     Canvas(modifier = modifier.size(size)) {
         val c = Offset(this.size.width / 2f, this.size.height / 2f)
         val unit = this.size.minDimension
@@ -37,7 +39,7 @@ fun WatchIllustration(modifier: Modifier = Modifier, size: Dp = 180.dp) {
         repeat(12) { i ->
             rotate(i * 30f, pivot = c) {
                 drawLine(
-                    color = ActiveColor.copy(alpha = if (i % 2 == 0) 0.65f else 0.35f),
+                    color = activeColor.copy(alpha = if (i % 2 == 0) 0.65f else 0.35f),
                     start = Offset(c.x, c.y - unit * 0.40f),
                     end = Offset(c.x, c.y - unit * (if (i % 2 == 0) 0.47f else 0.44f)),
                     strokeWidth = unit * 0.017f,
@@ -74,8 +76,8 @@ fun WatchIllustration(modifier: Modifier = Modifier, size: Dp = 180.dp) {
         val ringC = Offset(c.x, c.y - unit * 0.015f)
         val rings = listOf(
             Triple(unit * 0.115f, SolarOrange, 0.72f),
-            Triple(unit * 0.083f, ActiveColor, 0.5f),
-            Triple(unit * 0.051f, HeartColor, 0.85f)
+            Triple(unit * 0.083f, activeColor, 0.5f),
+            Triple(unit * 0.051f, heartColor, 0.85f)
         )
         rings.forEach { (r, color, p) ->
             drawCircle(color.copy(alpha = 0.2f), radius = r, center = ringC, style = Stroke(unit * 0.017f))

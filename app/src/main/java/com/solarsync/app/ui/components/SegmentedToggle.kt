@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.unit.IntOffset
-import com.solarsync.app.ui.theme.LocalDarkTheme
+import com.solarsync.app.ui.theme.LocalSpotlight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -26,36 +26,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.solarsync.app.ui.theme.Ink
 
 
 /**
- * Single-choice toggle, e.g. Day / Week / Month, as on Today: a pill track whose thumb slides to the chosen
- * option on the expressive spatial spring. Daylight's thumb is a white card; Spotlight's is filled in [accent].
+ * Single-choice toggle, e.g. Day / Week / Month: a graphite pill track whose thumb, Spotlight's selected pill,
+ * slides to the chosen option on the expressive spatial spring.
  */
 @Composable
 fun <T> SegmentedToggle(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
-    accent: Color,
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    val dark = LocalDarkTheme.current
-    val thumb = if (dark) accent else MaterialTheme.colorScheme.surfaceContainer
-    val onThumb = if (dark) contentColorOn(accent) else MaterialTheme.colorScheme.onSurface
+    val spot = LocalSpotlight.current
+    val thumb = spot.selected
+    val onThumb = spot.onSelected
     val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val position by animateFloatAsState(index.toFloat(), MaterialTheme.motionScheme.defaultSpatialSpec(), label = "thumb")
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(CircleShape)
-            .background(if (dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(4.dp)
     ) {
         val segment = maxWidth / options.size
@@ -97,6 +94,3 @@ fun <T> SegmentedToggle(
         }
     }
 }
-
-/** Ink on light fills, white on dark ones (a phone's own accent can be either). */
-fun contentColorOn(fill: Color): Color = if (fill.luminance() > 0.4f) Ink else Color.White

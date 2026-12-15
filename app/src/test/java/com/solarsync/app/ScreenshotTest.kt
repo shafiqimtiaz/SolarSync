@@ -32,8 +32,6 @@ import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.SleepStage
 import com.solarsync.app.domain.SleepStageSpan
 import com.solarsync.app.domain.StatsRange
-import com.solarsync.app.domain.StepHistogram
-import com.solarsync.app.domain.stepHistogram
 import com.solarsync.app.domain.WorkoutSummary
 import com.solarsync.app.domain.caloriesKcal
 import com.solarsync.app.domain.distanceText
@@ -257,14 +255,11 @@ class ScreenshotTest {
             activeMinutes = if (withData) active else 0,
             restingHeartRate = if (withData) 58 else 0,
             workouts = workouts,
-            lastWorkout = fakeWorkouts()[1].workout,
             lastSyncMs = millis(hour, 0) - 4 * 60_000L,
             nowProvider = { millis(hour, 0) },
             heightCm = 172, weightKg = 68,
             heart = if (withData) fakeHeartRates().filter { it.timestamp <= millis(hour, 0) } else emptyList(),
-            histogram = if (withData) stepHistogram(emptyList(), fakeSteps().filter { it.hour < hour }) else StepHistogram.Empty,
             night = if (withData) fakeNight() else null,
-            summaries = fakeSummaries(),
             onConnectClick = {}, onDisconnectClick = {}, onForgetClick = {}, onSyncClick = {},
             onNavigateToHeartRate = {}, onNavigateToSteps = {}, onNavigateToWorkouts = {}, onNavigateToSettings = {}, onNavigateToDebug = {},
             hour = hour,
@@ -682,6 +677,20 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun dashboardLight() = capture("dashboard_light", themeMode = ThemeMode.LIGHT) {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 14) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun dashboardLightGrape() = capture("dashboard_light_grape", themeMode = ThemeMode.LIGHT, accent = Accent.GRAPE) {
+        Framed(Routes.DASHBOARD) { Dashboard(hour = 14) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun stepsLightEmber() = capture("steps_light_ember", themeMode = ThemeMode.LIGHT, accent = Accent.EMBER) {
+        Framed(Routes.STEPS) {
+            StepsContent(stepsState(StatsRange.DAY), onRangeChange = {}, onBack = null, onSyncClick = {}, currentHour = 14)
+        }
     }
 
     @Test

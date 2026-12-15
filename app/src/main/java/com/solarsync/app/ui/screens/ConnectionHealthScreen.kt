@@ -46,7 +46,7 @@ import com.solarsync.app.health.healthSummary
 import com.solarsync.app.health.nearbyPermissions
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.BatteryColor
-import com.solarsync.app.ui.theme.SolarAmber
+import com.solarsync.app.ui.theme.WarnColor
 import com.solarsync.app.viewmodel.ConnectionHealthViewModel
 import com.solarsync.app.viewmodel.HealthEvent
 
@@ -277,7 +277,7 @@ private fun StatusChip(label: String, color: Color) {
 @Composable
 private fun statusColor(status: HealthStatus) = when (status) {
     HealthStatus.ON -> BatteryColor
-    HealthStatus.OFF -> SolarAmber
+    HealthStatus.OFF -> WarnColor
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 

@@ -1,11 +1,6 @@
 package com.solarsync.app.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +18,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +29,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -56,17 +51,13 @@ import com.solarsync.app.R
 import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.describe
-import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.WorkoutEntity
 import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.SleepStage
-import com.solarsync.app.domain.StepHistogram
 import com.solarsync.app.domain.barChartDescription
 import com.solarsync.app.domain.caloriesKcal
 import com.solarsync.app.domain.compactDuration
-import com.solarsync.app.domain.compactGoal
-import com.solarsync.app.domain.dailyStepBars
 import com.solarsync.app.domain.distanceText
 import com.solarsync.app.domain.durationText
 import com.solarsync.app.domain.filledSegments
@@ -114,11 +105,8 @@ fun DashboardScreen(
     val selectedDate by viewModel.selectedDate.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val heart by viewModel.dayHeart.collectAsStateWithLifecycle()
-    val histogram by viewModel.stepHistogram.collectAsStateWithLifecycle()
     val todaySummary by viewModel.todaySummary.collectAsStateWithLifecycle()
-    val summaries by viewModel.summaries.collectAsStateWithLifecycle()
     val workouts by viewModel.todayWorkouts.collectAsStateWithLifecycle()
-    val lastWorkout by viewModel.lastWorkout.collectAsStateWithLifecycle()
     val stepGoal by viewModel.stepGoal.collectAsStateWithLifecycle()
     val heightCm by viewModel.heightCm.collectAsStateWithLifecycle()
     val weightKg by viewModel.weightKg.collectAsStateWithLifecycle()
@@ -158,14 +146,11 @@ fun DashboardScreen(
         activeMinutes = todaySummary?.activeMinutes ?: 0,
         restingHeartRate = todaySummary?.restingHeartRate ?: 0,
         heart = heart,
-        histogram = histogram,
         night = nightEndingOn(nights, selectedDate),
-        summaries = summaries,
         today = today,
         date = selectedDate,
         onSelectDate = viewModel::selectDate,
         workouts = workouts,
-        lastWorkout = lastWorkout,
         stepGoal = stepGoal,
         heightCm = heightCm,
         weightKg = weightKg,
@@ -195,12 +180,6 @@ fun DashboardScreen(
     )
 }
 
-/** The ground Today paints: Spotlight's near-black or Daylight's warm paper. */
-@Composable
-fun homeGround(): Color = if (LocalDarkTheme.current) Spotlight.Ground else Daylight.Ground
-
-/** Today's three step ranges in Daylight. */
-enum class HomeRange(val label: String, val days: Int) { DAY("Day", 1), WEEK("Week", 7), MONTH("Month", 30) }
 
 /** What both home designs show: one day's numbers plus the watch and the callbacks. */
 private class Home(
@@ -218,11 +197,8 @@ private class Home(
     val restingHeartRate: Int,
     val heart: List<HeartRateEntity>,
     val live: Boolean,
-    val histogram: StepHistogram,
     val night: SleepNight?,
-    val summaries: List<DailySummaryEntity>,
     val workouts: List<WorkoutEntity>,
-    val lastWorkout: WorkoutEntity?,
     val stepGoal: Int,
     val distance: Pair<String, String>,
     val kcal: Int,
@@ -269,11 +245,8 @@ fun DashboardContent(
     stepGoal: Int = 8000,
     restingHeartRate: Int = 0,
     heart: List<HeartRateEntity> = emptyList(),
-    histogram: StepHistogram = StepHistogram.Empty,
     night: SleepNight? = null,
-    summaries: List<DailySummaryEntity> = emptyList(),
     workouts: List<WorkoutEntity> = emptyList(),
-    lastWorkout: WorkoutEntity? = null,
     heightCm: Int = 170,
     weightKg: Int = 70,
     metric: Boolean = true,
@@ -290,10 +263,10 @@ fun DashboardContent(
     val isBusy = connectionState is ConnectionState.Connecting || connectionState is ConnectionState.Reconnecting
     val isLoading = stats == null
     val shown = stats ?: EMPTY_STATS
-    val anyData = shown.totalSteps > 0 || heart.isNotEmpty() || histogram.peak != null || night != null || workouts.isNotEmpty()
+    val anyData = shown.totalSteps > 0 || heart.isNotEmpty() || night != null || workouts.isNotEmpty()
     // A picked day with nothing on it still shows its (empty) cards; only an empty today asks to connect.
     val showCards = !isLoading && (anyData || date != today)
-    val dark = LocalDarkTheme.current
+    val spot = LocalSpotlight.current
 
     val nowMs by produceState(nowProvider()) {
         while (true) {
@@ -307,8 +280,8 @@ fun DashboardContent(
         isLinked = isLinked,
         isBusy = isBusy,
         statusColor = when {
-            isLinked -> Spotlight.Live
-            isBusy -> SolarAmber
+            isLinked -> spot.live
+            isBusy -> WarnColor
             else -> Color(0xFFB0B8C4)
         },
         watchLabel = when {
@@ -325,11 +298,8 @@ fun DashboardContent(
         restingHeartRate = restingHeartRate,
         heart = heart,
         live = isConnected && date == today && heart.lastOrNull()?.let { nowMs - it.timestamp < LIVE_MS } == true,
-        histogram = histogram,
         night = night,
-        summaries = summaries,
         workouts = workouts,
-        lastWorkout = lastWorkout,
         stepGoal = stepGoal,
         distance = distanceText(shown.totalSteps, heightCm, metric),
         kcal = caloriesKcal(shown.totalSteps, weightKg),
@@ -358,14 +328,13 @@ fun DashboardContent(
         onSleep = onNavigateToSleep,
         onSettings = onNavigateToSettings
     )
-    var range by rememberSaveable { mutableStateOf(HomeRange.DAY) }
 
     SyncRefreshBox(isSyncing = isSyncing, enabled = isConnected, onSync = onSyncClick, modifier = modifier.fillMaxSize()) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().background(homeGround()),
+            modifier = Modifier.fillMaxSize().background(spot.ground),
             contentPadding = PaddingValues(bottom = 16.dp)
         ) {
-            if (dark) spotlightHeader(home) else daylightHeader(home, range) { range = it }
+            spotlightHeader(home)
             item {
                 Banners(
                     connectionState = connectionState,
@@ -377,11 +346,11 @@ fun DashboardContent(
                     onDismissHealthBanner = onDismissHealthBanner,
                     alarms = alarms,
                     nowProvider = nowProvider,
-                    modifier = Modifier.padding(horizontal = if (dark) 18.dp else 20.dp)
+                    modifier = Modifier.padding(horizontal = 18.dp)
                 )
             }
             if (showCards) {
-                if (dark) spotlightCards(home) else daylightCards(home, range)
+                spotlightCards(home)
             } else if (!isLoading) {
                 item {
                     EmptyDashboard(
@@ -416,7 +385,7 @@ private fun Banners(
         when (connectionState) {
             is ConnectionState.Reconnecting, ConnectionState.Connecting -> StatusBanner(
                 text = if (connectionState is ConnectionState.Reconnecting) connectionState.describe() else "Connecting to $deviceLabel...",
-                tone = SolarAmber,
+                tone = WarnColor,
                 actionLabel = "Cancel",
                 onAction = onDisconnectClick
             )
@@ -435,7 +404,7 @@ private fun Banners(
         if (showHealthBanner) {
             StatusBanner(
                 text = "Android may close the connection in the background.",
-                tone = SolarAmber,
+                tone = WarnColor,
                 actionLabel = "Fix",
                 onAction = onFixHealth,
                 onDismiss = onDismissHealthBanner
@@ -448,7 +417,7 @@ private fun Banners(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Spotlight (dark)
+// Spotlight
 // ---------------------------------------------------------------------------------------------
 
 private fun LazyListScope.spotlightHeader(home: Home) {
@@ -465,26 +434,26 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(Spotlight.Tile)
+                    .background(spot.tile)
                     .clickable(role = Role.Button, onClickLabel = "Open settings", onClick = home.onSettings),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Spotlight.Text, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = spot.text, modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(greeting(home.hour), style = homeText(12, FontWeight.Medium), color = Spotlight.Muted, maxLines = 1)
+                Text(greeting(home.hour), style = homeText(12, FontWeight.Medium), color = spot.muted, maxLines = 1)
                 Text(
                     LONG_DATE.format(home.date),
                     style = homeText(17, FontWeight.SemiBold),
-                    color = Spotlight.Text,
+                    color = spot.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() }
                 )
             }
             Box {
-                WatchPill(home, container = Spotlight.Card, content = Spotlight.Text)
+                WatchPill(home, container = spot.card, content = spot.text)
                 home.watchMenu()
             }
         }
@@ -506,7 +475,7 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                         .weight(1f)
                         .heightIn(min = 58.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(if (selected) Spotlight.Yellow else Spotlight.Chip)
+                        .background(if (selected) spot.selected else spot.chip)
                         .selectable(selected = selected, role = Role.Tab, onClick = { home.onSelectDate(day) })
                         .semantics { contentDescription = FULL_DATE.format(day) }
                         .padding(vertical = 8.dp),
@@ -516,13 +485,13 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                     Text(
                         day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()),
                         style = homeText(11, FontWeight.SemiBold),
-                        color = if (selected) Spotlight.Ground else Spotlight.Muted
+                        color = if (selected) spot.onSelected else spot.muted
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "${day.dayOfMonth}",
                         style = homeText(18, FontWeight.Bold),
-                        color = if (selected) Spotlight.Ground else Spotlight.Text
+                        color = if (selected) spot.onSelected else spot.text
                     )
                 }
             }
@@ -565,25 +534,25 @@ private fun LazyListScope.spotlightCards(home: Home) {
                 .padding(top = 10.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(26.dp))
-                .background(Spotlight.Card)
+                .background(spot.card)
                 .clickable(onClickLabel = "Open workouts", onClick = home.onWorkouts)
                 .padding(14.dp)
                 .riseIn(2),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Spotlight.Tile),
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(spot.tile),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = Spotlight.Yellow, modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = spot.accentInk, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = homeText(15, FontWeight.SemiBold), color = Spotlight.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(sub, style = homeText(12, FontWeight.Medium), color = Spotlight.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(title, style = homeText(15, FontWeight.SemiBold), color = spot.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, style = homeText(12, FontWeight.Medium), color = spot.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(10.dp))
-            StartPill(container = Spotlight.Text, content = Spotlight.Ground, onClick = home.onWorkouts)
+            StartPill(container = spot.text, content = spot.ground, onClick = home.onWorkouts)
         }
     }
 }
@@ -598,30 +567,30 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
-            .background(Spotlight.Yellow)
+            .background(spot.accent)
             .clickable(onClickLabel = "Open steps", onClick = home.onSteps)
             .padding(start = 20.dp, end = 18.dp, top = 16.dp, bottom = 20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Steps", style = homeText(13, FontWeight.SemiBold), color = Spotlight.Ground, modifier = Modifier.weight(1f))
+            Text("Steps", style = homeText(13, FontWeight.SemiBold), color = spot.onAccent, modifier = Modifier.weight(1f))
             Text(
                 "${percentOf(steps, goal)}% of goal",
                 style = homeText(12, FontWeight.SemiBold),
-                color = Spotlight.Yellow,
+                color = spot.accent,
                 maxLines = 1,
-                modifier = Modifier.clip(CircleShape).background(Spotlight.Ground).padding(horizontal = 12.dp, vertical = 6.dp)
+                modifier = Modifier.clip(CircleShape).background(spot.onAccent).padding(horizontal = 12.dp, vertical = 6.dp)
             )
         }
         FitText(
             text = formatCount(countUp(steps)),
             style = homeText(76, FontWeight.ExtraBold, tracking = -3f, lineHeight = 84),
-            color = Spotlight.Ground,
+            color = spot.onAccent,
             modifier = Modifier.padding(top = 10.dp)
         )
         Text(
             "$toGo · $distance $unit · ${formatCount(home.kcal)} kcal",
             style = homeText(13, FontWeight.Medium),
-            color = Spotlight.OnYellowSoft
+            color = spot.onAccentSoft
         )
         Spacer(Modifier.height(20.dp))
         val filled = filledSegments(steps, goal, METER_CAPSULES)
@@ -638,7 +607,7 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .background(if (i < filled) Spotlight.Ground else Spotlight.YellowDim)
+                        .background(if (i < filled) spot.onAccent else spot.accentDim)
                 )
             }
         }
@@ -650,7 +619,7 @@ private fun SpotCard(label: String, onClick: () -> Unit, modifier: Modifier = Mo
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(26.dp))
-            .background(Spotlight.Card)
+            .background(spot.card)
             .clickable(onClickLabel = "Open $label", onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 16.dp),
         content = content
@@ -661,15 +630,15 @@ private fun SpotCard(label: String, onClick: () -> Unit, modifier: Modifier = Mo
 private fun SpotlightHeart(home: Home, modifier: Modifier = Modifier) {
     SpotCard("heart rate", home.onHeart, modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Heart rate", style = homeText(13, FontWeight.Medium), color = Spotlight.Muted, modifier = Modifier.weight(1f))
-            if (home.live) LiveDot(Spotlight.Heart)
+            Text("Heart rate", style = homeText(13, FontWeight.Medium), color = spot.muted, modifier = Modifier.weight(1f))
+            if (home.live) LiveDot(spot.heart)
         }
         Spacer(Modifier.height(14.dp))
-        ValueWithUnit(home.bpm?.let { "${countUp(it)}" } ?: "--", "bpm", 44, -1.5f, Spotlight.Text, Spotlight.Muted, unitSize = 14)
+        ValueWithUnit(home.bpm?.let { "${countUp(it)}" } ?: "--", "bpm", 44, -1.5f, spot.text, spot.muted, unitSize = 14)
         Spacer(Modifier.weight(1f).heightIn(min = 14.dp))
         HeartBars(recentBpm(home.heart), Modifier.fillMaxWidth().height(72.dp))
         Spacer(Modifier.height(12.dp))
-        Text(restMax(home), style = homeText(11, FontWeight.Medium), color = Spotlight.Muted, maxLines = 1)
+        Text(restMax(home), style = homeText(11, FontWeight.Medium), color = spot.muted, maxLines = 1)
     }
 }
 
@@ -677,12 +646,12 @@ private fun SpotlightHeart(home: Home, modifier: Modifier = Modifier) {
 private fun SpotlightSleep(home: Home, modifier: Modifier = Modifier) {
     val night = home.night
     SpotCard("sleep", home.onSleep, modifier) {
-        Text("Sleep", style = homeText(13, FontWeight.Medium), color = Spotlight.Muted)
+        Text("Sleep", style = homeText(13, FontWeight.Medium), color = spot.muted)
         Spacer(Modifier.height(6.dp))
         FitText(
             night?.let { compactDuration(it.asleepMin) } ?: "--",
             style = homeText(28, FontWeight.Bold, tracking = -0.8f),
-            color = Spotlight.Text
+            color = spot.text
         )
         Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
         SleepStageBar(night, Modifier.fillMaxWidth().height(8.dp))
@@ -690,7 +659,7 @@ private fun SpotlightSleep(home: Home, modifier: Modifier = Modifier) {
         Text(
             night?.let { "${formatTime(it.startMs, clockFormat())} to ${formatTime(it.endMs, clockFormat())}" } ?: "No sleep recorded",
             style = homeText(11, FontWeight.Medium),
-            color = Spotlight.Muted,
+            color = spot.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -700,19 +669,19 @@ private fun SpotlightSleep(home: Home, modifier: Modifier = Modifier) {
 @Composable
 private fun SpotlightActive(home: Home, modifier: Modifier = Modifier) {
     SpotCard("activity", home.onSteps, modifier) {
-        Text("Active", style = homeText(13, FontWeight.Medium), color = Spotlight.Muted)
+        Text("Active", style = homeText(13, FontWeight.Medium), color = spot.muted)
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ValueWithUnit("${countUp(home.activeMinutes)}", "min", 28, -0.8f, Spotlight.Text, Spotlight.Muted, modifier = Modifier.weight(1f))
+            ValueWithUnit("${countUp(home.activeMinutes)}", "min", 28, -0.8f, spot.text, spot.muted, modifier = Modifier.weight(1f))
             ProgressRing(
                 progress = goalProgress(home.activeMinutes, ACTIVE_MINUTES_GOAL),
-                color = Spotlight.Active,
-                track = Spotlight.ActiveTrack,
+                color = spot.active,
+                track = spot.activeTrack,
                 modifier = Modifier.size(32.dp)
             )
         }
         Spacer(Modifier.weight(1f).heightIn(min = 4.dp))
-        Text("of $ACTIVE_MINUTES_GOAL min", style = homeText(11, FontWeight.Medium), color = Spotlight.Muted, maxLines = 1)
+        Text("of $ACTIVE_MINUTES_GOAL min", style = homeText(11, FontWeight.Medium), color = spot.muted, maxLines = 1)
     }
 }
 
@@ -720,6 +689,7 @@ private fun SpotlightActive(home: Home, modifier: Modifier = Modifier) {
 @Composable
 private fun HeartBars(bpm: List<Int>, modifier: Modifier = Modifier) {
     val description = if (bpm.isEmpty()) "No heart rate readings" else "Last ${bpm.size} heart rate readings, ${bpm.min()} to ${bpm.max()} bpm, latest ${bpm.last()}"
+    val p = spot
     Canvas(modifier.semantics { contentDescription = description }) {
         val slots = HEART_BARS
         val barW = 3.4.dp.toPx()
@@ -728,7 +698,7 @@ private fun HeartBars(bpm: List<Int>, modifier: Modifier = Modifier) {
         if (bpm.isEmpty()) {
             repeat(slots) { i ->
                 val h = 4.dp.toPx()
-                drawRoundRect(Spotlight.Tile, Offset(i * (barW + gap), size.height - h), Size(barW, h), radius)
+                drawRoundRect(p.tile, Offset(i * (barW + gap), size.height - h), Size(barW, h), radius)
             }
             return@Canvas
         }
@@ -740,7 +710,7 @@ private fun HeartBars(bpm: List<Int>, modifier: Modifier = Modifier) {
             val h = minH + (size.height - minH) * (v - lo) / (hi - lo).toFloat()
             val x = (offset + i) * (barW + gap)
             drawRoundRect(
-                Spotlight.Heart.copy(alpha = if (i == bpm.lastIndex) 1f else 0.45f),
+                p.heart.copy(alpha = if (i == bpm.lastIndex) 1f else 0.45f),
                 Offset(x, size.height - h), Size(barW, h), radius
             )
         }
@@ -752,7 +722,7 @@ private fun HeartBars(bpm: List<Int>, modifier: Modifier = Modifier) {
 private fun SleepStageBar(night: SleepNight?, modifier: Modifier = Modifier) {
     val runs = remember(night) { night?.let { stageRuns(it) } ?: emptyList() }
     if (runs.isEmpty()) {
-        Box(modifier.clip(CircleShape).background(Spotlight.Tile))
+        Box(modifier.clip(CircleShape).background(spot.tile))
         return
     }
     Row(modifier.semantics { contentDescription = "Sleep stages" }, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -764,10 +734,10 @@ private fun SleepStageBar(night: SleepNight?, modifier: Modifier = Modifier) {
                     .clip(CircleShape)
                     .background(
                         when (stage) {
-                            SleepStage.AWAKE -> Spotlight.Awake
-                            SleepStage.LIGHT -> Spotlight.Light
-                            SleepStage.DEEP -> Spotlight.Deep
-                            SleepStage.REM -> Spotlight.Rem
+                            SleepStage.AWAKE -> spot.awake
+                            SleepStage.LIGHT -> spot.light
+                            SleepStage.DEEP -> spot.deep
+                            SleepStage.REM -> spot.rem
                         }
                     )
             )
@@ -795,293 +765,6 @@ private fun ProgressRing(progress: Float, color: Color, track: Color, modifier: 
         drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
         if (progress > 0f) {
             drawArc(color, -90f, 360f * progress.coerceIn(0f, 1f), false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Daylight (light)
-// ---------------------------------------------------------------------------------------------
-
-private fun LazyListScope.daylightHeader(home: Home, range: HomeRange, onRange: (HomeRange) -> Unit) {
-    item(key = "day-header") {
-        Row(
-            modifier = Modifier
-                .statusBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(top = 12.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    if (home.isToday) "Today" else DAY_NAME.format(home.date),
-                    style = homeText(30, FontWeight.Bold, tracking = -1f),
-                    color = Daylight.Ink,
-                    maxLines = 1,
-                    modifier = Modifier.semantics { heading() }
-                )
-                Text(
-                    "${LONG_DATE.format(home.date)} · ${home.syncLine}",
-                    style = homeText(13, FontWeight.Medium),
-                    color = Daylight.Muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = home.onSettings) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Daylight.Ink)
-            }
-            Box {
-                WatchPill(home, container = Daylight.Ink, content = Color.White)
-                home.watchMenu()
-            }
-        }
-    }
-    item(key = "day-range") {
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 20.dp)
-                .padding(top = 16.dp)
-                .fillMaxWidth()
-                .heightIn(min = 40.dp)
-                .clip(CircleShape)
-                .background(Daylight.Track)
-                .padding(4.dp)
-                .selectableGroup()
-        ) {
-            HomeRange.entries.forEach { r ->
-                val selected = r == range
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 32.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) Daylight.Card else Color.Transparent)
-                        .selectable(selected = selected, role = Role.Tab, onClick = { onRange(r) }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(r.label, style = homeText(13, FontWeight.SemiBold), color = if (selected) Daylight.Ink else Daylight.Muted)
-                }
-            }
-        }
-    }
-}
-
-private fun LazyListScope.daylightCards(home: Home, range: HomeRange) {
-    item(key = "day-hero") {
-        // Switching Day / Week / Month swaps the hero on the expressive springs.
-        val motion = MaterialTheme.motionScheme
-        AnimatedContent(
-            targetState = range,
-            transitionSpec = {
-                val down = targetState.ordinal > initialState.ordinal
-                (fadeIn(motion.defaultEffectsSpec()) + slideInHorizontally(motion.defaultSpatialSpec()) { if (down) it / 6 else -it / 6 }) togetherWith
-                    fadeOut(motion.fastEffectsSpec())
-            },
-            label = "range",
-            modifier = Modifier.padding(horizontal = 20.dp).padding(top = 10.dp).riseIn(0)
-        ) { shownRange -> DaylightHero(home, shownRange) }
-    }
-    item(key = "day-grid") {
-        val (distance, unit) = home.distance
-        Column(
-            modifier = Modifier.padding(horizontal = 20.dp).padding(top = 14.dp).riseIn(1),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
-                DayCard("Heart rate", home.bpm?.let { "${countUp(it)}" } ?: "--", "bpm", home.onHeart, Modifier.weight(1f).fillMaxHeight(), dot = home.live) {
-                    Text(restMax(home), style = homeText(11, FontWeight.Medium), color = Daylight.Muted, maxLines = 1)
-                }
-                DayCard("Sleep", home.night?.let { compactDuration(it.asleepMin) } ?: "--", "", home.onSleep, Modifier.weight(1f).fillMaxHeight()) {
-                    BlockMeter(filledSegments(home.night?.asleepMin ?: 0, SLEEP_GOAL_MIN, 10), Daylight.Sleep, "Sleep, ${home.night?.asleepMin ?: 0} of $SLEEP_GOAL_MIN minutes")
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
-                DayCard("Active", "${countUp(home.activeMinutes)}", "min", home.onSteps, Modifier.weight(1f).fillMaxHeight()) {
-                    BlockMeter(filledSegments(home.activeMinutes, ACTIVE_MINUTES_GOAL, 10), Daylight.Orange, "Active, ${home.activeMinutes} of $ACTIVE_MINUTES_GOAL minutes")
-                }
-                DayCard("Distance", distance, unit, home.onSteps, Modifier.weight(1f).fillMaxHeight()) {
-                    Text("${formatCount(home.kcal)} kcal burned", style = homeText(11, FontWeight.Medium), color = Daylight.Muted, maxLines = 1)
-                }
-            }
-        }
-    }
-    item(key = "day-workout") {
-        val (title, sub) = workoutLines(home, emptyTitle = if (home.isToday) "No workout today" else "No workout")
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 20.dp)
-                .padding(top = 10.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(Daylight.Card)
-                .clickable(onClickLabel = "Open workouts", onClick = home.onWorkouts)
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .riseIn(2),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Daylight.Ground),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = Daylight.Orange, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = homeText(14, FontWeight.SemiBold), color = Daylight.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(sub, style = homeText(12, FontWeight.Medium), color = Daylight.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.width(10.dp))
-            StartPill(container = Daylight.Ink, content = Color.White, onClick = home.onWorkouts)
-        }
-    }
-}
-
-@Composable
-private fun DaylightHero(home: Home, range: HomeRange, modifier: Modifier = Modifier) {
-    val is24h = LocalIs24Hour.current
-    val bins: List<Int>
-    val label: String
-    val big: Int
-    val peakText: (Int) -> String
-    val axis: List<String>
-    if (range == HomeRange.DAY) {
-        val h = home.histogram
-        bins = h.bins
-        label = "Steps"
-        big = home.stats.totalSteps
-        peakText = { i -> "Peak ${slotTime(i * h.slotMinutes, is24h)} · ${formatCount(bins[i])}" }
-        axis = listOf(slotTime(0, is24h), slotTime(12 * 60, is24h), slotTime(23 * 60, is24h))
-    } else {
-        bins = dailyStepBars(home.summaries, home.date, range.days, home.stats.totalSteps)
-        label = "Steps · daily average"
-        big = bins.sum() / bins.size
-        val first = home.date.minusDays((range.days - 1).toLong())
-        val fmt = if (range == HomeRange.WEEK) WEEKDAY else SHORT_DATE
-        peakText = { i -> "Peak ${fmt.format(first.plusDays(i.toLong()))} · ${formatCount(bins[i])}" }
-        axis = listOf(fmt.format(first), fmt.format(first.plusDays((range.days / 2).toLong())), fmt.format(home.date))
-    }
-    val peak = bins.indices.maxByOrNull { bins[it] }?.takeIf { bins[it] > 0 }
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Daylight.Ink)
-            .clickable(onClickLabel = "Open steps", onClick = home.onSteps)
-            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 14.dp)
-    ) {
-        Text(label, style = homeText(13, FontWeight.Medium), color = Daylight.HeroMuted)
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            FitText(
-                formatCount(countUp(big)),
-                style = homeText(56, FontWeight.Bold, tracking = -2.4f, lineHeight = 62),
-                color = Color.White,
-                modifier = Modifier.weight(1f, fill = false).alignByBaseline()
-            )
-            Spacer(Modifier.width(8.dp))
-            Text("/ ${compactGoal(home.stepGoal)}", style = homeText(16, FontWeight.Medium), color = Daylight.HeroMuted, maxLines = 1, modifier = Modifier.alignByBaseline())
-        }
-        Spacer(Modifier.height(10.dp))
-        PeakLabel(
-            text = peak?.let(peakText),
-            position = peak?.let { (it + 0.5f) / bins.size },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(4.dp))
-        StepBars(bins, peak, Modifier.fillMaxWidth().height(112.dp))
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth()) {
-            Text(axis[0], style = homeText(10, FontWeight.Medium), color = Daylight.Axis, modifier = Modifier.weight(1f))
-            Text(axis[1], style = homeText(10, FontWeight.Medium), color = Daylight.Axis, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            Text(axis[2], style = homeText(10, FontWeight.Medium), color = Daylight.Axis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-        }
-    }
-}
-
-/** A one-line label centred over [position] (0..1 of the width), kept inside the row. */
-@Composable
-private fun PeakLabel(text: String?, position: Float?, modifier: Modifier = Modifier) {
-    Layout(
-        content = {
-            Text(text ?: " ", style = homeText(11, FontWeight.SemiBold), color = Daylight.Orange, maxLines = 1)
-        },
-        modifier = modifier
-    ) { measurables, constraints ->
-        val label = measurables.first().measure(constraints.copy(minWidth = 0))
-        val width = constraints.maxWidth
-        val center = ((position ?: 0f) * width).toInt()
-        val x = (center - label.width / 2).coerceIn(0, (width - label.width).coerceAtLeast(0))
-        layout(width, label.height) { label.place(x, 0) }
-    }
-}
-
-@Composable
-private fun StepBars(bins: List<Int>, peak: Int?, modifier: Modifier = Modifier) {
-    val description = barChartDescription("Steps", bins.map { it.toFloat() }, "steps")
-    Canvas(modifier.semantics { contentDescription = description }) {
-        val n = bins.size
-        val slot = size.width / n
-        val barW = (slot * 0.64f).coerceAtMost(8.dp.toPx())
-        val stub = 3.dp.toPx()
-        val radius = CornerRadius(barW / 2.5f, barW / 2.5f)
-        val max = (bins.maxOrNull() ?: 0).coerceAtLeast(1)
-        bins.forEachIndexed { i, v ->
-            val h = if (v <= 0) stub else (size.height * v / max).coerceAtLeast(stub)
-            val color = when {
-                v <= 0 -> Daylight.EmptyBar
-                i == peak -> Daylight.Orange
-                else -> Color.White.copy(alpha = 0.85f)
-            }
-            drawRoundRect(color, Offset(i * slot + (slot - barW) / 2, size.height - h), Size(barW, h), radius)
-        }
-    }
-}
-
-@Composable
-private fun DayCard(
-    label: String,
-    value: String,
-    unit: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    dot: Boolean = false,
-    footer: @Composable () -> Unit
-) {
-    Column(
-        modifier = modifier
-            .heightIn(min = 120.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Daylight.Card)
-            .clickable(onClickLabel = "Open ${label.lowercase()}", onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = homeText(13, FontWeight.Medium), color = Daylight.Muted, modifier = Modifier.weight(1f))
-            if (dot) LiveDot(Daylight.Heart)
-        }
-        Spacer(Modifier.height(8.dp))
-        ValueWithUnit(value, unit, 36, -1.2f, Daylight.Ink, Daylight.Muted)
-        Spacer(Modifier.weight(1f).heightIn(min = 8.dp))
-        footer()
-    }
-}
-
-@Composable
-private fun BlockMeter(filled: Int, color: Color, description: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(16.dp).semantics { contentDescription = description },
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        repeat(10) { i ->
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(if (i < filled) color else Daylight.MeterOff)
-            )
         }
     }
 }
@@ -1190,26 +873,8 @@ private fun workoutLines(home: Home, emptyTitle: String): Pair<String, String> {
         return latest.sportName to "${formatTime(latest.startTime, clockFormat())} · $length$more"
     }
     if (!home.isToday) return "No workout" to "Nothing recorded this day"
-    val last = home.lastWorkout
     val insight = todayInsight(home.stats.totalSteps, home.stepGoal, home.activeMinutes, ACTIVE_MINUTES_GOAL, home.hour)
-    val sub = if (!LocalDarkTheme.current && last != null && last.endTime != null) {
-        val minutes = ((last.endTime - last.startTime) / 60_000L).toInt().coerceAtLeast(0)
-        val day = Instant.ofEpochMilli(last.startTime).atZone(ZoneId.systemDefault()).toLocalDate()
-        "Last: ${last.sportName}, ${WEEKDAY.format(day)} · ${durationText(minutes)}"
-    } else {
-        insight
-    }
-    return emptyTitle to sub
-}
-
-/** "1 PM" / "13:00" for a slot that starts [minuteOfDay] after midnight. */
-private fun slotTime(minuteOfDay: Int, is24h: Boolean): String {
-    val h = minuteOfDay / 60
-    val m = minuteOfDay % 60
-    if (is24h) return String.format(Locale.US, "%02d:%02d", h, m)
-    val h12 = if (h % 12 == 0) 12 else h % 12
-    val suffix = if (h < 12) "AM" else "PM"
-    return if (m == 0) "$h12 $suffix" else String.format(Locale.US, "%d:%02d %s", h12, m, suffix)
+    return emptyTitle to insight
 }
 
 /** "Next alarm Tue 07:30", or nothing when no enabled alarm has a day chosen. */
@@ -1253,16 +918,16 @@ private fun homeText(size: Int, weight: FontWeight, tracking: Float = 0f, lineHe
 
 private val EMPTY_STATS = TodayStats(0, 0f, 0, 0, 0, 0)
 
-private const val SLEEP_GOAL_MIN = 8 * 60
 private const val METER_CAPSULES = 40
 private const val HEART_BARS = 24
 private const val LIVE_MS = 10 * 60_000L
 
 private val LONG_DATE = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
 private val FULL_DATE = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault())
-private val DAY_NAME = DateTimeFormatter.ofPattern("EEEE", Locale.getDefault())
-private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
-private val SHORT_DATE = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+
+/** The resolved Spotlight palette, accent included. */
+private val spot: SpotlightPalette
+    @Composable @ReadOnlyComposable get() = LocalSpotlight.current
 
 private fun percentOf(value: Int, goal: Int): Int = if (goal <= 0) 0 else (value * 100 / goal)
 

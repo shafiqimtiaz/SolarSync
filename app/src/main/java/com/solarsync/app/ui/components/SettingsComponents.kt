@@ -181,7 +181,7 @@ fun <T> ChoiceRow(
     ) {
         RowTexts(title, subtitle)
         Spacer(Modifier.height(8.dp))
-        SegmentedToggle(options, selected, onSelect, accent = MaterialTheme.colorScheme.primary, enabled = enabled)
+        SegmentedToggle(options, selected, onSelect, enabled = enabled)
     }
 }
 

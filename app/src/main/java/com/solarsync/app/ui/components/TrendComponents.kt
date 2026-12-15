@@ -35,11 +35,15 @@ import com.solarsync.app.ui.theme.ActiveColor
 import com.solarsync.app.ui.theme.BatteryColor
 import com.solarsync.app.ui.theme.HeartColor
 import com.solarsync.app.ui.theme.SolarOrange
+import com.solarsync.app.ui.theme.StepsColor
+import androidx.compose.runtime.ReadOnlyComposable
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+@Composable
+@ReadOnlyComposable
 fun zoneColor(zone: HrZone): Color = when (zone) {
     HrZone.LIGHT -> BatteryColor
     HrZone.MODERATE -> ActiveColor
@@ -129,7 +133,8 @@ private fun DayRing(
     isFuture: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val track = SolarOrange.copy(alpha = 0.16f)
+    val ring = StepsColor
+    val track = ring.copy(alpha = 0.16f)
     val noData = progress == null && !isFuture
     val description = if (progress == null) "Day ${date.dayOfMonth}${if (noData) ", no data" else ""}" else "Day ${date.dayOfMonth}, ${(progress.coerceAtLeast(0f) * 100).toInt()}% of step goal"
     Box(
@@ -152,7 +157,7 @@ private fun DayRing(
             val p = progress?.coerceIn(0f, 1f) ?: 0f
             if (p > 0f) {
                 drawArc(
-                    SolarOrange, -90f, (360f * p).coerceAtLeast(6f), false, Offset(inset, inset), arcSize,
+                    ring, -90f, (360f * p).coerceAtLeast(6f), false, Offset(inset, inset), arcSize,
                     style = Stroke(stroke, cap = StrokeCap.Round)
                 )
             }
@@ -161,7 +166,7 @@ private fun DayRing(
             text = date.dayOfMonth.toString(),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal),
             color = when {
-                isToday -> SolarOrange
+                isToday -> ring
                 isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                 noData -> MaterialTheme.colorScheme.onSurfaceVariant
                 else -> MaterialTheme.colorScheme.onSurface

@@ -1,42 +1,183 @@
 package com.solarsync.app.ui.theme
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
-/** Spotlight: the dark home. Near-black ground, graphite cards, one yellow accent. */
-object Spotlight {
-    val Ground = Color(0xFF0A0A0A)
-    val Card = Color(0xFF171717)
-    val Chip = Color(0xFF141414)
-    val Tile = Color(0xFF262626)
-    val NavBar = Color(0xFF1C1C1C)
-    val Yellow = Color(0xFFFFD23F)
-    val YellowDim = Color(0xFFE3B92C)
-    val OnYellowSoft = Color(0xFF3A3000)
-    val Text = Color(0xFFFAFAFA)
-    val Muted = Color(0xFF8F8F8F)
-    val Heart = Color(0xFFFF4D5E)
-    val Active = Color(0xFFFF6B1A)
-    val ActiveTrack = Color(0xFF3A2414)
-    val Live = Color(0xFF3DDC84)
-    val Awake = Color(0xFFE9E6FF)
-    val Light = Color(0xFF8B7CFF)
-    val Deep = Color(0xFF4C40D6)
-    val Rem = Color(0xFFB9A8FF)
+/**
+ * Spotlight, the app's one design: graphite cards on a plain ground and one accent.
+ * It comes in a dark and a white theme. The accent is the user's choice, so what goes with it
+ * (text on it, its shade for icons and selected controls) is worked out per accent to keep WCAG AA contrast.
+ */
+@Immutable
+data class SpotlightPalette(
+    val dark: Boolean,
+    val ground: Color,
+    val card: Color,
+    val chip: Color,
+    val tile: Color,
+    /** The floating tab bar: a graphite pill in both themes. */
+    val navBar: Color,
+    val navMuted: Color,
+    val text: Color,
+    val muted: Color,
+    val heart: Color,
+    val active: Color,
+    val activeTrack: Color,
+    val live: Color,
+    /** Warnings: "Off", "Ringing", the amber banners. */
+    val warn: Color,
+    val awake: Color,
+    val light: Color,
+    val deep: Color,
+    val rem: Color,
+    /** The accent as a large fill: the hero card. */
+    val accent: Color = Color.Unspecified,
+    val onAccent: Color = Color.Unspecified,
+    /** Secondary text on the accent fill. */
+    val onAccentSoft: Color = Color.Unspecified,
+    /** The hero meter's unfilled capsules. */
+    val accentDim: Color = Color.Unspecified,
+    /** The accent as a foreground or a selected control on the ground and cards: icons, rings, chips, thumbs. */
+    val accentInk: Color = Color.Unspecified,
+    val onAccentInk: Color = Color.Unspecified,
+    /**
+     * A selected chip or toggle thumb, and Material's primary (buttons, switches, sliders, links). Dark theme: the accent itself. White theme: a black pill with the accent
+     * as its text, like the hero's "% of goal" pill, so the selection stands out without darkening the accent.
+     */
+    val selected: Color = Color.Unspecified,
+    val onSelected: Color = Color.Unspecified,
+    /** The selected tab's disc on [navBar]. */
+    val navAccent: Color = Color.Unspecified,
+    val onNavAccent: Color = Color.Unspecified
+) {
+    fun withAccent(fill: Color): SpotlightPalette {
+        val on = bestOn(fill)
+        val ink = ensureContrast(fill, listOf(card, ground, chip), AA_TEXT, toward = text)
+        val nav = ensureContrast(fill, listOf(navBar), AA_UI, toward = Color.White)
+        val selected = if (dark) ensureContrast(fill, listOf(card, ground, chip), AA_TEXT, toward = text) else text
+        return copy(
+            accent = fill,
+            onAccent = on,
+            onAccentSoft = softest(on, fill, AA_TEXT),
+            accentDim = lerp(fill, on, 0.14f),
+            accentInk = ink,
+            onAccentInk = bestOn(ink),
+            selected = selected,
+            onSelected = if (dark) bestOn(selected) else ensureContrast(fill, listOf(text), AA_TEXT, toward = ground),
+            navAccent = nav,
+            onNavAccent = bestOn(nav)
+        )
+    }
+
+    companion object {
+        val Dark = SpotlightPalette(
+            dark = true,
+            ground = Color(0xFF0A0A0A),
+            card = Color(0xFF171717),
+            chip = Color(0xFF141414),
+            tile = Color(0xFF262626),
+            navBar = Color(0xFF1C1C1C),
+            navMuted = Color(0xFF8F8F8F),
+            text = Color(0xFFFAFAFA),
+            muted = Color(0xFF8F8F8F),
+            heart = Color(0xFFFF4D5E),
+            active = Color(0xFFFF6B1A),
+            activeTrack = Color(0xFF3A2414),
+            live = Color(0xFF3DDC84),
+            warn = Color(0xFFFFC727),
+            awake = Color(0xFFE9E6FF),
+            light = Color(0xFF8B7CFF),
+            deep = Color(0xFF4C40D6),
+            rem = Color(0xFFB9A8FF)
+        )
+
+        /** The same design on white: pale grey cards, near-black type, deeper metric colours. */
+        val Light = SpotlightPalette(
+            dark = false,
+            ground = Color(0xFFFFFFFF),
+            card = Color(0xFFF2F2F2),
+            chip = Color(0xFFF2F2F2),
+            tile = Color(0xFFE4E4E4),
+            navBar = Color(0xFF141414),
+            navMuted = Color(0xFF9A9A9A),
+            text = Color(0xFF0A0A0A),
+            muted = Color(0xFF636363),
+            heart = Color(0xFFD7263D),
+            active = Color(0xFFD9480F),
+            activeTrack = Color(0xFFF6D9CB),
+            live = Color(0xFF1B9450),
+            warn = Color(0xFF8A5C00),
+            awake = Color(0xFFB8AEFF),
+            light = Color(0xFF7B6BF5),
+            deep = Color(0xFF4C40D6),
+            rem = Color(0xFF6E5CF0)
+        )
+
+        /** The default accent: Spotlight's yellow. */
+        val Yellow = Color(0xFFFFD23F)
+    }
 }
 
-/** Daylight: the light home. Warm paper, white cards, black ink, one orange accent. */
-object Daylight {
-    val Ground = Color(0xFFF3F2EF)
-    val Card = Color(0xFFFFFFFF)
-    val Ink = Color(0xFF111111)
-    val Muted = Color(0xFF8A8782)
-    val HeroMuted = Color(0xFFA8A39C)
-    val Axis = Color(0xFF77726B)
-    val EmptyBar = Color(0xFF2C2C2C)
-    val Orange = Color(0xFFFF5A1F)
-    val Track = Color(0xFFE8E6E1)
-    val MeterOff = Color(0xFFE7E5E0)
-    val Sleep = Color(0xFF6C5CE7)
-    val Heart = Color(0xFFFF3B5C)
-    val Live = Color(0xFF3DDC84)
+/** The resolved Spotlight palette, accent included; [SolarSyncTheme] provides it. */
+val LocalSpotlight = staticCompositionLocalOf { SpotlightPalette.Dark.withAccent(SpotlightPalette.Yellow) }
+
+const val AA_TEXT = 4.5f
+const val AA_UI = 3f
+
+private val NearBlack = Color(0xFF0A0A0A)
+
+/** WCAG 2 contrast ratio between two opaque colours. */
+fun contrast(a: Color, b: Color): Float {
+    val la = a.luminance()
+    val lb = b.luminance()
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
+
+/** Near-black or white, whichever reads better on [fill]. */
+fun bestOn(fill: Color): Color = if (contrast(NearBlack, fill) >= contrast(Color.White, fill)) NearBlack else Color.White
+
+/**
+ * [color], made darker (when [toward] is dark) or lighter only as far as needed to reach [min] against every
+ * colour in [against]. Only the HSL lightness moves, so a yellow deepens to gold rather than greying to olive.
+ */
+fun ensureContrast(color: Color, against: List<Color>, min: Float, toward: Color): Color {
+    if (against.all { contrast(color, it) >= min }) return color
+    val (h, s, l) = hsl(color)
+    val target = if (toward.luminance() < color.luminance()) 0f else 1f
+    var t = 0.02f
+    while (t <= 1f) {
+        val c = Color.hsl(h, s, l + (target - l) * t)
+        if (against.all { contrast(c, it) >= min }) return c
+        t += 0.02f
+    }
+    return toward
+}
+
+private fun hsl(c: Color): Triple<Float, Float, Float> {
+    val max = maxOf(c.red, c.green, c.blue)
+    val min = minOf(c.red, c.green, c.blue)
+    val l = (max + min) / 2f
+    if (max == min) return Triple(0f, 0f, l)
+    val d = max - min
+    val s = if (l > 0.5f) d / (2f - max - min) else d / (max + min)
+    val h = when (max) {
+        c.red -> ((c.green - c.blue) / d + (if (c.green < c.blue) 6f else 0f))
+        c.green -> (c.blue - c.red) / d + 2f
+        else -> (c.red - c.green) / d + 4f
+    } * 60f
+    return Triple(h, s, l)
+}
+
+/** [on] moved toward [fill] as far as it can go while still reaching [min] on it. */
+private fun softest(on: Color, fill: Color, min: Float): Color {
+    var t = 0.5f
+    while (t > 0f) {
+        val c = lerp(on, fill, t)
+        if (contrast(c, fill) >= min) return c
+        t -= 0.02f
+    }
+    return on
 }
