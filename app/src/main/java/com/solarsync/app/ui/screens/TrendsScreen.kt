@@ -29,6 +29,8 @@ import com.solarsync.app.ui.theme.ActiveColor
 import com.solarsync.app.ui.theme.HeartColor
 import com.solarsync.app.ui.theme.SleepColor
 import com.solarsync.app.ui.theme.StepsColor
+import com.solarsync.app.ui.theme.LocalSpotlight
+import androidx.compose.ui.unit.sp
 import com.solarsync.app.viewmodel.InsightsUiState
 import com.solarsync.app.viewmodel.InsightsViewModel
 import com.solarsync.app.viewmodel.TrendsViewModel
@@ -50,8 +52,10 @@ fun TrendsScreen(
     val month by viewModel.month.collectAsStateWithLifecycle()
     val goal by viewModel.stepGoal.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
+    val nights by viewModel.nights.collectAsStateWithLifecycle()
 
     TrendsContent(
+        nights = nights,
         dailySummaries = dailySummaries,
         allTimeStats = allTimeStats,
         month = month,
@@ -77,11 +81,15 @@ fun TrendsContent(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
-    insights: InsightsUiState = InsightsUiState()
+    insights: InsightsUiState = InsightsUiState(),
+    nights: List<SleepNight> = emptyList()
 ) {
     var listOpen by rememberSaveable { mutableStateOf(false) }
     val comparison = remember(dailySummaries, today) { compareWeeks(dailySummaries, today) }
     val recent = remember(dailySummaries) { dailySummaries.sortedBy { it.date }.takeLast(CHART_DAYS) }
+    val stepsByDate = remember(dailySummaries) {
+        dailySummaries.mapNotNull { s -> parseDate(s.date)?.let { it to s.totalSteps } }.toMap()
+    }
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Trends",
@@ -114,7 +122,9 @@ fun TrendsContent(
                         )
                     )
                 }
+                item(key = "story", contentType = "card") { WeeklyStoryCard(stepsByDate, nights, today, goal) }
                 item(key = "weekly", contentType = "card") { WeeklyReport(comparison) }
+                item(key = "off-pattern", contentType = "card") { OffPatternCard(stepsByDate, nights, today, onDayClick) }
                 item(key = "month", contentType = "card") {
                     MonthCard(
                         month = month,
@@ -286,3 +296,60 @@ private fun dayLabel(date: String): String = parseDate(date)?.dayOfMonth?.toStri
 
 private fun longDate(date: String): String =
     parseDate(date)?.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)) ?: date
+
+/** The week in a few plain sentences: steps, goal days, sleep and anything that stood out. */
+@Composable
+private fun WeeklyStoryCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>, today: LocalDate, goal: Int) {
+    val spot = LocalSpotlight.current
+    val story = remember(steps, nights, today, goal) { weeklyStory(steps, nights, today, goal) }
+    val from = today.minusDays(6)
+    val range = "${from.format(STORY_DATE)} – ${today.format(STORY_DATE)}"
+    SpotCard(
+        if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) "Your week, Sunday recap" else "Your week so far",
+        Modifier.fillMaxWidth(),
+        trailing = { Text(range, style = SpotType.foot, color = spot.muted) }
+    ) {
+        Spacer(Modifier.height(4.dp))
+        story.forEachIndexed { i, line ->
+            if (i > 0) Spacer(Modifier.height(8.dp))
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = if (i == 0) spot.text else spot.muted)
+        }
+    }
+}
+
+private val STORY_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
+
+/** Recent days that were far from the usual: few or many steps, a short night, a late bedtime. */
+@Composable
+private fun OffPatternCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>, today: LocalDate, onDayClick: (LocalDate) -> Unit) {
+    val spot = LocalSpotlight.current
+    val days = remember(steps, nights, today) { offPatternDays(steps, nights, today) }
+    SpotCard("Off-pattern days", Modifier.fillMaxWidth(), trailing = { Text("Last 7 days", style = SpotType.foot, color = spot.muted) }) {
+        if (days.isEmpty()) {
+            Text(
+                "Nothing unusual. Days are compared with your last four weeks once a week of data is in.",
+                style = SpotType.label, color = spot.muted
+            )
+            return@SpotCard
+        }
+        days.forEachIndexed { i, day ->
+            if (i > 0) Spacer(Modifier.height(6.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(onClickLabel = "Open day") { onDayClick(day.date) }
+                    .padding(vertical = 6.dp)
+            ) {
+                Text(
+                    day.date.format(DateTimeFormatter.ofPattern("EEEE d MMM", Locale.getDefault())),
+                    style = SpotType.strong.copy(fontSize = 15.sp),
+                    color = spot.text
+                )
+                day.reasons.forEach { reason ->
+                    Text(reason.replaceFirstChar { it.uppercase() }, style = SpotType.foot.copy(fontSize = 12.sp), color = spot.muted)
+                }
+            }
+        }
+    }
+}

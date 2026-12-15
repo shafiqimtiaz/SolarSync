@@ -598,7 +598,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h3200dp-xxhdpi")
     fun trends() = capture("trends") {
         Framed(Routes.TRENDS) {
             TrendsContent(
@@ -609,7 +609,8 @@ class ScreenshotTest {
                 onMonthChange = {}, onDayClick = {},
                 onBack = null,
                 today = today,
-                insights = insightsState()
+                insights = insightsState(),
+                nights = sleepWeek()
             )
         }
     }

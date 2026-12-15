@@ -44,10 +44,18 @@ class TrendsViewModel @Inject constructor(
 
     val stepGoal = settings.stepGoal
 
+    /** Nights decoded from the last 30 days of frames, oldest first: for the weekly story and off-pattern days. */
+    val nights: StateFlow<List<com.solarsync.app.domain.SleepNight>> =
+        repository.sleepFramesSince(System.currentTimeMillis() - NIGHTS_WINDOW_MS)
+            .map { com.solarsync.app.domain.SleepDecoder.decodeNights(it) }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
+
     fun setMonth(value: YearMonth) { savedState[KEY_MONTH] = value.toString() }
 
     private companion object {
         const val SUMMARY_DAYS = 400
         const val KEY_MONTH = "month"
+        const val NIGHTS_WINDOW_MS = 30L * 24 * 60 * 60 * 1000
     }
 }
