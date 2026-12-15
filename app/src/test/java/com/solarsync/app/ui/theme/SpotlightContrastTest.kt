@@ -49,7 +49,7 @@ class SpotlightContrastTest {
         }
         check(name, "text on a selected chip", p.onSelected, p.selected, AA_TEXT)
         check(name, "selected tab", p.navAccent, p.navBar, AA_UI)
-        check(name, "icon on selected tab", p.onNavAccent, p.navAccent, AA_UI)
+        check(name, "label on selected tab", p.onNavAccent, p.navAccent, AA_TEXT)
     }
 
     @Test
