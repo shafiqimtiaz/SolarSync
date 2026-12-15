@@ -693,6 +693,30 @@ class ScreenshotTest {
         }
     }
 
+    private fun sleepWeek(): List<SleepNight> {
+        fun night(daysAgo: Long, bedHour: Int, minutes: Int): SleepNight {
+            val start = today.minusDays(daysAgo + 1).atTime(bedHour, 10).atZone(zone).toInstant().toEpochMilli()
+            return SleepDecoder.groupNights(listOf(SleepStageSpan(start, start + minutes * 60_000L, SleepStage.LIGHT)), zone).single()
+        }
+        return listOf(night(5, 23, 412), night(4, 23, 498), night(2, 22, 365)) + fakeNight()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun sleepDark() = capture("sleep_dark") {
+        Framed(Routes.SLEEP) {
+            SleepContent(sleepWeek(), canSync = true, isSyncing = false, onSync = {}, onBack = {}, today = today)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun sleepLightGrape() = capture("sleep_light_grape", themeMode = ThemeMode.LIGHT, accent = Accent.GRAPE) {
+        Framed(Routes.SLEEP) {
+            SleepContent(sleepWeek(), canSync = true, isSyncing = false, onSync = {}, onBack = {}, today = today)
+        }
+    }
+
     @Test
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun heartRateDark() = capture("heart_rate_dark", themeMode = ThemeMode.DARK, accent = Accent.SKY) {

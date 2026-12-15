@@ -181,3 +181,14 @@ private fun softest(on: Color, fill: Color, min: Float): Color {
     }
     return on
 }
+
+/** A sleep stage's colour, deepened or lightened only as far as needed to read 3:1 on cards, tiles and the ground. */
+fun SpotlightPalette.sleepStage(stage: com.solarsync.app.domain.SleepStage): Color {
+    val base = when (stage) {
+        com.solarsync.app.domain.SleepStage.AWAKE -> awake
+        com.solarsync.app.domain.SleepStage.REM -> rem
+        com.solarsync.app.domain.SleepStage.LIGHT -> light
+        com.solarsync.app.domain.SleepStage.DEEP -> deep
+    }
+    return ensureContrast(base, listOf(card, tile, ground), AA_UI, text)
+}

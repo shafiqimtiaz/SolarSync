@@ -61,5 +61,10 @@ class SpotlightContrastTest {
         }
         check(name, "active ring vs its track", p.active, p.activeTrack, AA_UI)
         check(name, "warning text on card", p.warn, p.card, AA_TEXT)
+        com.solarsync.app.domain.SleepStage.entries.forEach { stage ->
+            listOf("card" to p.card, "tile" to p.tile, "ground" to p.ground).forEach { (bg, c) ->
+                check(name, "sleep $stage on $bg", p.sleepStage(stage), c, AA_UI)
+            }
+        }
     }
 }
