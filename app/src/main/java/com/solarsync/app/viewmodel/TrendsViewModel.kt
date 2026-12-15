@@ -51,11 +51,17 @@ class TrendsViewModel @Inject constructor(
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
 
+    /** Hourly step rows of the last 29 days, for the weekday-and-hour heatmap. */
+    val hourlySteps: StateFlow<List<com.solarsync.app.data.entity.StepEntity>> =
+        repository.getStepRange(System.currentTimeMillis() - HOURLY_WINDOW_MS, Long.MAX_VALUE)
+            .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
+
     fun setMonth(value: YearMonth) { savedState[KEY_MONTH] = value.toString() }
 
     private companion object {
         const val SUMMARY_DAYS = 400
         const val KEY_MONTH = "month"
         const val NIGHTS_WINDOW_MS = 30L * 24 * 60 * 60 * 1000
+        const val HOURLY_WINDOW_MS = 29L * 24 * 60 * 60 * 1000
     }
 }

@@ -1,5 +1,10 @@
 package com.solarsync.app.ui.screens
 
+import com.solarsync.app.domain.weekdayRhythm
+import com.solarsync.app.domain.stepsTrendPercent
+import com.solarsync.app.domain.rollingAverage
+import com.solarsync.app.domain.activityHeatmap
+import com.solarsync.app.data.entity.StepEntity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -59,9 +64,11 @@ fun TrendsScreen(
     val goal by viewModel.stepGoal.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
     val nights by viewModel.nights.collectAsStateWithLifecycle()
+    val hourly by viewModel.hourlySteps.collectAsStateWithLifecycle()
 
     TrendsContent(
         nights = nights,
+        hourly = hourly,
         dailySummaries = dailySummaries,
         allTimeStats = allTimeStats,
         month = month,
@@ -88,14 +95,20 @@ fun TrendsContent(
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
     insights: InsightsUiState = InsightsUiState(),
-    nights: List<SleepNight> = emptyList()
+    nights: List<SleepNight> = emptyList(),
+    hourly: List<StepEntity> = emptyList()
 ) {
     var listOpen by rememberSaveable { mutableStateOf(false) }
     val comparison = remember(dailySummaries, today) { compareWeeks(dailySummaries, today) }
-    val recent = remember(dailySummaries) { dailySummaries.sortedBy { it.date }.takeLast(CHART_DAYS) }
+    val sorted = remember(dailySummaries) { dailySummaries.sortedBy { it.date } }
+    val recent = remember(sorted) { sorted.takeLast(CHART_DAYS) }
+    val average = remember(sorted) { rollingAverage(sorted.map { it.totalSteps.toFloat() }).takeLast(CHART_DAYS) }
+    val heatmap = remember(hourly, today) { activityHeatmap(hourly, today) }
     val stepsByDate = remember(dailySummaries) {
         dailySummaries.mapNotNull { s -> parseDate(s.date)?.let { it to s.totalSteps } }.toMap()
     }
+    val rhythm = remember(stepsByDate, nights, today) { weekdayRhythm(stepsByDate, nights, today) }
+    val trend = remember(stepsByDate, today) { stepsTrendPercent(stepsByDate, today) }
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Trends",
@@ -131,6 +144,10 @@ fun TrendsContent(
                 item(key = "story", contentType = "card") { WeeklyStoryCard(stepsByDate, nights, today, goal) }
                 item(key = "weekly", contentType = "card") { WeeklyReport(comparison) }
                 item(key = "off-pattern", contentType = "card") { OffPatternCard(stepsByDate, nights, today, onDayClick) }
+                heatmap?.let { map -> item(key = "move", contentType = "card") { ActivityHeatmapCard(map) } }
+                if (rhythm.count { it.steps != null } >= 3) {
+                    item(key = "rhythm", contentType = "card") { WeekdayRhythmCard(rhythm) }
+                }
                 item(key = "month", contentType = "card") {
                     MonthCard(
                         month = month,
@@ -151,8 +168,11 @@ fun TrendsContent(
                                 color = StepsColor,
                                 labelEvery = 2,
                                 goal = goal.toFloat(),
+                                lineValues = average,
+                                lineColor = LocalSpotlight.current.text,
                                 description = barChartDescription("Steps per day, last ${recent.size} days", values, "steps", goal.toFloat())
                             )
+                            StepsTrendLegend(trend)
                         }
                     }
                 val week = insights.week
@@ -374,6 +394,27 @@ private fun OffPatternCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>,
                 }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = spot.muted)
             }
+        }
+    }
+}
+
+/** The 7-day average line's key, and how the last week compares with the 4 weeks before it. */
+@Composable
+private fun StepsTrendLegend(trend: Int?) {
+    val spot = LocalSpotlight.current
+    Spacer(Modifier.height(12.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 14.dp, height = 3.dp).clip(CircleShape).background(spot.text))
+        Text("  7-day average", style = SpotType.foot, color = spot.muted, modifier = Modifier.weight(1f))
+        if (trend != null) {
+            Text(
+                when {
+                    trend > 0 -> "↑ $trend% vs 4 weeks before"
+                    trend < 0 -> "↓ ${-trend}% vs 4 weeks before"
+                    else -> "Same as the 4 weeks before"
+                },
+                style = SpotType.strong, color = spot.text
+            )
         }
     }
 }

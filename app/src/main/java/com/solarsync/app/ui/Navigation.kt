@@ -358,7 +358,6 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                 WatchScreen(
                     onOpenHealth = { navController.open(entry, Routes.CONNECTION_HEALTH) },
                     onOpenCamera = { navController.open(entry, Routes.CAMERA) },
-                    onOpenAlarms = { navController.open(entry, Routes.ALARMS) },
                     onOpenAutomation = { navController.open(entry, Routes.AUTOMATION) },
                     onOpenBattery = { navController.open(entry, Routes.BATTERY) },
                     onOpenSettings = { navController.open(entry, Routes.SETTINGS) }
@@ -385,7 +384,8 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onBack = { navController.back(entry) },
                     onOpenDebug = { navController.open(entry, Routes.DEBUG) },
                     onOpenHealth = { navController.open(entry, Routes.CONNECTION_HEALTH) },
-                    onOpenAutomation = { navController.open(entry, Routes.AUTOMATION) }
+                    onOpenAutomation = { navController.open(entry, Routes.AUTOMATION) },
+                    onOpenAlarms = { navController.open(entry, Routes.ALARMS) }
                 )
             }
             composable(Routes.CONNECTION_HEALTH) { entry -> ConnectionHealthScreen(onBack = { navController.back(entry) }) }

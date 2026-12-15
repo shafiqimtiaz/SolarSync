@@ -3,6 +3,8 @@ package com.solarsync.app.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.solarsync.app.data.entity.BatteryEntity
+import com.solarsync.app.domain.BatteryDay
+import com.solarsync.app.domain.batteryDays
 import com.solarsync.app.domain.batteryDrainPerHour
 import com.solarsync.app.domain.endMillis
 import com.solarsync.app.domain.startMillis
@@ -28,6 +30,14 @@ class BatteryViewModel @Inject constructor(
 
     val currentBattery = repository.batteryLevel
 
+    /** Points gained and used per day over the last 14 days. */
+    val days: StateFlow<List<BatteryDay>> = todayFlow()
+        .flatMapLatest { date: LocalDate ->
+            repository.getBatteryHistory(date.minusDays(DAYS - 1L).startMillis(), date.endMillis()).map { batteryDays(it, date, DAYS) }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
+
     /** Percent per hour, or null when there is no downward trend yet. */
     val drainRate: StateFlow<Float?> = batteryHistory
         .map { batteryDrainPerHour(it) }
@@ -41,4 +51,8 @@ class BatteryViewModel @Inject constructor(
         .stateIn(viewModelScope, WhileUiSubscribed, false)
 
     fun syncBattery() = repository.syncAllData()
+
+    private companion object {
+        const val DAYS = 14
+    }
 }
