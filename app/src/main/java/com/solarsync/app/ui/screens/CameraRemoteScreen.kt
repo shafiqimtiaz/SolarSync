@@ -76,7 +76,7 @@ fun CameraRemoteScreen(
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         granted = result.values.all { it }
-        if (!granted) message = "The camera needs your permission before it can take a photo."
+        if (!granted) message = "Camera permission needed"
     }
     LaunchedEffect(Unit) {
         if (!granted) launcher.launch(permissions)
@@ -153,7 +153,7 @@ fun CameraRemoteContent(
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Camera remote",
-            subtitle = "The watch shutter takes a photo while this screen is open",
+            subtitle = "Press the watch button to shoot",
             onBack = onBack
         )
         Box(
@@ -203,7 +203,7 @@ fun CameraRemoteContent(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Photos are saved to Pictures/SolarSync.",
+                    "Saved to Pictures/SolarSync",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

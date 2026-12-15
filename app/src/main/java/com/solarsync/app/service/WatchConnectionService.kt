@@ -51,6 +51,7 @@ class WatchConnectionService : Service() {
     @Inject lateinit var macroPad: MacroPad
     @Inject lateinit var ruleRunner: RuleRunner
     @Inject lateinit var healthSync: HealthSyncManager
+    @Inject lateinit var reminders: PhoneReminders
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate +
@@ -96,6 +97,13 @@ class WatchConnectionService : Service() {
             while (isActive) {
                 delay(INACTIVITY_CHECK_MS)
                 checkInactivity()
+                try {
+                    reminders.tick()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Reminders failed", e)
+                }
             }
         }
         scope.launch { runWeatherUpdates() }
@@ -407,7 +415,7 @@ class WatchConnectionService : Service() {
 
         private const val CHANNEL_CONNECTION = "watch_connection"
         private const val CHANNEL_FIND_PHONE = "find_phone"
-        private const val CHANNEL_REMINDERS = "reminders"
+        const val CHANNEL_REMINDERS = "reminders"
         private const val NOTIFICATION_ID = 1
         private const val FIND_PHONE_NOTIFICATION_ID = 2
         private const val INACTIVITY_NOTIFICATION_ID = 3

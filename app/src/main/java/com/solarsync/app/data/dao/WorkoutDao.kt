@@ -9,6 +9,9 @@ interface WorkoutDao {
     @Insert
     suspend fun insert(workout: WorkoutEntity): Long
 
+    @Query("SELECT * FROM workouts WHERE startTime = :startTime AND sportKind = :kind LIMIT 1")
+    suspend fun findByStart(startTime: Long, kind: Int): WorkoutEntity?
+
     @Query("SELECT * FROM workouts WHERE endTime IS NULL AND sportKind = :kind ORDER BY startTime DESC LIMIT 1")
     suspend fun getOpen(kind: Int): WorkoutEntity?
 

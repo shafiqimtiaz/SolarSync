@@ -130,6 +130,9 @@ data class SettingsState(
     val hrLowAlert: Int = 0,
     /** The watch buzzes when it loses the phone. */
     val lostWarning: Boolean = false,
+    val bedtimeReminder: Boolean = true,
+    val weeklyRecap: Boolean = true,
+    val chargeReminder: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accent: Accent = Accent.SUN,
     val watchConnected: Boolean = false,
@@ -171,6 +174,9 @@ interface SettingsActions {
     fun setHrHighAlert(bpm: Int) {}
     fun setHrLowAlert(bpm: Int) {}
     fun setLostWarning(v: Boolean) {}
+    fun setBedtimeReminder(v: Boolean) {}
+    fun setWeeklyRecap(v: Boolean) {}
+    fun setChargeReminder(v: Boolean) {}
     fun openBluetoothLog() {}
     fun openConnectionHealth() {}
     fun openAutomation() {}
@@ -179,6 +185,8 @@ interface SettingsActions {
     fun requestHealthAccess() {}
     fun forgetWatch() {}
     fun exportCsv() {}
+    fun backup() {}
+    fun restore() {}
     fun deleteAllData() {}
 }
 
@@ -222,6 +230,9 @@ fun SettingsScreen(
     val hrHighAlert by s.hrHighAlert.collectAsStateWithLifecycle()
     val hrLowAlert by s.hrLowAlert.collectAsStateWithLifecycle()
     val lostWarning by s.lostWarning.collectAsStateWithLifecycle()
+    val bedtimeReminder by s.bedtimeReminder.collectAsStateWithLifecycle()
+    val weeklyRecap by s.weeklyRecap.collectAsStateWithLifecycle()
+    val chargeReminder by s.chargeReminder.collectAsStateWithLifecycle()
     val watchLanguage by s.watchLanguage.collectAsStateWithLifecycle()
     val watchIsLs05 by viewModel.watchIsLs05.collectAsStateWithLifecycle()
     val watchConnected by viewModel.watchConnected.collectAsStateWithLifecycle()
@@ -239,6 +250,20 @@ fun SettingsScreen(
     val healthItems by viewModel.healthItems.collectAsStateWithLifecycle()
     val healthConnectUi by viewModel.healthConnect.collectAsStateWithLifecycle()
 
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val message = try {
+                    "Restored ${formatCount(viewModel.restore(uri))} rows"
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    "Restore failed: ${e.message}"
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     val healthLauncher = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract()
     ) { granted ->
@@ -266,6 +291,9 @@ fun SettingsScreen(
         hrHighAlert = hrHighAlert,
         hrLowAlert = hrLowAlert,
         lostWarning = lostWarning,
+        bedtimeReminder = bedtimeReminder,
+        weeklyRecap = weeklyRecap,
+        chargeReminder = chargeReminder,
         themeMode = themeMode,
         accent = accent,
         watchConnected = watchConnected,
@@ -311,6 +339,9 @@ fun SettingsScreen(
             override fun setHrHighAlert(bpm: Int) = s.setHrHighAlert(bpm)
             override fun setHrLowAlert(bpm: Int) = s.setHrLowAlert(bpm)
             override fun setLostWarning(v: Boolean) = s.setLostWarning(v)
+            override fun setBedtimeReminder(v: Boolean) = s.setBedtimeReminder(v)
+            override fun setWeeklyRecap(v: Boolean) = s.setWeeklyRecap(v)
+            override fun setChargeReminder(v: Boolean) = s.setChargeReminder(v)
             override fun openBluetoothLog() = onOpenDebug()
             override fun openConnectionHealth() = onOpenHealth()
             override fun openAutomation() = onOpenAutomation()
@@ -329,6 +360,18 @@ fun SettingsScreen(
                     }
                 }
             }
+            override fun backup() {
+                scope.launch {
+                    try {
+                        shareExport(context, viewModel.backup(), "SolarSync backup")
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "Backup failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            override fun restore() = restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
             override fun deleteAllData() = viewModel.deleteAllData()
         }
     }
@@ -339,12 +382,12 @@ fun SettingsScreen(
 private fun hasNotificationAccess(context: Context): Boolean =
     context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
 
-private fun shareExport(context: Context, file: java.io.File) {
+private fun shareExport(context: Context, file: java.io.File, subject: String = "SolarSync data export") {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "application/zip"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_SUBJECT, "SolarSync data export")
+        putExtra(Intent.EXTRA_SUBJECT, subject)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Export data"))
@@ -395,8 +438,8 @@ fun SettingsContent(
             title = { Text(if (forget) "Forget this watch?" else "Delete all data?") },
             text = {
                 Text(
-                    if (forget) "SolarSync will disconnect and stop looking for ${state.watchName ?: "the watch"}. On Android 16 and later the watch is also unpaired from Bluetooth; on older versions remove it in Bluetooth settings if needed. Your saved data stays."
-                    else "This removes all steps, heart rate, workouts and daily summaries stored on this phone. It can't be undone. Your settings stay."
+                    if (forget) "Disconnects ${state.watchName ?: "the watch"}. Your data stays."
+                    else "Deletes all watch data on this phone. This can't be undone."
                 )
             },
             confirmButton = {
@@ -439,14 +482,14 @@ fun SettingsContent(
                         item(key = "notifications", contentType = "card") {
                             NotificationsCard(state, actions, onPickApps = { showApps = true }, onOpenQuiet = { page = SettingsPage.QUIET })
                         }
+                        item(key = "reminders", contentType = "card") { PhoneRemindersCard(state, actions) }
                         item(key = "services", contentType = "card") {
                             ServicesCard(state, actions, onOpenWeather = { page = SettingsPage.WEATHER }, onOpenHealth = { page = SettingsPage.HEALTH })
                         }
                         item(key = "advanced", contentType = "card") {
                             SettingsCard("More") {
                                 ActionRow(
-                                    "Advanced", onClick = { page = SettingsPage.ADVANCED },
-                                    subtitle = "Connection, sync, Bluetooth log, export and about"
+                                    "Advanced", onClick = { page = SettingsPage.ADVANCED }
                                 )
                             }
                         }
@@ -458,7 +501,6 @@ fun SettingsContent(
                             SettingsCard("Units") {
                                 ChoiceRow(
                                     title = "Distance and weight",
-                                    subtitle = "In the app and on the watch",
                                     options = listOf(true to "Metric", false to "Imperial"),
                                     selected = state.metric,
                                     onSelect = actions::setMetric
@@ -512,9 +554,9 @@ private fun WatchEntryCard(state: SettingsState, actions: SettingsActions, onOpe
         "Watch",
         trailing = if (state.watchIsLs05) ({ WatchSyncPill(state.watchConnected, state.watchAcks) }) else null
     ) {
-        ActionRow("Watch settings", onClick = onOpen, subtitle = "Display, heart rate, reminders and alerts")
+        ActionRow("Watch settings", onClick = onOpen)
         SettingsDivider()
-        ActionRow("Alarms", onClick = actions::openAlarms, subtitle = "Three alarms, repeating every day")
+        ActionRow("Alarms", onClick = actions::openAlarms)
     }
 }
 
@@ -536,13 +578,13 @@ private fun ServicesCard(state: SettingsState, actions: SettingsActions, onOpenW
             }
         )
         SettingsDivider()
-        ActionRow("Automation", onClick = actions::openAutomation, subtitle = "Rules, webhook and macro pad")
+        ActionRow("Automation", onClick = actions::openAutomation)
     }
 }
 
 @Composable
 private fun ProfileCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Profile", note = "Used for distance, calories and heart-rate zones in this app.") {
+    SettingsCard("Profile") {
         StepperRow(
             "Height", "${state.heightCm} cm",
             onMinus = { actions.setHeight(state.heightCm - 1) }, onPlus = { actions.setHeight(state.heightCm + 1) },
@@ -675,13 +717,9 @@ private fun watchAck(state: SettingsState, setting: WatchSetting): AckState? =
 private fun WatchDisplayCard(state: SettingsState, actions: SettingsActions, onPickLanguage: () -> Unit) {
     SettingsCard(
         "Display",
-        note = "Sent to the watch when it connects and whenever you change one.",
         trailing = if (state.watchIsLs05) ({ WatchSyncPill(state.watchConnected, state.watchAcks) }) else null
     ) {
-        SwitchRow(
-            "24-hour time", state.is24h, actions::setIs24h,
-            subtitle = "Times in the app and on the watch"
-        )
+        SwitchRow("24-hour time", state.is24h, actions::setIs24h)
         AckNote(watchAck(state, WatchSetting.DISPLAY))
         SettingsDivider()
         ActionRow(
@@ -689,10 +727,7 @@ private fun WatchDisplayCard(state: SettingsState, actions: SettingsActions, onP
             subtitle = Ls05Language.NAMES.firstOrNull { it.first == state.watchLanguage }?.second ?: "Same as the phone"
         )
         SettingsDivider()
-        SwitchRow(
-            "Raise to wake", state.liftWrist, actions::setLiftWrist,
-            subtitle = "Turns the screen on when you lift your wrist"
-        )
+        SwitchRow("Raise to wake", state.liftWrist, actions::setLiftWrist)
         SettingsDivider()
         ChoiceRow(
             title = "Screen on time",
@@ -706,10 +741,9 @@ private fun WatchDisplayCard(state: SettingsState, actions: SettingsActions, onP
 
 @Composable
 private fun WatchHeartCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Heart rate", note = "The watch buzzes when your heart rate crosses an alert. Press − to turn an alert off.") {
+    SettingsCard("Heart rate") {
         SwitchRow(
             "Continuous monitoring", state.hrMonitoring, actions::setHrMonitoring,
-            subtitle = "Lets the watch measure heart rate by itself through the day"
         )
         AckNote(watchAck(state, WatchSetting.HEART_RATE))
         SettingsDivider()
@@ -736,12 +770,9 @@ private fun WatchHeartCard(state: SettingsState, actions: SettingsActions) {
 private fun WatchRemindersCard(state: SettingsState, actions: SettingsActions) {
     SettingsCard("Reminders and alerts") {
         SedentaryRows(state, actions)
-        AckNote(watchAck(state, WatchSetting.SEDENTARY), "The watch didn't confirm this, so this phone reminds you instead.")
+        AckNote(watchAck(state, WatchSetting.SEDENTARY), "Not confirmed. This phone reminds you instead.")
         SettingsDivider()
-        SwitchRow(
-            "Phone disconnect alert", state.lostWarning, actions::setLostWarning,
-            subtitle = "The watch buzzes when it loses this phone"
-        )
+        SwitchRow("Phone disconnect alert", state.lostWarning, actions::setLostWarning)
         AckNote(watchAck(state, WatchSetting.PROFILE))
     }
 }
@@ -771,7 +802,7 @@ private fun WatchSyncPill(connected: Boolean, acks: Map<WatchSetting, AckState>)
 
 /** Shown under a group of rows when the watch did not echo what was sent for them. */
 @Composable
-private fun AckNote(state: AckState?, text: String = "The watch didn't confirm this. It may not support it.") {
+private fun AckNote(state: AckState?, text: String = "Not confirmed by the watch.") {
     if (state != AckState.NO_REPLY) return
     Text(
         text,
@@ -806,7 +837,7 @@ private fun SedentaryRows(state: SettingsState, actions: SettingsActions) {
                 ?: "${state.sedentaryIntervalMin} min"
             "After $every still, ${LocalTime.ofSecondOfDay(state.sedentaryStartMin * 60L).format(clock)}–" +
                 LocalTime.ofSecondOfDay(state.sedentaryEndMin * 60L).format(clock)
-        } else "A buzz on the watch when you have not moved for a while"
+        } else null
     )
     if (state.sedentaryEnabled) {
         SettingsDivider()
@@ -827,10 +858,7 @@ private fun SedentaryRows(state: SettingsState, actions: SettingsActions) {
             subtitle = LocalTime.ofSecondOfDay(state.sedentaryEndMin * 60L).format(clock), showChevron = false
         )
         SettingsDivider()
-        SwitchRow(
-            "Skip lunch", state.sedentarySkipLunch, actions::setSedentarySkipLunch,
-            subtitle = "No reminder during the lunch hour"
-        )
+        SwitchRow("Skip lunch", state.sedentarySkipLunch, actions::setSedentarySkipLunch)
     }
     picking?.let { edge ->
         val start = edge == QuietEdge.START
@@ -874,14 +902,25 @@ private fun LanguageDialog(selected: Int?, onSelect: (Int?) -> Unit, onDismiss: 
 }
 
 @Composable
+private fun PhoneRemindersCard(state: SettingsState, actions: SettingsActions) {
+    SettingsCard("Reminders on this phone") {
+        SwitchRow("Bedtime", state.bedtimeReminder, actions::setBedtimeReminder, subtitle = "30 min before your body-clock bedtime")
+        SettingsDivider()
+        SwitchRow("Weekly recap", state.weeklyRecap, actions::setWeeklyRecap, subtitle = "Mondays")
+        SettingsDivider()
+        SwitchRow("Charge watch", state.chargeReminder, actions::setChargeReminder, subtitle = "Under 2 days of battery left")
+    }
+}
+
+@Composable
 private fun NotificationsCard(state: SettingsState, actions: SettingsActions, onPickApps: () -> Unit, onOpenQuiet: () -> Unit) {
-    SettingsCard("Notifications to watch", note = "Shows notifications from the apps you pick on your watch.") {
+    SettingsCard("Notifications to watch") {
         SwitchRow("Send notifications to watch", state.forwardNotifications, actions::setForwardNotifications)
         if (state.forwardNotifications && !state.notificationAccess) {
             SettingsDivider()
             ActionRow(
                 title = "Allow notification access",
-                subtitle = "Android needs your OK before SolarSync can read notifications. Opens Android settings.",
+                subtitle = "Opens Android settings",
                 onClick = actions::openNotificationAccess,
                 titleColor = MaterialTheme.colorScheme.primary
             )
@@ -906,14 +945,14 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions, on
             "Quiet hours", onClick = onOpenQuiet,
             subtitle = if (state.quietHoursEnabled) {
                 LocalTime.ofSecondOfDay(state.quietStartMin * 60L).format(clock) + "–" + LocalTime.ofSecondOfDay(state.quietEndMin * 60L).format(clock)
-            } else "Off"
+            } else null
         )
     }
 }
 
 @Composable
 private fun QuietHoursCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Quiet hours", note = "Nothing is sent to the watch in this window, calls included. The watch's own Do Not Disturb is set too.") {
+    SettingsCard("Quiet hours", note = "Nothing reaches the watch, calls included.") {
         SwitchRow("Quiet hours", state.quietHoursEnabled, actions::setQuietHoursEnabled)
         AckNote(watchAck(state, WatchSetting.DND))
         if (state.quietHoursEnabled) {
@@ -959,8 +998,7 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
     }
     SettingsCard(
         "Weather on watch",
-        note = "Forecast from Open-Meteo, refreshed every 2 hours while the watch is connected and on every pull to refresh. " +
-            "Your city name, or your phone's approximate location when no city is set, is sent to Open-Meteo."
+        note = "Your city, or approximate location, is sent to Open-Meteo."
     ) {
         SwitchRow("Send weather to watch", state.weatherEnabled, { on ->
             actions.setWeatherEnabled(on)
@@ -1000,24 +1038,23 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
 private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
     SettingsCard(
         "Health Connect",
-        note = "Sends heart rate, daily steps and sleep to Health Connect after each sync. SolarSync only writes; it never reads other apps' health data."
+        note = "Writes heart rate, steps and sleep. Never reads."
     ) {
         if (!ui.available) {
             Text(
-                "Health Connect is not installed on this phone. Install it from Google Play to use this feature.",
+                "Health Connect isn't installed.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
             )
             return@SettingsCard
         }
-        SwitchRow("Sync to Health Connect", ui.enabled, actions::setHealthConnect, subtitle = "Off by default")
+        SwitchRow("Sync to Health Connect", ui.enabled, actions::setHealthConnect)
         if (ui.enabled) {
             SettingsDivider()
             if (!ui.granted) {
                 ActionRow(
                     "Allow access", onClick = actions::requestHealthAccess,
-                    subtitle = "Health Connect asks you to allow writing heart rate, steps and sleep.",
                     titleColor = MaterialTheme.colorScheme.primary
                 )
             } else {
@@ -1049,13 +1086,10 @@ private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onFor
     SettingsCard("Connection") {
         ActionRow(
             "Connection health", onClick = actions::openConnectionHealth,
-            subtitle = state.healthSummary ?: "Keeps the watch connected in the background"
+            subtitle = state.healthSummary
         )
         SettingsDivider()
-        SwitchRow(
-            "Connect automatically", state.autoConnect, actions::setAutoConnect,
-            subtitle = "Reconnects to your watch when it's in range"
-        )
+        SwitchRow("Connect automatically", state.autoConnect, actions::setAutoConnect)
         SettingsDivider()
         ChoiceRow(
             title = "Sync every",
@@ -1064,12 +1098,12 @@ private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onFor
             onSelect = actions::setSyncInterval
         )
         SettingsDivider()
-        ActionRow("Bluetooth log", onClick = actions::openBluetoothLog, subtitle = "What the app and the watch send each other")
+        ActionRow("Bluetooth log", onClick = actions::openBluetoothLog)
         if (state.watchName != null) {
             SettingsDivider()
             ActionRow(
                 "Forget watch", onClick = onForget,
-                subtitle = "Removes the saved watch and its Android registration. On Android 16 and later it also removes the Bluetooth pairing.",
+                subtitle = "Removes this watch",
                 titleColor = MaterialTheme.colorScheme.error, showChevron = false
             )
         }
@@ -1079,14 +1113,14 @@ private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onFor
 @Composable
 private fun DataCard(actions: SettingsActions, onDelete: () -> Unit) {
     SettingsCard("Data") {
-        ActionRow(
-            "Export CSV", onClick = actions::exportCsv,
-            subtitle = "Steps, heart rate, daily summaries and workouts, in one zip file"
-        )
+        ActionRow("Back up", onClick = actions::backup, subtitle = "Everything, to restore on any phone")
+        SettingsDivider()
+        ActionRow("Restore", onClick = actions::restore)
+        SettingsDivider()
+        ActionRow("Export CSV", onClick = actions::exportCsv)
         SettingsDivider()
         ActionRow(
             "Delete all data", onClick = onDelete,
-            subtitle = "Removes everything stored from the watch on this phone",
             titleColor = MaterialTheme.colorScheme.error, showChevron = false
         )
     }

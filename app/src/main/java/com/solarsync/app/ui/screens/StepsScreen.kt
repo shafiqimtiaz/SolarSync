@@ -110,8 +110,7 @@ private fun LazyListScope.dayItems(
             EmptyStateCard(
                 icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
                 color = StepsColor,
-                title = "No steps recorded yet",
-                message = "Steps come in automatically while the watch is connected."
+                title = "No steps yet"
             )
         }
         return
@@ -143,7 +142,7 @@ private fun LazyListScope.dayItems(
         ChartCard(title = "Steps per hour") {
             if (steps.isEmpty()) {
                 Text(
-                    "Hourly bars appear once the watch saves its hourly history. Today's total comes from the watch's live counter.",
+                    "No hourly history yet",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -195,8 +194,7 @@ private fun LazyListScope.periodItems(state: StepsUiState) {
             EmptyStateCard(
                 icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
                 color = StepsColor,
-                title = "No steps recorded yet",
-                message = "Daily totals show up here once your watch has synced some days."
+                title = "No steps yet"
             )
         }
         return
@@ -209,7 +207,7 @@ private fun LazyListScope.periodItems(state: StepsUiState) {
             value = formatCount(stats.totalSteps),
             unit = "steps",
             chip = "Goal met ${stats.daysGoalMet} of $days",
-            sub = stats.bestDay?.let { "Best day was ${it.format(BEST_DAY)}. The average counts days with steps recorded." },
+            sub = stats.bestDay?.let { "Best day: ${it.format(BEST_DAY)}" },
             secondary = listOf(
                 "Daily average" to formatCount(stats.dailyAverage),
                 "Best day" to formatCount(stats.bestSteps)
@@ -342,10 +340,5 @@ private fun SittingStreakCard(rows: List<com.solarsync.app.data.entity.StepEntit
             Text(hourLabel(SIT_FROM_HOUR, is24h), style = SpotType.foot, color = spot.muted, modifier = Modifier.weight(1f))
             Text(hourLabel(SIT_TO_HOUR, is24h), style = SpotType.foot, color = spot.muted)
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "Hours in a row under 100 steps. A short walk each hour breaks it up.",
-            style = SpotType.label, color = spot.muted
-        )
     }
 }

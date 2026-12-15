@@ -11,6 +11,12 @@ interface TrackDao {
     @Insert
     suspend fun insert(point: TrackPointEntity)
 
+    @Insert
+    suspend fun insertAll(points: List<TrackPointEntity>)
+
+    @Query("SELECT * FROM track_points ORDER BY workoutId ASC, timestamp ASC")
+    suspend fun getAll(): List<TrackPointEntity>
+
     @Query("SELECT * FROM track_points WHERE workoutId = :workoutId ORDER BY timestamp ASC")
     suspend fun getFor(workoutId: Long): List<TrackPointEntity>
 

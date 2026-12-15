@@ -29,17 +29,11 @@ internal fun WeekZonesCard(state: InsightsUiState) {
             ZoneBars(state.zones, state.maxHr)
         } else {
             Text(
-                "No saved heart-rate readings in the last 7 days yet.",
+                "No saved readings this week",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Each saved reading counts as 10 minutes. Your max is ${state.maxHr} bpm (208 − 0.7 × age).",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 

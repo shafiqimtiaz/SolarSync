@@ -5,7 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.SLEEP_GOAL_MIN
 import com.solarsync.app.domain.SleepNight
+import com.solarsync.app.domain.goalStreak
+import com.solarsync.app.domain.sleepStreak
+import com.solarsync.app.domain.stepsByDate
 import com.solarsync.app.health.ConnectionHealthMonitor
 import com.solarsync.app.health.needsHealthBanner
 import com.solarsync.app.domain.endMillis
@@ -121,6 +125,18 @@ class DashboardViewModel @Inject constructor(
         .flatMapLatest { repository.observeWorkoutsBetween(it.startMillis(), it.endMillis()) }
         .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
 
+    /** Days in a row at the step goal, counting today once it is met. */
+    val stepStreak: StateFlow<Int> =
+        combine(repository.getDailySummaries(STREAK_DAYS), repository.todaySteps, stepGoal, today) { summaries, live, goal, t ->
+            goalStreak(stepsByDate(summaries, t, live), goal, t)
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, WhileUiSubscribed, 0)
+
+    /** Nights in a row at the sleep goal. */
+    val sleepStreak: StateFlow<Int> = combine(nights, today) { n, t -> sleepStreak(n, SLEEP_GOAL_MIN, t) }
+        .stateIn(viewModelScope, WhileUiSubscribed, 0)
+
     fun startScan() = repository.startScan()
     fun stopScan() = repository.stopScan()
     fun connectSaved() = repository.connectSaved()
@@ -134,5 +150,6 @@ class DashboardViewModel @Inject constructor(
         const val READINGS_THROTTLE_MS = 1_000L
         const val STATS_REFRESH_MS = 60_000L
         const val DAY_STRIP_DAYS = 6
+        const val STREAK_DAYS = 60
     }
 }

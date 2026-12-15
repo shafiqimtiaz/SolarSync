@@ -125,8 +125,7 @@ fun TrendsContent(
                     EmptyStateCard(
                         icon = Icons.Rounded.History,
                         color = SleepColor,
-                        title = "No history yet",
-                        message = "Daily summaries build up while the watch is connected."
+                        title = "No history yet"
                     )
                 }
             } else {
@@ -214,7 +213,7 @@ private fun WeeklyReport(comparison: WeekComparison) {
         if (!canCompare) {
             Spacer(Modifier.height(4.dp))
             Text(
-                "Comparisons with the week before start after 2 weeks of data.",
+                "Needs 2 weeks of data",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -242,7 +241,7 @@ private fun WeeklyReport(comparison: WeekComparison) {
             label = "Resting heart rate",
             value = comparison.thisWeek.avgResting?.let { "$it bpm" } ?: "--",
             sentence = when {
-                comparison.thisWeek.avgResting == null -> "No resting heart rate recorded this week yet."
+                comparison.thisWeek.avgResting == null -> "No resting heart rate this week"
                 canCompare -> restingSentence(comparison)
                 else -> null
             }
@@ -306,13 +305,6 @@ private fun MonthCard(
         )
         Spacer(Modifier.height(8.dp))
         MonthGrid(month = month, progressByDate = progress, today = today, onDayClick = onDayClick)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Each ring fills towards your ${formatCount(goal)}-step goal. Dashed days have no data. Tap a day for details.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
     }
 }
 
@@ -363,10 +355,7 @@ private fun OffPatternCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>,
         trailing = { Text(if (days.isEmpty()) "Last 7 days" else "${days.size} this week", style = SpotType.foot, color = spot.muted) }
     ) {
         if (days.isEmpty()) {
-            Text(
-                "Nothing unusual this week. Each day is compared with your last four weeks once a week of data is in.",
-                style = SpotType.label, color = spot.muted
-            )
+            Text("Nothing unusual", style = SpotType.label, color = spot.muted)
             return@SpotCard
         }
         days.forEach { day ->

@@ -144,6 +144,36 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val lostWarning: StateFlow<Boolean> = _lostWarning.asStateFlow()
     fun setLostWarning(v: Boolean) = put(_lostWarning, v) { putBoolean(LOST_WARNING, v) }
 
+    // ---- Phone reminders ----
+
+    private val _bedtimeReminder = MutableStateFlow(prefs.getBoolean(BEDTIME_REMINDER, true))
+    val bedtimeReminder: StateFlow<Boolean> = _bedtimeReminder.asStateFlow()
+    fun setBedtimeReminder(v: Boolean) = put(_bedtimeReminder, v) { putBoolean(BEDTIME_REMINDER, v) }
+
+    private val _weeklyRecap = MutableStateFlow(prefs.getBoolean(WEEKLY_RECAP, true))
+    val weeklyRecap: StateFlow<Boolean> = _weeklyRecap.asStateFlow()
+    fun setWeeklyRecap(v: Boolean) = put(_weeklyRecap, v) { putBoolean(WEEKLY_RECAP, v) }
+
+    private val _chargeReminder = MutableStateFlow(prefs.getBoolean(CHARGE_REMINDER, true))
+    val chargeReminder: StateFlow<Boolean> = _chargeReminder.asStateFlow()
+    fun setChargeReminder(v: Boolean) = put(_chargeReminder, v) { putBoolean(CHARGE_REMINDER, v) }
+
+    /** The day each reminder last fired (yyyy-MM-dd), so each fires at most once a day. */
+    fun lastFired(kind: String): String? = prefs.getString(LAST_FIRED_PREFIX + kind, null)
+    fun markFired(kind: String, day: String) = prefs.edit().putString(LAST_FIRED_PREFIX + kind, day).apply()
+
+    /** Start times of step-heavy hours the user said were not walks. */
+    private val _dismissedWalks = MutableStateFlow(
+        prefs.getStringSet(DISMISSED_WALKS, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+    )
+    val dismissedWalks: StateFlow<Set<Long>> = _dismissedWalks.asStateFlow()
+    fun dismissWalk(startMs: Long) {
+        // Keep two weeks; older hours are past the list anyway.
+        val keep = (_dismissedWalks.value + startMs).filter { it > System.currentTimeMillis() - 14L * 24 * 60 * 60 * 1000 }.toSet()
+        prefs.edit().putStringSet(DISMISSED_WALKS, keep.map { it.toString() }.toSet()).apply()
+        _dismissedWalks.value = keep
+    }
+
     private val _sedentary = MutableStateFlow(
         SedentaryReminder(
             // The phone's old move reminder became this one; keep it on for anyone who had that switched on.
@@ -344,6 +374,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val HR_HIGH_ALERT = "hr_high_alert"
         const val HR_LOW_ALERT = "hr_low_alert"
         const val LOST_WARNING = "lost_warning"
+        const val BEDTIME_REMINDER = "bedtime_reminder"
+        const val WEEKLY_RECAP = "weekly_recap"
+        const val CHARGE_REMINDER = "charge_reminder"
+        const val LAST_FIRED_PREFIX = "last_fired_"
+        const val DISMISSED_WALKS = "dismissed_walks"
         const val SEDENTARY_ENABLED = "sedentary_enabled"
         const val SEDENTARY_INTERVAL_MIN = "sedentary_interval_min"
         const val SEDENTARY_START_MIN = "sedentary_start_min"

@@ -165,11 +165,11 @@ fun WatchContent(
             }
             item(key = "watch-app", contentType = "card") {
                 SettingsCard("Watch and app") {
-                    ActionRow("Battery history", onClick = onOpenBattery, subtitle = "Charge level over the last days")
+                    ActionRow("Battery history", onClick = onOpenBattery)
                     SettingsDivider()
-                    ActionRow("Automation", onClick = onOpenAutomation, subtitle = "Rules, webhook and macro pad")
+                    ActionRow("Automation", onClick = onOpenAutomation)
                     SettingsDivider()
-                    ActionRow("Settings", onClick = onOpenSettings, subtitle = "Profile, watch settings and alarms, notifications")
+                    ActionRow("Settings", onClick = onOpenSettings)
                 }
             }
             item(key = "connection", contentType = "card") {
@@ -178,10 +178,7 @@ fun WatchContent(
                     SettingsDivider()
                     InfoRow("Saved watch", state.device?.name ?: state.device?.address ?: "None")
                     SettingsDivider()
-                    ActionRow(
-                        "Connection health", onClick = onOpenHealth,
-                        subtitle = "Android settings that keep SolarSync running"
-                    )
+                    ActionRow("Connection health", onClick = onOpenHealth)
                     SettingsDivider()
                     if (connected) {
                         ActionRow("Disconnect", onClick = onDisconnect, showChevron = false)
@@ -198,7 +195,7 @@ fun WatchContent(
                         } else {
                             ActionRow(
                                 "Find watch", onClick = onFindWatch,
-                                subtitle = "Makes the watch buzz and ring for up to 30 seconds", showChevron = false
+                                showChevron = false
                             )
                         }
                     }
@@ -209,7 +206,6 @@ fun WatchContent(
                     SettingsCard("Camera remote") {
                         ActionRow(
                             "Open camera", onClick = onOpenCamera,
-                            subtitle = "The shutter button on the watch takes a photo while this screen is open",
                             showChevron = false
                         )
                     }
@@ -234,7 +230,6 @@ fun WatchContent(
                 val face = state.watchFace
                 SettingsCard(
                     "Watch face",
-                    note = "Use the Haylou app to change the face reliably.",
                     expanded = faceOpen,
                     onToggle = { faceOpen = !faceOpen }
                 ) {
@@ -263,7 +258,7 @@ fun WatchContent(
                     SettingsCard("Remove") {
                         ActionRow(
                             "Forget watch", onClick = onForget,
-                            subtitle = "Removes the saved watch and its Android registration. On Android 16 and later it also removes the Bluetooth pairing.",
+                            subtitle = "Removes this watch",
                             titleColor = MaterialTheme.colorScheme.error,
                             showChevron = false
                         )
@@ -280,7 +275,7 @@ fun WatchContent(
  * (0.25%/h rounds to "0.3% per hour", which made 85% look like 12 days).
  */
 internal fun batteryEstimateText(timeLeft: String?, drainPerHour: Float?): String {
-    if (timeLeft == null || drainPerHour == null) return "The time-left estimate needs at least two battery readings that show a drop."
+    if (timeLeft == null || drainPerHour == null) return "Not enough readings yet"
     val perDay = drainPerHour * 24f
     val rate = if (perDay < 1f) String.format(Locale.US, "%.1f", perDay) else perDay.roundToInt().toString()
     return "$timeLeft, using about $rate% a day over the last 14 days. That is after solar charging."
@@ -314,8 +309,7 @@ private fun FaceUploadCard(
     var confirming by remember { mutableStateOf(false) }
     val busy = upload is WatchFaceUploadState.Starting || upload is WatchFaceUploadState.Sending ||
         upload is WatchFaceUploadState.Finishing
-    val caution = "A wrong file can leave the watch showing a broken face. " +
-        "If that happens, install a face again with the Haylou app."
+    val caution = "A wrong file can break the face. The Haylou app can restore it."
 
     val view = LocalView.current
     DisposableEffect(busy) {
@@ -337,7 +331,7 @@ private fun FaceUploadCard(
     val inProgress = state.upload !is WatchFaceUploadState.Idle
     SettingsCard(
         "Upload a face",
-        note = "Sends a face file to the watch exactly as it is. $caution",
+        note = caution,
         expanded = expanded || inProgress,
         onToggle = if (inProgress) null else onToggle
     ) {
@@ -357,7 +351,7 @@ private fun FaceUploadCard(
             }
             if (!chosen.looksLikeFace) {
                 Text(
-                    "This file does not look like an LS05 face (it should start with HSWT).",
+                    "Doesn't look like an LS05 face.",
                     style = MaterialTheme.typography.bodySmall,
                     color = WarnColor,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)

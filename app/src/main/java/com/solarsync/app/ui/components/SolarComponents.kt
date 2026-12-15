@@ -265,7 +265,7 @@ fun EmptyStateCard(
     icon: ImageVector,
     color: Color,
     title: String,
-    message: String,
+    message: String? = null,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
@@ -283,13 +283,15 @@ fun EmptyStateCard(
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+            if (message != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
             if (actionLabel != null && onAction != null) {
                 Spacer(Modifier.height(20.dp))
                 Button(onClick = onAction, shapes = ButtonDefaults.shapes()) { Text(actionLabel) }

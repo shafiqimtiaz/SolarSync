@@ -43,10 +43,11 @@ import com.solarsync.app.domain.formatCount
 import com.solarsync.app.domain.goalProgress
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
-import com.solarsync.app.ui.theme.CardPaper
-import com.solarsync.app.ui.theme.SolarOrange
-import com.solarsync.app.ui.theme.Ink
-import com.solarsync.app.ui.theme.InkSoft
+import com.solarsync.app.domain.SleepDecoder
+import com.solarsync.app.domain.compactDuration
+import com.solarsync.app.domain.nightEndingOn
+import com.solarsync.app.ui.theme.SpotlightPalette
+import java.time.LocalDate
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -65,9 +66,9 @@ interface WidgetEntryPoint {
 }
 
 /** [ring] is drawn ahead of time so composition does no work. */
-data class WidgetData(val steps: Int, val goal: Int, val avgHeartRate: Int, val battery: Int?, val ring: Bitmap)
+data class WidgetData(val steps: Int, val goal: Int, val sleepMin: Int?, val battery: Int?, val palette: SpotlightPalette, val ring: Bitmap)
 
-/** 2x2 home-screen widget: today's steps as a ring, average heart rate and watch battery. */
+/** 2x2 home-screen widget in Spotlight dark: today's steps as a ring, last night's sleep and watch battery. */
 class SolarWidget : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Single
@@ -79,13 +80,19 @@ class SolarWidget : GlanceAppWidget() {
             val repository = entry.repository()
             val stats = repository.getTodayStats()
             val battery = repository.batteryLevel.value ?: repository.getLatestBattery().first()?.percent
-            val goal = entry.settings().stepGoal.value
-            WidgetData(stats.totalSteps, goal, stats.avgHeartRate.toInt(), battery, ringBitmap(goalProgress(stats.totalSteps, goal)))
+            val settings = entry.settings()
+            val goal = settings.stepGoal.value
+            val nights = SleepDecoder.decodeNights(repository.sleepFramesSince(System.currentTimeMillis() - SLEEP_LOOKBACK_MS).first())
+            val sleep = nightEndingOn(nights, LocalDate.now())?.asleepMin
+            val palette = SpotlightPalette.Dark.withAccent(settings.accent.value.color)
+            WidgetData(stats.totalSteps, goal, sleep, battery, palette, ringBitmap(goalProgress(stats.totalSteps, goal), palette))
         }
         provideContent { GlanceTheme { WidgetContent(data) } }
     }
 
     companion object {
+        private const val SLEEP_LOOKBACK_MS = 36L * 60 * 60 * 1000
+
         /**
          * Redraws every placed widget; safe to call when there is none. The repository throttles calls to at
          * most one a minute (see SensorRepository.widgetTrigger).
@@ -108,13 +115,13 @@ class SolarWidgetReceiver : GlanceAppWidgetReceiver() {
 
 @androidx.compose.runtime.Composable
 private fun WidgetContent(data: WidgetData) {
-    val primary = ColorProvider(Ink)
-    val secondary = ColorProvider(InkSoft)
+    val primary = ColorProvider(data.palette.text)
+    val secondary = ColorProvider(data.palette.muted)
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .background(ColorProvider(CardPaper))
+            .background(ColorProvider(data.palette.card))
             .cornerRadius(24.dp)
             .padding(10.dp)
             .clickable(actionStartActivity(Intent(LocalContext.current, MainActivity::class.java))),
@@ -138,7 +145,7 @@ private fun WidgetContent(data: WidgetData) {
         Spacer(GlanceModifier.size(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (data.avgHeartRate > 0) "${data.avgHeartRate} bpm" else "-- bpm",
+                data.sleepMin?.let { compactDuration(it) } ?: "-- sleep",
                 style = TextStyle(color = primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             )
             Spacer(GlanceModifier.width(10.dp))
@@ -151,7 +158,7 @@ private fun WidgetContent(data: WidgetData) {
 }
 
 /** Progress ring drawn into a bitmap, since Glance has no canvas. */
-private fun ringBitmap(progress: Float): Bitmap {
+private fun ringBitmap(progress: Float, palette: SpotlightPalette): Bitmap {
     val size = 320
     val stroke = 26f
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -161,10 +168,10 @@ private fun ringBitmap(progress: Float): Bitmap {
         style = Paint.Style.STROKE
         strokeWidth = stroke
         strokeCap = Paint.Cap.ROUND
-        color = SolarOrange.copy(alpha = 0.2f).toArgb()
+        color = palette.tile.toArgb()
     }
     canvas.drawArc(rect, 0f, 360f, false, paint)
-    paint.color = SolarOrange.toArgb()
+    paint.color = palette.accentInk.toArgb()
     val sweep = 360f * progress.coerceIn(0f, 1f)
     if (sweep > 0f) canvas.drawArc(rect, -90f, sweep.coerceAtLeast(1f), false, paint)
     return bitmap
