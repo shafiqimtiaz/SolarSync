@@ -66,6 +66,20 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.solarsync.app.ui.screens.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.sign
 import java.time.LocalDate
 
 object Routes {
@@ -206,6 +220,60 @@ fun SolarBottomBar(
     }
 }
 
+/**
+ * A tab's root screen that can be swiped sideways to the neighbouring tab. The screen follows the finger with
+ * resistance; past [SWIPE_DISTANCE] or a quick fling it moves on, otherwise it springs back. Drags that a child
+ * already handles (chart scrubbing, scrolling rows) never reach this, and vertical scrolling is left alone.
+ */
+@Composable
+internal fun TabSwipe(route: String, onSwipe: (String) -> Unit, content: @Composable () -> Unit) {
+    val index = tabs.indexOfFirst { it.route == route }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
+    val distance = with(density) { SWIPE_DISTANCE.toPx() }
+    val fling = with(density) { SWIPE_VELOCITY.toPx() }
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val settle = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(index, rtl) {
+                val tracker = VelocityTracker()
+                var total = 0f
+                fun neighbour(dx: Float): Int = index + if ((dx < 0) != rtl) 1 else -1
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        total = 0f
+                        tracker.resetTracking()
+                    },
+                    onHorizontalDrag = { change, dx ->
+                        change.consume()
+                        total += dx
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        val resistance = if (neighbour(total) in tabs.indices) 0.35f else 0.12f
+                        scope.launch { offset.snapTo(total * resistance) }
+                    },
+                    onDragEnd = {
+                        val velocity = tracker.calculateVelocity().x
+                        val target = neighbour(total)
+                        val far = abs(total) > distance || (abs(velocity) > fling && sign(velocity) == sign(total))
+                        if (far && target in tabs.indices) onSwipe(tabs[target].route)
+                        scope.launch { offset.animateTo(0f, settle) }
+                    },
+                    onDragCancel = { scope.launch { offset.animateTo(0f, settle) } }
+                )
+            }
+            .graphicsLayer { translationX = offset.value }
+    ) { content() }
+}
+
+private val SWIPE_DISTANCE = 96.dp
+private val SWIPE_VELOCITY = 700.dp
+
+/** Where [route] sits in the tab bar, or -1. */
+private fun tabIndex(route: String?): Int = tabs.indexOfFirst { it.route == route }
+
 @Composable
 fun SolarSyncNavGraph(navController: NavHostController) {
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -221,10 +289,15 @@ fun SolarSyncNavGraph(navController: NavHostController) {
     val motion = MaterialTheme.motionScheme
     val effects = motion.defaultEffectsSpec<Float>()
     val spatial = motion.defaultSpatialSpec<IntOffset>()
-    // Between tabs: a fade-through with a slight zoom. Into a screen: it slides in on the expressive spring
-    // while the one behind drifts back; going back reverses that.
-    val tabEnter = fadeIn(effects) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.94f)
-    val tabExit = fadeOut(motion.fastEffectsSpec())
+    // Between tabs: the new one slides in from the side it sits on in the bar, as a swipe would bring it. Into a
+    // screen: it slides in on the expressive spring while the one behind drifts back; going back reverses that.
+    val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    fun AnimatedContentTransitionScope<NavBackStackEntry>.tabDirection(): Int =
+        if (tabIndex(targetState.destination.route) > tabIndex(initialState.destination.route)) forward else -forward
+    fun AnimatedContentTransitionScope<NavBackStackEntry>.tabEnter() =
+        slideInHorizontally(spatial) { tabDirection() * it / 3 } + fadeIn(effects)
+    fun AnimatedContentTransitionScope<NavBackStackEntry>.tabExit() =
+        slideOutHorizontally(spatial) { -tabDirection() * it / 3 } + fadeOut(motion.fastEffectsSpec())
     val pushEnter = slideInHorizontally(spatial) { it / 3 } + fadeIn(effects)
     val pushExit = slideOutHorizontally(spatial) { -it / 8 } + fadeOut(motion.fastEffectsSpec())
     val popEnter = slideInHorizontally(spatial) { -it / 8 } + fadeIn(effects)
@@ -248,13 +321,15 @@ fun SolarSyncNavGraph(navController: NavHostController) {
             navController = navController,
             startDestination = Routes.DASHBOARD,
             // The system animation scale applies to these automatically.
-            enterTransition = { if (betweenTabs()) tabEnter else pushEnter },
-            exitTransition = { if (betweenTabs()) tabExit else pushExit },
-            popEnterTransition = { if (betweenTabs()) tabEnter else popEnter },
-            popExitTransition = { if (betweenTabs()) tabExit else popExit },
+            enterTransition = { if (betweenTabs()) tabEnter() else pushEnter },
+            exitTransition = { if (betweenTabs()) tabExit() else pushExit },
+            popEnterTransition = { if (betweenTabs()) tabEnter() else popEnter },
+            popExitTransition = { if (betweenTabs()) tabExit() else popExit },
             modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
         ) {
+            val swipeTo: (String) -> Unit = { route -> navController.selectTab(route, currentTab) }
             composable(Routes.DASHBOARD) { entry ->
+                TabSwipe(Routes.DASHBOARD, swipeTo) {
                 DashboardScreen(
                     onNavigateToHeartRate = { navController.open(entry, Routes.HEART_RATE) },
                     onNavigateToSteps = { navController.open(entry, Routes.STEPS) },
@@ -264,18 +339,22 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onNavigateToHealth = { navController.open(entry, Routes.CONNECTION_HEALTH) },
                     onNavigateToSleep = { navController.open(entry, Routes.SLEEP) }
                 )
+                }
             }
             composable(Routes.HEALTH) { entry ->
+                TabSwipe(Routes.HEALTH, swipeTo) {
                 HealthScreen(
                     onOpenHeart = { navController.open(entry, Routes.HEART_RATE) },
                     onOpenSteps = { navController.open(entry, Routes.STEPS) },
                     onOpenSleep = { navController.open(entry, Routes.SLEEP) },
                     onOpenWorkouts = { navController.open(entry, Routes.WORKOUTS) }
                 )
+                }
             }
             composable(Routes.ALARMS) { entry -> AlarmsScreen(onBack = { navController.back(entry) }) }
             composable(Routes.AUTOMATION) { entry -> AutomationScreen(onBack = { navController.back(entry) }) }
             composable(Routes.WATCH) { entry ->
+                TabSwipe(Routes.WATCH, swipeTo) {
                 WatchScreen(
                     onOpenHealth = { navController.open(entry, Routes.CONNECTION_HEALTH) },
                     onOpenCamera = { navController.open(entry, Routes.CAMERA) },
@@ -284,13 +363,16 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onOpenBattery = { navController.open(entry, Routes.BATTERY) },
                     onOpenSettings = { navController.open(entry, Routes.SETTINGS) }
                 )
+                }
             }
             composable(Routes.CAMERA) { entry -> CameraRemoteScreen(onBack = { navController.back(entry) }) }
             composable(Routes.HEART_RATE) { entry -> HeartRateScreen(onBack = { navController.back(entry) }) }
             composable(Routes.STEPS) { entry -> StepsScreen(onBack = { navController.back(entry) }) }
             composable(Routes.BATTERY) { entry -> BatteryScreen(onBack = { navController.back(entry) }) }
             composable(Routes.TRENDS) { entry ->
-                TrendsScreen(onNavigateToDay = { navController.open(entry, Routes.dayDetail(it)) })
+                TabSwipe(Routes.TRENDS, swipeTo) {
+                    TrendsScreen(onNavigateToDay = { navController.open(entry, Routes.dayDetail(it)) })
+                }
             }
             composable(Routes.WORKOUTS) { entry -> WorkoutsScreen(onBack = { navController.back(entry) }) }
             composable(Routes.SLEEP) { entry -> SleepScreen(onBack = { navController.back(entry) }) }
