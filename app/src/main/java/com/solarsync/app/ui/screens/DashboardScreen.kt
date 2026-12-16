@@ -120,6 +120,7 @@ fun DashboardScreen(
     val daysWithData by viewModel.daysWithData.collectAsStateWithLifecycle()
     val stepStreak by viewModel.stepStreak.collectAsStateWithLifecycle()
     val sleepStreak by viewModel.sleepStreak.collectAsStateWithLifecycle()
+    val sleepGoal by viewModel.sleepGoalMin.collectAsStateWithLifecycle()
 
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
@@ -167,6 +168,7 @@ fun DashboardScreen(
         alarms = alarms,
         stepStreak = stepStreak,
         sleepStreak = sleepStreak,
+        sleepGoalMin = sleepGoal,
         onConnectClick = {
             if (savedDevice != null) {
                 viewModel.connectSaved()
@@ -225,7 +227,8 @@ private class Home(
     val onSleep: () -> Unit,
     val onSettings: () -> Unit,
     val stepStreak: Int,
-    val sleepStreak: Int
+    val sleepStreak: Int,
+    val sleepGoalMin: Int
 ) {
     val isToday get() = date == today
     val bpm: Int? get() = heart.lastOrNull()?.bpm
@@ -273,6 +276,7 @@ fun DashboardContent(
     /** Days in a row at the step goal and nights in a row at the sleep goal. */
     stepStreak: Int = 0,
     sleepStreak: Int = 0,
+    sleepGoalMin: Int = SLEEP_GOAL_MIN,
     /** The clock behind "synced …" and the live heart dot; tests pass a fixed one. */
     nowProvider: () -> Long = System::currentTimeMillis,
     showHealthBanner: Boolean = false,
@@ -351,7 +355,8 @@ fun DashboardContent(
         onSleep = onNavigateToSleep,
         onSettings = onNavigateToSettings,
         stepStreak = stepStreak,
-        sleepStreak = sleepStreak
+        sleepStreak = sleepStreak,
+        sleepGoalMin = sleepGoalMin
     )
 
     SyncRefreshBox(isSyncing = isSyncing, enabled = isConnected, onSync = onSyncClick, modifier = modifier.fillMaxSize()) {
@@ -585,7 +590,7 @@ private fun LazyListScope.spotlightCards(home: Home) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 StreakTile(home.stepStreak, "day", "Step goal", home.onSteps, Modifier.weight(1f))
-                StreakTile(home.sleepStreak, "night", "${SLEEP_GOAL_MIN / 60} h sleep", home.onSleep, Modifier.weight(1f))
+                StreakTile(home.sleepStreak, "night", "${compactDuration(home.sleepGoalMin)} sleep", home.onSleep, Modifier.weight(1f))
             }
         }
     }

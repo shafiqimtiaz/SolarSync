@@ -106,8 +106,8 @@ fun weeklyStory(
         val recorded = nights.groupBy { it.date }.filterKeys { it in week }.values.map { n -> n.maxOf { it.asleepMin } }
         val avg = recorded.average().roundToInt()
         lines += "You slept ${hm(avg)} a night on average" + when {
-            avg >= sleepGoalMin -> ", meeting your ${sleepGoalMin / 60} h goal."
-            else -> ", ${hm(sleepGoalMin - avg)} under your ${sleepGoalMin / 60} h goal, for ${hm(debt.debtMin)} of sleep debt."
+            avg >= sleepGoalMin -> ", meeting your ${compactDuration(sleepGoalMin)} goal."
+            else -> ", ${hm(sleepGoalMin - avg)} under your ${compactDuration(sleepGoalMin)} goal, for ${hm(debt.debtMin)} of sleep debt."
         }
         bodyClock(nights, today, sleepGoalMin, days = 7, zone = zone)?.let { clock ->
             lines += when {

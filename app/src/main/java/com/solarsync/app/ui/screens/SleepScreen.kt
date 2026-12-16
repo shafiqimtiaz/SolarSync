@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.domain.SLEEP_GOAL_MIN
+import com.solarsync.app.domain.compactDuration
 import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.SleepStage
 import com.solarsync.app.domain.SLEEP_TAGS
@@ -86,8 +87,10 @@ fun SleepScreen(
     val canSync by viewModel.canSync.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val tags by viewModel.tags.collectAsStateWithLifecycle()
+    val sleepGoal by viewModel.sleepGoalMin.collectAsStateWithLifecycle()
     SleepContent(
         nights = nights,
+        sleepGoalMin = sleepGoal,
         tags = tags,
         onToggleTag = viewModel::toggleTag,
         canSync = canSync,
@@ -107,7 +110,8 @@ fun SleepContent(
     onSync: () -> Unit,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    today: LocalDate = LocalDate.now()
+    today: LocalDate = LocalDate.now(),
+    sleepGoalMin: Int = SLEEP_GOAL_MIN
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
@@ -133,14 +137,14 @@ fun SleepContent(
                     }
                 }
             } else {
-                item(key = "hero", contentType = "hero") { NightHero(last, today) }
+                item(key = "hero", contentType = "hero") { NightHero(last, today, sleepGoalMin) }
                 item(key = "hypnogram", contentType = "card") { HypnogramCard(last) }
                 item(key = "stages", contentType = "stages") { StageGrid(last) }
             }
-            item(key = "week", contentType = "card") { WeekCard(nights, today) }
+            item(key = "week", contentType = "card") { WeekCard(nights, today, sleepGoalMin) }
             if (nights.isNotEmpty()) {
                 item(key = "windows", contentType = "card") { SleepWindowsCard(nights, today) }
-                item(key = "clock", contentType = "card") { BodyClockCard(nights, today) }
+                item(key = "clock", contentType = "card") { BodyClockCard(nights, today, sleepGoalMin) }
                 item(key = "tags", contentType = "card") { TagNightCard(nights.last(), tags[nights.last().date].orEmpty(), onToggleTag) }
                 item(key = "experiments", contentType = "card") { ExperimentsCard(nights, tags) }
             }
@@ -151,13 +155,13 @@ fun SleepContent(
 
 /** Asleep time against the goal, the bed window, and how much of it was sleep. */
 @Composable
-private fun NightHero(night: SleepNight, today: LocalDate) {
+private fun NightHero(night: SleepNight, today: LocalDate, goalMin: Int) {
     val zone = ZoneId.systemDefault()
     val clock = clockFormat()
     val bed = Instant.ofEpochMilli(night.startMs).atZone(zone).format(clock)
     val wake = Instant.ofEpochMilli(night.endMs).atZone(zone).format(clock)
     val inBed = ((night.endMs - night.startMs) / 60_000L).toInt().coerceAtLeast(1)
-    val goalPct = (night.asleepMin * 100 / SLEEP_GOAL_MIN)
+    val goalPct = (night.asleepMin * 100 / goalMin)
     val label = if (night.date == today) "Last night" else "Woke " + night.date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
     SpotHero(
         label = label,
@@ -166,14 +170,14 @@ private fun NightHero(night: SleepNight, today: LocalDate) {
         sub = "$bed – $wake"
     ) {
         HeroMeter(
-            progress = night.asleepMin.toFloat() / SLEEP_GOAL_MIN,
-            description = "${formatDuration(night.asleepMin)} asleep of the ${SLEEP_GOAL_MIN / 60} hour goal"
+            progress = night.asleepMin.toFloat() / goalMin,
+            description = "${formatDuration(night.asleepMin)} asleep of the ${compactDuration(goalMin)} goal"
         )
         HeroFigures(
             listOf(
                 "In bed" to shortDuration(inBed),
                 "Efficiency" to "${night.asleepMin * 100 / inBed}%",
-                "Goal" to "${SLEEP_GOAL_MIN / 60}h"
+                "Goal" to compactDuration(goalMin)
             )
         )
     }
@@ -282,12 +286,12 @@ private fun StageCard(stage: SleepStage, minutes: Int, inBed: Int, modifier: Mod
 
 /** The last seven nights as thin capsules against the goal line; nights with nothing recorded stay as stubs. */
 @Composable
-private fun WeekCard(nights: List<SleepNight>, today: LocalDate) {
+private fun WeekCard(nights: List<SleepNight>, today: LocalDate, goalMin: Int) {
     val spot = LocalSpotlight.current
     val days = (NIGHT_CHART_DAYS - 1 downTo 0).map { today.minusDays(it.toLong()) }
     val asleepByDate = nights.associate { it.date to it.asleepMin }
     val recorded = days.mapNotNull { asleepByDate[it]?.takeIf { m -> m > 0 } }
-    val top = maxOf(recorded.maxOrNull() ?: 0, SLEEP_GOAL_MIN * 5 / 4).toFloat()
+    val top = maxOf(recorded.maxOrNull() ?: 0, goalMin * 5 / 4).toFloat()
     val bar = spot.sleepStage(SleepStage.LIGHT)
     val description = days.joinToString(prefix = "Last 7 nights: ") { day ->
         val name = day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
@@ -296,9 +300,9 @@ private fun WeekCard(nights: List<SleepNight>, today: LocalDate) {
     SpotCard(
         "Last 7 nights",
         Modifier.fillMaxWidth(),
-        trailing = { Text("Goal ${SLEEP_GOAL_MIN / 60}h", style = SpotType.foot, color = spot.muted) }
+        trailing = { Text("Goal ${compactDuration(goalMin)}", style = SpotType.foot, color = spot.muted) }
     ) {
-        val debt = remember(nights, today) { sleepDebt(nights, today) }
+        val debt = remember(nights, today, goalMin) { sleepDebt(nights, today, goalMin) }
         Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("Average", style = SpotType.foot, color = spot.muted)
@@ -320,7 +324,7 @@ private fun WeekCard(nights: List<SleepNight>, today: LocalDate) {
             val slot = size.width / days.size
             val barW = 10.dp.toPx()
             val stubH = 4.dp.toPx()
-            val goalY = size.height * (1f - SLEEP_GOAL_MIN / top)
+            val goalY = size.height * (1f - goalMin / top)
             days.forEachIndexed { i, day ->
                 val x = slot * i + (slot - barW) / 2
                 val minutes = asleepByDate[day] ?: 0
@@ -368,9 +372,9 @@ private fun WeekCard(nights: List<SleepNight>, today: LocalDate) {
 
 /** When you usually sleep, how much it moves, the weekend shift and a bedtime that fits the goal. */
 @Composable
-private fun BodyClockCard(nights: List<SleepNight>, today: LocalDate) {
+private fun BodyClockCard(nights: List<SleepNight>, today: LocalDate, goalMin: Int) {
     val spot = LocalSpotlight.current
-    val clock = remember(nights, today) { bodyClock(nights, today) }
+    val clock = remember(nights, today, goalMin) { bodyClock(nights, today, goalMin) }
     val format = clockFormat()
     fun at(minutes: Int) = LocalTime.of(minutes / 60, minutes % 60).format(format)
     SpotCard("Body clock", Modifier.fillMaxWidth(), trailing = { Text("Last 14 days", style = SpotType.foot, color = spot.muted) }) {

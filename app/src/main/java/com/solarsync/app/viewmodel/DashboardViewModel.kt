@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.WorkoutEntity
-import com.solarsync.app.domain.SLEEP_GOAL_MIN
 import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.goalStreak
 import com.solarsync.app.domain.sleepStreak
@@ -65,6 +64,7 @@ class DashboardViewModel @Inject constructor(
     fun dismissHealthBanner() { bannerDismissed.value = true }
 
     val stepGoal = settings.stepGoal
+    val sleepGoalMin = settings.sleepGoalMin
     val heightCm = settings.heightCm
     val weightKg = settings.weightKg
     val metric = settings.metric
@@ -141,7 +141,7 @@ class DashboardViewModel @Inject constructor(
             .stateIn(viewModelScope, WhileUiSubscribed, 0)
 
     /** Nights in a row at the sleep goal. */
-    val sleepStreak: StateFlow<Int> = combine(nights, today) { n, t -> sleepStreak(n, SLEEP_GOAL_MIN, t) }
+    val sleepStreak: StateFlow<Int> = combine(nights, today, settings.sleepGoalMin) { n, t, g -> sleepStreak(n, g, t) }
         .stateIn(viewModelScope, WhileUiSubscribed, 0)
 
     fun startScan() = repository.startScan()

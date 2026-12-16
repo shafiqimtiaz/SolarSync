@@ -57,7 +57,7 @@ class DayPatternsTest {
         val story = weeklyStory(steps, nights, today, stepGoal = 10000, zone = zone)
         assertEquals("You walked 81,000 steps, 16% more than the week before.", story[0])
         assertEquals("You reached your step goal on 7 of 7 days, and Thursday was your best day with 15,000.", story[1])
-        assertEquals("You slept 7h 0m a night on average, 1h 0m under your 8 h goal, for 7h 0m of sleep debt.", story[2])
+        assertEquals("You slept 7h 0m a night on average, 1h 0m under your 8h goal, for 7h 0m of sleep debt.", story[2])
         assertTrue(story[3].startsWith("Your sleep timing was steady"))
     }
 

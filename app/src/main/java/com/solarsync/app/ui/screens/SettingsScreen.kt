@@ -73,6 +73,7 @@ import com.solarsync.app.domain.formatCount
 import com.solarsync.app.health.HealthConnectUi
 import com.solarsync.app.health.healthSummary
 import com.solarsync.app.settings.AppEntry
+import com.solarsync.app.domain.compactDuration
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.viewmodel.SettingsViewModel
 import kotlinx.coroutines.delay
@@ -133,6 +134,7 @@ data class SettingsState(
     val bedtimeReminder: Boolean = true,
     val weeklyRecap: Boolean = true,
     val chargeReminder: Boolean = true,
+    val sleepGoalMin: Int = 480,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accent: Accent = Accent.SUN,
     val watchConnected: Boolean = false,
@@ -147,6 +149,7 @@ interface SettingsActions {
     fun setAge(v: Int) {}
     fun setGender(v: Gender) {}
     fun setStepGoal(v: Int) {}
+    fun setSleepGoal(minutes: Int) {}
     fun setMetric(v: Boolean) {}
     fun setIs24h(v: Boolean) {}
     fun setThemeMode(v: ThemeMode) {}
@@ -215,6 +218,7 @@ fun SettingsScreen(
     val age by s.age.collectAsStateWithLifecycle()
     val gender by s.gender.collectAsStateWithLifecycle()
     val stepGoal by s.stepGoal.collectAsStateWithLifecycle()
+    val sleepGoal by s.sleepGoalMin.collectAsStateWithLifecycle()
     val metric by s.metric.collectAsStateWithLifecycle()
     val is24h by s.is24h.collectAsStateWithLifecycle()
     val themeMode by s.themeMode.collectAsStateWithLifecycle()
@@ -294,6 +298,7 @@ fun SettingsScreen(
         bedtimeReminder = bedtimeReminder,
         weeklyRecap = weeklyRecap,
         chargeReminder = chargeReminder,
+        sleepGoalMin = sleepGoal,
         themeMode = themeMode,
         accent = accent,
         watchConnected = watchConnected,
@@ -307,6 +312,7 @@ fun SettingsScreen(
             override fun setAge(v: Int) = s.setAge(v)
             override fun setGender(v: Gender) = s.setGender(v)
             override fun setStepGoal(v: Int) = s.setStepGoal(v)
+            override fun setSleepGoal(minutes: Int) = s.setSleepGoalMin(minutes)
             override fun setMetric(v: Boolean) = s.setMetric(v)
             override fun setIs24h(v: Boolean) = s.setIs24h(v)
             override fun setThemeMode(v: ThemeMode) = s.setThemeMode(v)
@@ -638,6 +644,13 @@ private fun GoalsCard(state: SettingsState, actions: SettingsActions) {
                 )
             )
         }
+        StepperRow(
+            "Sleep goal", compactDuration(state.sleepGoalMin),
+            onMinus = { actions.setSleepGoal(state.sleepGoalMin - 30) },
+            onPlus = { actions.setSleepGoal(state.sleepGoalMin + 30) },
+            canMinus = state.sleepGoalMin > 6 * 60,
+            canPlus = state.sleepGoalMin < 10 * 60
+        )
     }
 }
 

@@ -42,7 +42,7 @@ class PhoneReminders @Inject constructor(
 
         if (settings.bedtimeReminder.value && settings.lastFired(BEDTIME) != day) {
             val nights = SleepDecoder.decodeNights(repository.sleepFramesSince(nowMs - 15 * DAY_MS).first())
-            val clock = bodyClock(nights, today)
+            val clock = bodyClock(nights, today, settings.sleepGoalMin.value)
             if (clock != null && inBedtimeWindow(minute, clock.suggestedBedtimeMin)) {
                 post(BEDTIME, day, BEDTIME_ID, "Bedtime soon", "Bed by ${hm(clock.suggestedBedtimeMin)}")
             }

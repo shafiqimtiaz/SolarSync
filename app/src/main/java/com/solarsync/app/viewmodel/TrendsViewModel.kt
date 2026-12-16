@@ -43,6 +43,7 @@ class TrendsViewModel @Inject constructor(
         .stateIn(viewModelScope, WhileUiSubscribed, YearMonth.now())
 
     val stepGoal = settings.stepGoal
+    val sleepGoalMin = settings.sleepGoalMin
 
     /** Nights decoded from the last 30 days of frames, oldest first: for the weekly story and off-pattern days. */
     val nights: StateFlow<List<com.solarsync.app.domain.SleepNight>> =

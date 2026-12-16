@@ -62,6 +62,7 @@ fun TrendsScreen(
     val allTimeStats by viewModel.allTimeStats.collectAsStateWithLifecycle()
     val month by viewModel.month.collectAsStateWithLifecycle()
     val goal by viewModel.stepGoal.collectAsStateWithLifecycle()
+    val sleepGoal by viewModel.sleepGoalMin.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
     val nights by viewModel.nights.collectAsStateWithLifecycle()
     val hourly by viewModel.hourlySteps.collectAsStateWithLifecycle()
@@ -73,6 +74,7 @@ fun TrendsScreen(
         allTimeStats = allTimeStats,
         month = month,
         goal = goal,
+        sleepGoalMin = sleepGoal,
         onMonthChange = viewModel::setMonth,
         onDayClick = onNavigateToDay,
         onBack = onBack,
@@ -96,7 +98,8 @@ fun TrendsContent(
     today: LocalDate = LocalDate.now(),
     insights: InsightsUiState = InsightsUiState(),
     nights: List<SleepNight> = emptyList(),
-    hourly: List<StepEntity> = emptyList()
+    hourly: List<StepEntity> = emptyList(),
+    sleepGoalMin: Int = SLEEP_GOAL_MIN
 ) {
     var listOpen by rememberSaveable { mutableStateOf(false) }
     val comparison = remember(dailySummaries, today) { compareWeeks(dailySummaries, today) }
@@ -140,7 +143,7 @@ fun TrendsContent(
                         )
                     )
                 }
-                item(key = "story", contentType = "card") { WeeklyStoryCard(stepsByDate, nights, today, goal) }
+                item(key = "story", contentType = "card") { WeeklyStoryCard(stepsByDate, nights, today, goal, sleepGoalMin) }
                 item(key = "weekly", contentType = "card") { WeeklyReport(comparison) }
                 item(key = "off-pattern", contentType = "card") { OffPatternCard(stepsByDate, nights, today, onDayClick) }
                 heatmap?.let { map -> item(key = "move", contentType = "card") { ActivityHeatmapCard(map) } }
@@ -317,9 +320,9 @@ private fun longDate(date: String): String =
 
 /** The week in a few plain sentences: a lead line, then the rest as short bullets. */
 @Composable
-private fun WeeklyStoryCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>, today: LocalDate, goal: Int) {
+private fun WeeklyStoryCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>, today: LocalDate, goal: Int, sleepGoalMin: Int) {
     val spot = LocalSpotlight.current
-    val story = remember(steps, nights, today, goal) { weeklyStory(steps, nights, today, goal) }
+    val story = remember(steps, nights, today, goal, sleepGoalMin) { weeklyStory(steps, nights, today, goal, sleepGoalMin = sleepGoalMin) }
     val from = today.minusDays(6)
     val range = "${from.format(STORY_DATE)} – ${today.format(STORY_DATE)}"
     SpotCard(

@@ -3,6 +3,7 @@ package com.solarsync.app.settings
 import com.solarsync.app.ui.theme.Accent
 import com.solarsync.app.ui.theme.ThemeMode
 import android.content.Context
+import com.solarsync.app.domain.SLEEP_GOAL_MIN
 import android.content.SharedPreferences
 import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.Gender
@@ -94,6 +95,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     private val _stepGoal = MutableStateFlow(prefs.getInt(STEP_GOAL, 8000).coerceIn(MIN_STEP_GOAL, MAX_STEP_GOAL))
     val stepGoal: StateFlow<Int> = _stepGoal.asStateFlow()
     fun setStepGoal(v: Int) = v.coerceIn(MIN_STEP_GOAL, MAX_STEP_GOAL).let { goal -> put(_stepGoal, goal) { putInt(STEP_GOAL, goal) } }
+
+    /** Minutes asleep a night, 6 to 10 hours; behind the sleep streak, sleep debt and the suggested bedtime. */
+    private val _sleepGoalMin = MutableStateFlow(prefs.getInt(SLEEP_GOAL, SLEEP_GOAL_MIN).coerceIn(MIN_SLEEP_GOAL, MAX_SLEEP_GOAL))
+    val sleepGoalMin: StateFlow<Int> = _sleepGoalMin.asStateFlow()
+    fun setSleepGoalMin(v: Int) = v.coerceIn(MIN_SLEEP_GOAL, MAX_SLEEP_GOAL).let { goal -> put(_sleepGoalMin, goal) { putInt(SLEEP_GOAL, goal) } }
 
     private val _metric = MutableStateFlow(prefs.getBoolean(METRIC, true))
     val metric: StateFlow<Boolean> = _metric.asStateFlow()
@@ -368,6 +374,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val AGE = "age"
         const val GENDER = "gender"
         const val STEP_GOAL = "step_goal"
+        const val SLEEP_GOAL = "sleep_goal_min"
+        const val MIN_SLEEP_GOAL = 6 * 60
+        const val MAX_SLEEP_GOAL = 10 * 60
         const val METRIC = "metric"
         const val IS_24H = "is_24h"
         const val TODAY_LAYOUT = "today_layout"
