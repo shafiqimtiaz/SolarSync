@@ -655,11 +655,11 @@ private fun LazyListScope.spotlightCards(home: Home) {
 @Composable
 private fun StreakTile(count: Int, unit: String, goal: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val spot = LocalSpotlight.current
-    // The flame swells for a moment when the streak grows while the screen is open.
+    // The flame swells for a moment when the streak grows while the screen is open; not from 0, which is also the value before loading.
     var seen by rememberSaveable { mutableIntStateOf(count) }
     val flame = remember { Animatable(1f) }
     LaunchedEffect(count) {
-        if (count > seen) {
+        if (seen > 0 && count > seen) {
             flame.animateTo(1.4f, spring(stiffness = Spring.StiffnessMedium))
             flame.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow))
         }
