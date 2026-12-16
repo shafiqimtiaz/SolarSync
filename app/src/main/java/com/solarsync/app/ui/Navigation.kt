@@ -63,13 +63,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
-import com.solarsync.app.ui.components.LocalNavAnimatedScope
-import com.solarsync.app.ui.components.LocalSharedTransitionScope
-import com.solarsync.app.ui.components.morphFrom
 import com.solarsync.app.ui.components.morphShape
-import androidx.compose.animation.AnimatedContentScope
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.runtime.CompositionLocalProvider
 import com.solarsync.app.ui.screens.*
 import com.solarsync.app.viewmodel.DashboardViewModel
 import androidx.compose.animation.core.Animatable
@@ -319,8 +313,6 @@ fun SolarSyncNavGraph(navController: NavHostController) {
             }
         }
     ) { innerPadding ->
-        SharedTransitionLayout {
-        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
         NavHost(
             navController = navController,
             startDestination = Routes.DASHBOARD,
@@ -333,7 +325,6 @@ fun SolarSyncNavGraph(navController: NavHostController) {
         ) {
             val swipeTo: (String) -> Unit = { route -> navController.selectTab(route, currentTab) }
             composable(Routes.DASHBOARD) { entry ->
-                CompositionLocalProvider(LocalNavAnimatedScope provides this) {
                 TabSwipe(Routes.DASHBOARD, swipeTo) {
                 DashboardScreen(
                     onNavigateToHeartRate = { navController.open(entry, Routes.HEART_RATE) },
@@ -344,7 +335,6 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onNavigateToHealth = { navController.open(entry, Routes.CONNECTION_HEALTH) },
                     onNavigateToSleep = { navController.open(entry, Routes.SLEEP) }
                 )
-                }
                 }
             }
             composable(Routes.HEALTH) { entry ->
@@ -371,8 +361,8 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                 }
             }
             composable(Routes.CAMERA) { entry -> CameraRemoteScreen(onBack = { navController.back(entry) }) }
-            composable(Routes.HEART_RATE) { entry -> MorphTarget("heart") { HeartRateScreen(onBack = { navController.back(entry) }) } }
-            composable(Routes.STEPS) { entry -> MorphTarget("steps") { StepsScreen(onBack = { navController.back(entry) }) } }
+            composable(Routes.HEART_RATE) { entry -> HeartRateScreen(onBack = { navController.back(entry) }) }
+            composable(Routes.STEPS) { entry -> StepsScreen(onBack = { navController.back(entry) }) }
             composable(Routes.BATTERY) { entry -> BatteryScreen(onBack = { navController.back(entry) }) }
             composable(Routes.TRENDS) { entry ->
                 TabSwipe(Routes.TRENDS, swipeTo) {
@@ -384,7 +374,7 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                 }
             }
             composable(Routes.WORKOUTS) { entry -> WorkoutsScreen(onBack = { navController.back(entry) }) }
-            composable(Routes.SLEEP) { entry -> MorphTarget("sleep") { SleepScreen(onBack = { navController.back(entry) }) } }
+            composable(Routes.SLEEP) { entry -> SleepScreen(onBack = { navController.back(entry) }) }
             composable(Routes.SETTINGS) { entry ->
                 SettingsScreen(
                     onBack = { navController.back(entry) },
@@ -397,20 +387,5 @@ fun SolarSyncNavGraph(navController: NavHostController) {
             composable(Routes.CONNECTION_HEALTH) { entry -> ConnectionHealthScreen(onBack = { navController.back(entry) }) }
             composable(Routes.DEBUG) { entry -> DebugScreen(onBack = { navController.back(entry) }) }
         }
-        }
-        }
-    }
-}
-
-/** A detail screen that a Today card grows into; see [morphFrom]. */
-@Composable
-private fun AnimatedContentScope.MorphTarget(key: String, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalNavAnimatedScope provides this) {
-        Box(
-            Modifier
-                .morphFrom(key)
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        ) { content() }
     }
 }

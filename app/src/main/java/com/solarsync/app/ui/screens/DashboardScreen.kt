@@ -585,7 +585,7 @@ private fun LazyListScope.spotlightCards(home: Home) {
             targetState = home.date,
             animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
             label = "day",
-            modifier = Modifier.padding(horizontal = 18.dp).padding(top = 12.dp).riseIn(0).morphFrom("steps")
+            modifier = Modifier.padding(horizontal = 18.dp).padding(top = 12.dp).riseIn(0)
         ) { SpotlightHero(home) }
     }
     item(key = "spot-grid") {
@@ -782,7 +782,7 @@ private fun SpotCard(label: String, onClick: () -> Unit, modifier: Modifier = Mo
 
 @Composable
 private fun SpotlightHeart(home: Home, modifier: Modifier = Modifier) {
-    SpotCard("heart rate", home.onHeart, modifier.morphFrom("heart")) {
+    SpotCard("heart rate", home.onHeart, modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Heart rate", style = homeText(13, FontWeight.Medium), color = spot.muted, modifier = Modifier.weight(1f))
             if (home.live) LiveDot(spot.heart, home.bpm)
@@ -799,7 +799,7 @@ private fun SpotlightHeart(home: Home, modifier: Modifier = Modifier) {
 @Composable
 private fun SpotlightSleep(home: Home, modifier: Modifier = Modifier) {
     val night = home.night
-    SpotCard("sleep", home.onSleep, modifier.morphFrom("sleep")) {
+    SpotCard("sleep", home.onSleep, modifier) {
         Text("Sleep", style = homeText(13, FontWeight.Medium), color = spot.muted)
         Spacer(Modifier.height(6.dp))
         FitText(
