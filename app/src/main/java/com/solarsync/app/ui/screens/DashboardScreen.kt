@@ -23,18 +23,10 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import kotlin.math.roundToInt
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -585,7 +577,7 @@ private fun LazyListScope.spotlightCards(home: Home) {
             targetState = home.date,
             animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
             label = "day",
-            modifier = Modifier.padding(horizontal = 18.dp).padding(top = 12.dp).riseIn(0).morphFrom("steps")
+            modifier = Modifier.padding(horizontal = 18.dp).padding(top = 12.dp).riseIn(0)
         ) { SpotlightHero(home) }
     }
     item(key = "spot-grid") {
@@ -742,12 +734,7 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
             color = spot.onAccentSoft
         )
         Spacer(Modifier.height(20.dp))
-        // The capsules light up one after another on a spatial spring rather than all at once.
-        val filled by animateFloatAsState(
-            filledSegments(steps, goal, METER_CAPSULES).toFloat(),
-            MaterialTheme.motionScheme.slowSpatialSpec(),
-            label = "meter"
-        )
+        val filled = filledSegments(steps, goal, METER_CAPSULES)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -761,7 +748,7 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .background(if (i < filled.roundToInt()) spot.onAccent else spot.accentDim)
+                        .background(if (i < filled) spot.onAccent else spot.accentDim)
                 )
             }
         }
@@ -782,10 +769,10 @@ private fun SpotCard(label: String, onClick: () -> Unit, modifier: Modifier = Mo
 
 @Composable
 private fun SpotlightHeart(home: Home, modifier: Modifier = Modifier) {
-    SpotCard("heart rate", home.onHeart, modifier.morphFrom("heart")) {
+    SpotCard("heart rate", home.onHeart, modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Heart rate", style = homeText(13, FontWeight.Medium), color = spot.muted, modifier = Modifier.weight(1f))
-            if (home.live) LiveDot(spot.heart, home.bpm)
+            if (home.live) LiveDot(spot.heart)
         }
         Spacer(Modifier.height(14.dp))
         ValueWithUnit(home.bpm?.let { "${countUp(it)}" } ?: "--", "bpm", 44, -1.5f, spot.text, spot.muted, unitSize = 14)
@@ -799,7 +786,7 @@ private fun SpotlightHeart(home: Home, modifier: Modifier = Modifier) {
 @Composable
 private fun SpotlightSleep(home: Home, modifier: Modifier = Modifier) {
     val night = home.night
-    SpotCard("sleep", home.onSleep, modifier.morphFrom("sleep")) {
+    SpotCard("sleep", home.onSleep, modifier) {
         Text("Sleep", style = homeText(13, FontWeight.Medium), color = spot.muted)
         Spacer(Modifier.height(6.dp))
         FitText(
@@ -977,33 +964,10 @@ private fun StartPill(container: Color, content: Color, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LiveDot(color: Color, bpm: Int?) {
-    // One quick swell per beat, at the measured rate.
-    val periodMs = if (bpm != null && bpm in 30..220) 60_000 / bpm else 0
-    val beat = if (periodMs == 0) {
-        1f
-    } else {
-        val scale by rememberInfiniteTransition(label = "beat").animateFloat(
-            initialValue = 1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                keyframes {
-                    durationMillis = periodMs
-                    1.45f at periodMs * 15 / 100 using FastOutSlowInEasing
-                    1f at periodMs / 2 using LinearOutSlowInEasing
-                }
-            ),
-            label = "beatScale"
-        )
-        scale
-    }
+private fun LiveDot(color: Color) {
     Box(
         Modifier
             .size(10.dp)
-            .graphicsLayer {
-                scaleX = beat
-                scaleY = beat
-            }
             .clip(CircleShape)
             .background(color)
             .semantics { contentDescription = "Live" }
