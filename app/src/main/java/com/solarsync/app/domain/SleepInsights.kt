@@ -15,6 +15,16 @@ private const val MINUTES_PER_DAY = 24 * 60
 /** Roughly how long it takes to fall asleep, added in front of a suggested bedtime. */
 private const val FALL_ASLEEP_MIN = 15
 
+/** The night as stretches of one stage each: neighbouring spans of the same stage joined. */
+fun stageBlocks(night: SleepNight): List<SleepStageSpan> {
+    val blocks = ArrayList<SleepStageSpan>()
+    night.spans.sortedBy { it.startMs }.forEach { s ->
+        val last = blocks.lastOrNull()
+        if (last != null && last.stage == s.stage) blocks[blocks.lastIndex] = last.copy(endMs = maxOf(last.endMs, s.endMs)) else blocks += s
+    }
+    return blocks
+}
+
 /** The longest night recorded for each wake date, so a nap does not count as the night. */
 private fun nightsByDate(nights: List<SleepNight>): Map<LocalDate, SleepNight> =
     nights.groupBy { it.date }.mapValues { (_, n) -> n.maxBy { it.asleepMin } }
@@ -102,6 +112,26 @@ private fun standardDeviation(values: List<Int>): Double {
 /** Tags offered for a night, in the order they are shown. */
 val SLEEP_TAGS = listOf("Late coffee", "Alcohol", "Late meal", "Workout", "Late screen", "Stressed")
 
+/**
+ * Tags the data sets by itself, keyed by wake date: the step goal met the day before, a workout in the
+ * 24 hours before bed, and bed after midnight. They sit beside the tags the user sets.
+ */
+fun autoSleepTags(
+    nights: List<SleepNight>,
+    stepsByDate: Map<LocalDate, Int>,
+    stepGoal: Int,
+    workoutStarts: List<Long>,
+    zone: ZoneId = ZoneId.systemDefault()
+): Map<LocalDate, Set<String>> = nightsByDate(nights).mapValues { (date, night) ->
+    buildSet {
+        if ((stepsByDate[date.minusDays(1)] ?: 0) >= stepGoal) add("Step goal")
+        if (workoutStarts.any { it in (night.startMs - MS_PER_DAY) until night.startMs }) add("Workout")
+        if (Instant.ofEpochMilli(night.startMs).atZone(zone).hour < 12) add("Bed after midnight")
+    }
+}
+
+private const val MS_PER_DAY = 24 * 60 * 60_000L
+
 /** How the nights carrying [tag] compare with the rest. */
 data class TagEffect(
     val tag: String,
@@ -138,4 +168,29 @@ fun tagEffects(nights: List<SleepNight>, tags: Map<LocalDate, Set<String>>): Lis
             otherAvgMin = if (without.isEmpty()) 0 else without.map { it.value.asleepMin }.average().roundToInt()
         )
     }
+}
+
+/** A day's well-being out of 100 and the parts it is made of, each 0–100 or null without data. */
+data class Wellbeing(val score: Int, val sleep: Int?, val steps: Int?, val heart: Int?)
+
+/**
+ * Well-being for [day]: sleep that night against [sleepGoalMin], steps against [stepGoal], and resting heart
+ * rate against its own average of the 14 days before (10 points off per bpm above it). The score is the
+ * average of the parts there is data for; null with none. The heart part needs 3 earlier resting readings.
+ */
+fun wellbeing(
+    day: LocalDate,
+    nights: List<SleepNight>,
+    stepsByDate: Map<LocalDate, Int>,
+    restingByDate: Map<LocalDate, Int>,
+    sleepGoalMin: Int,
+    stepGoal: Int
+): Wellbeing? {
+    val sleep = nightsByDate(nights)[day]?.let { (it.asleepMin * 100 / sleepGoalMin).coerceAtMost(100) }
+    val steps = stepsByDate[day]?.takeIf { it > 0 }?.let { (it * 100L / stepGoal).toInt().coerceAtMost(100) }
+    val baseline = (1..14L).mapNotNull { restingByDate[day.minusDays(it)]?.takeIf { r -> r > 0 } }
+    val heart = restingByDate[day]?.takeIf { it > 0 && baseline.size >= 3 }
+        ?.let { (100 - 10 * (it - baseline.average()).coerceAtLeast(0.0)).roundToInt().coerceIn(0, 100) }
+    val parts = listOfNotNull(sleep, steps, heart).ifEmpty { return null }
+    return Wellbeing(parts.average().roundToInt(), sleep, steps, heart)
 }

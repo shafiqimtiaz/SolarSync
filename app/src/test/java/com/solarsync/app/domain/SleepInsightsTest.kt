@@ -92,4 +92,53 @@ class SleepInsightsTest {
         val tags = mapOf(today.minusDays(1) to setOf("Alcohol"), today.minusDays(2) to setOf("Alcohol"))
         assertFalse(tagEffects(nights, tags).single().comparable)
     }
+
+    @Test fun stageBlocksJoinNeighboursOfTheSameStage() {
+        val m = 60_000L
+        val spans = listOf(
+            SleepStageSpan(0, 10 * m, SleepStage.LIGHT),
+            SleepStageSpan(30 * m, 50 * m, SleepStage.DEEP),
+            SleepStageSpan(10 * m, 30 * m, SleepStage.LIGHT),
+            SleepStageSpan(50 * m, 60 * m, SleepStage.DEEP),
+            SleepStageSpan(60 * m, 70 * m, SleepStage.LIGHT)
+        )
+        val n = SleepNight(LocalDate.of(2026, 12, 15), 0, 70 * m, spans, deepMin = 30, lightMin = 40, remMin = 0, awakeMin = 0)
+        assertEquals(
+            listOf(
+                SleepStageSpan(0, 30 * m, SleepStage.LIGHT),
+                SleepStageSpan(30 * m, 60 * m, SleepStage.DEEP),
+                SleepStageSpan(60 * m, 70 * m, SleepStage.LIGHT)
+            ),
+            stageBlocks(n)
+        )
+    }
+
+    @Test fun autoTagsComeFromTheDayBeforeAndTheBedtime() {
+        val early = night(today, 22, 30, 480)
+        val late = night(today.minusDays(1), 0, 40, 400)
+        val steps = mapOf(today.minusDays(1) to 9_000, today.minusDays(2) to 3_000)
+        val workout = early.startMs - 3 * 3_600_000L
+        val tags = autoSleepTags(listOf(early, late), steps, stepGoal = 8_000, workoutStarts = listOf(workout), zone = zone)
+        assertEquals(setOf("Step goal", "Workout"), tags[today])
+        assertEquals(setOf("Bed after midnight"), tags[today.minusDays(1)])
+    }
+
+    @Test fun aWorkoutAfterBedOrOverADayBeforeDoesNotCount() {
+        val n = night(today, 23, 0, 480)
+        val tags = autoSleepTags(listOf(n), emptyMap(), stepGoal = 8_000, workoutStarts = listOf(n.startMs, n.startMs - 25 * 3_600_000L), zone = zone)
+        assertEquals(emptySet<String>(), tags[today])
+    }
+
+    @Test fun wellbeingAveragesTheCappedParts() {
+        val n = night(today, 23, 0, 360) // 75% of 8 h
+        val resting = (1..14L).associate { today.minusDays(it) to 60 } + (today to 62) // 2 bpm over: 80
+        val w = wellbeing(today, listOf(n), mapOf(today to 12_000), resting, sleepGoalMin = 480, stepGoal = 8_000)
+        assertEquals(Wellbeing(score = 85, sleep = 75, steps = 100, heart = 80), w)
+    }
+
+    @Test fun wellbeingSkipsPartsWithoutData() {
+        val resting = mapOf(today to 55, today.minusDays(1) to 60) // too few earlier readings
+        assertEquals(Wellbeing(50, null, 50, null), wellbeing(today, emptyList(), mapOf(today to 4_000), resting, 480, 8_000))
+        assertNull(wellbeing(today, emptyList(), emptyMap(), emptyMap(), 480, 8_000))
+    }
 }

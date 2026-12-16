@@ -6,6 +6,9 @@ import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.WatchModel
 import com.solarsync.app.domain.SleepDecoder
 import com.solarsync.app.domain.SleepNight
+import com.solarsync.app.domain.autoSleepTags
+import com.solarsync.app.domain.stepsByDate
+import java.time.LocalDate
 import com.solarsync.app.repository.SensorRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +33,20 @@ class SleepViewModel @Inject constructor(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
 
+    /** Manual tags plus the ones the data sets by itself (see [autoSleepTags]). */
+    val allTags: StateFlow<Map<LocalDate, Set<String>>> = combine(
+        nights,
+        repository.getDailySummaries(DECODE_DAYS + 1),
+        settings.stepGoal,
+        repository.observeWorkouts(),
+        settings.sleepTags
+    ) { n, summaries, goal, workouts, manual ->
+        val auto = autoSleepTags(n, stepsByDate(summaries, LocalDate.now(), 0), goal, workouts.map { it.startTime })
+        (manual.keys + auto.keys).associateWith { manual[it].orEmpty() + auto[it].orEmpty() }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, WhileUiSubscribed, emptyMap())
+
     val canSync: StateFlow<Boolean> =
         combine(repository.connectionState, repository.watchModel) { state, model ->
             state is ConnectionState.Connected && model == WatchModel.LS05_1
@@ -40,6 +57,7 @@ class SleepViewModel @Inject constructor(
     fun sync() = repository.syncAllData()
 
     private companion object {
-        const val DECODE_WINDOW_MS = 30L * 24 * 60 * 60 * 1000
+        const val DECODE_DAYS = 30
+        const val DECODE_WINDOW_MS = DECODE_DAYS * 24L * 60 * 60 * 1000
     }
 }

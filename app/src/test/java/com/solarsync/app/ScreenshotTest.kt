@@ -556,7 +556,9 @@ class ScreenshotTest {
         stepGoal = 8000,
         lastNightAsleepMin = null,
         workouts = emptyList(),
-        onOpenHeart = {}, onOpenSteps = {}, onOpenSleep = {}, onOpenWorkouts = {}
+        onOpenHeart = {}, onOpenSteps = {}, onOpenSleep = {}, onOpenWorkouts = {},
+        wellbeing = com.solarsync.app.domain.Wellbeing(score = 78, sleep = 81, steps = 74, heart = null),
+        weekWellbeing = 72
     )
 
     @Test

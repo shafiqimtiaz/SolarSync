@@ -35,6 +35,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.domain.SLEEP_GOAL_MIN
 import com.solarsync.app.domain.compactDuration
+import com.solarsync.app.domain.stageBlocks
+import androidx.compose.foundation.clickable
 import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.SleepStage
 import com.solarsync.app.domain.SLEEP_TAGS
@@ -92,11 +94,13 @@ fun SleepScreen(
     val canSync by viewModel.canSync.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val tags by viewModel.tags.collectAsStateWithLifecycle()
+    val allTags by viewModel.allTags.collectAsStateWithLifecycle()
     val sleepGoal by viewModel.sleepGoalMin.collectAsStateWithLifecycle()
     SleepContent(
         nights = nights,
         sleepGoalMin = sleepGoal,
         tags = tags,
+        allTags = allTags,
         onToggleTag = viewModel::toggleTag,
         canSync = canSync,
         isSyncing = isSyncing,
@@ -109,6 +113,8 @@ fun SleepScreen(
 fun SleepContent(
     nights: List<SleepNight>,
     tags: Map<LocalDate, Set<String>> = emptyMap(),
+    /** [tags] plus the ones the data sets by itself; what the comparison card uses. */
+    allTags: Map<LocalDate, Set<String>> = tags,
     onToggleTag: (LocalDate, String) -> Unit = { _, _ -> },
     canSync: Boolean,
     isSyncing: Boolean,
@@ -151,7 +157,7 @@ fun SleepContent(
                 item(key = "windows", contentType = "card") { SleepWindowsCard(nights, today) }
                 item(key = "clock", contentType = "card") { BodyClockCard(nights, today, sleepGoalMin) }
                 item(key = "tags", contentType = "card") { TagNightCard(nights.last(), tags[nights.last().date].orEmpty(), onToggleTag) }
-                item(key = "experiments", contentType = "card") { ExperimentsCard(nights, tags) }
+                item(key = "experiments", contentType = "card") { ExperimentsCard(nights, allTags) }
             }
         }
         }
@@ -219,9 +225,21 @@ private fun HypnogramCard(night: SleepNight) {
             drawn = true
         }
     }
-    SpotCard("Stages", Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Sleep stages: $summary" }) {
+    var showTimes by rememberSaveable { mutableStateOf(false) }
+    SpotCard(
+        "Stages",
+        Modifier.fillMaxWidth(),
+        trailing = {
+            Text(
+                if (showTimes) "Hide times" else "Times",
+                style = SpotType.foot.copy(fontWeight = FontWeight.SemiBold),
+                color = spot.accentInk,
+                modifier = Modifier.clickable(role = Role.Button) { showTimes = !showTimes }.padding(4.dp)
+            )
+        }
+    ) {
         Spacer(Modifier.height(8.dp))
-        Row {
+        Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Sleep stages: $summary" }) {
             Column(Modifier.padding(end = 10.dp)) {
                 HYPNOGRAM_ROWS.forEach { stage ->
                     Box(Modifier.height(28.dp), contentAlignment = Alignment.CenterStart) {
@@ -257,6 +275,35 @@ private fun HypnogramCard(night: SleepNight) {
                     val layout = measurer.measure(text, tickStyle)
                     val x = (size.width * f - layout.size.width / 2f).coerceIn(0f, size.width - layout.size.width)
                     drawText(layout, topLeft = Offset(x, plotH + 6.dp.toPx()))
+                }
+            }
+        }
+        if (showTimes) {
+            val clock = clockFormat()
+            Spacer(Modifier.height(12.dp))
+            stageBlocks(night).forEach { block ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(colors.getValue(block.stage)))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        Instant.ofEpochMilli(block.startMs).atZone(zone).format(clock) + " – " +
+                            Instant.ofEpochMilli(block.endMs).atZone(zone).format(clock),
+                        style = SpotType.label,
+                        color = spot.text,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(stageLabel(block.stage), style = SpotType.label, color = spot.muted)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        shortDuration(((block.endMs - block.startMs) / 60_000L).toInt()),
+                        style = SpotType.label.copy(fontWeight = FontWeight.SemiBold),
+                        color = spot.text,
+                        modifier = Modifier.widthIn(min = 52.dp),
+                        textAlign = TextAlign.End
+                    )
                 }
             }
         }
@@ -465,7 +512,7 @@ private fun TagNightCard(night: SleepNight, tagged: Set<String>, onToggle: (Loca
 private fun ExperimentsCard(nights: List<SleepNight>, tags: Map<LocalDate, Set<String>>) {
     val spot = LocalSpotlight.current
     val effects = remember(nights, tags) { tagEffects(nights, tags) }
-    SpotCard("Experiments", Modifier.fillMaxWidth(), trailing = { Text("Last 30 days", style = SpotType.foot, color = spot.muted) }) {
+    SpotCard("What affects your sleep", Modifier.fillMaxWidth(), trailing = { Text("Last 30 days", style = SpotType.foot, color = spot.muted) }) {
         if (effects.isEmpty()) {
             Text("Tag nights to compare", style = SpotType.label, color = spot.muted)
             return@SpotCard
