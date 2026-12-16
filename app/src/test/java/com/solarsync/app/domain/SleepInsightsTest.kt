@@ -112,4 +112,20 @@ class SleepInsightsTest {
             stageBlocks(n)
         )
     }
+
+    @Test fun autoTagsComeFromTheDayBeforeAndTheBedtime() {
+        val early = night(today, 22, 30, 480)
+        val late = night(today.minusDays(1), 0, 40, 400)
+        val steps = mapOf(today.minusDays(1) to 9_000, today.minusDays(2) to 3_000)
+        val workout = early.startMs - 3 * 3_600_000L
+        val tags = autoSleepTags(listOf(early, late), steps, stepGoal = 8_000, workoutStarts = listOf(workout), zone = zone)
+        assertEquals(setOf("Step goal", "Workout"), tags[today])
+        assertEquals(setOf("Bed after midnight"), tags[today.minusDays(1)])
+    }
+
+    @Test fun aWorkoutAfterBedOrOverADayBeforeDoesNotCount() {
+        val n = night(today, 23, 0, 480)
+        val tags = autoSleepTags(listOf(n), emptyMap(), stepGoal = 8_000, workoutStarts = listOf(n.startMs, n.startMs - 25 * 3_600_000L), zone = zone)
+        assertEquals(emptySet<String>(), tags[today])
+    }
 }

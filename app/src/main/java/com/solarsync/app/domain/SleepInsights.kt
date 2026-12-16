@@ -112,6 +112,26 @@ private fun standardDeviation(values: List<Int>): Double {
 /** Tags offered for a night, in the order they are shown. */
 val SLEEP_TAGS = listOf("Late coffee", "Alcohol", "Late meal", "Workout", "Late screen", "Stressed")
 
+/**
+ * Tags the data sets by itself, keyed by wake date: the step goal met the day before, a workout in the
+ * 24 hours before bed, and bed after midnight. They sit beside the tags the user sets.
+ */
+fun autoSleepTags(
+    nights: List<SleepNight>,
+    stepsByDate: Map<LocalDate, Int>,
+    stepGoal: Int,
+    workoutStarts: List<Long>,
+    zone: ZoneId = ZoneId.systemDefault()
+): Map<LocalDate, Set<String>> = nightsByDate(nights).mapValues { (date, night) ->
+    buildSet {
+        if ((stepsByDate[date.minusDays(1)] ?: 0) >= stepGoal) add("Step goal")
+        if (workoutStarts.any { it in (night.startMs - MS_PER_DAY) until night.startMs }) add("Workout")
+        if (Instant.ofEpochMilli(night.startMs).atZone(zone).hour < 12) add("Bed after midnight")
+    }
+}
+
+private const val MS_PER_DAY = 24 * 60 * 60_000L
+
 /** How the nights carrying [tag] compare with the rest. */
 data class TagEffect(
     val tag: String,

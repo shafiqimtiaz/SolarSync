@@ -94,11 +94,13 @@ fun SleepScreen(
     val canSync by viewModel.canSync.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val tags by viewModel.tags.collectAsStateWithLifecycle()
+    val allTags by viewModel.allTags.collectAsStateWithLifecycle()
     val sleepGoal by viewModel.sleepGoalMin.collectAsStateWithLifecycle()
     SleepContent(
         nights = nights,
         sleepGoalMin = sleepGoal,
         tags = tags,
+        allTags = allTags,
         onToggleTag = viewModel::toggleTag,
         canSync = canSync,
         isSyncing = isSyncing,
@@ -111,6 +113,8 @@ fun SleepScreen(
 fun SleepContent(
     nights: List<SleepNight>,
     tags: Map<LocalDate, Set<String>> = emptyMap(),
+    /** [tags] plus the ones the data sets by itself; what the comparison card uses. */
+    allTags: Map<LocalDate, Set<String>> = tags,
     onToggleTag: (LocalDate, String) -> Unit = { _, _ -> },
     canSync: Boolean,
     isSyncing: Boolean,
@@ -153,7 +157,7 @@ fun SleepContent(
                 item(key = "windows", contentType = "card") { SleepWindowsCard(nights, today) }
                 item(key = "clock", contentType = "card") { BodyClockCard(nights, today, sleepGoalMin) }
                 item(key = "tags", contentType = "card") { TagNightCard(nights.last(), tags[nights.last().date].orEmpty(), onToggleTag) }
-                item(key = "experiments", contentType = "card") { ExperimentsCard(nights, tags) }
+                item(key = "experiments", contentType = "card") { ExperimentsCard(nights, allTags) }
             }
         }
         }
@@ -508,7 +512,7 @@ private fun TagNightCard(night: SleepNight, tagged: Set<String>, onToggle: (Loca
 private fun ExperimentsCard(nights: List<SleepNight>, tags: Map<LocalDate, Set<String>>) {
     val spot = LocalSpotlight.current
     val effects = remember(nights, tags) { tagEffects(nights, tags) }
-    SpotCard("Experiments", Modifier.fillMaxWidth(), trailing = { Text("Last 30 days", style = SpotType.foot, color = spot.muted) }) {
+    SpotCard("What affects your sleep", Modifier.fillMaxWidth(), trailing = { Text("Last 30 days", style = SpotType.foot, color = spot.muted) }) {
         if (effects.isEmpty()) {
             Text("Tag nights to compare", style = SpotType.label, color = spot.muted)
             return@SpotCard
