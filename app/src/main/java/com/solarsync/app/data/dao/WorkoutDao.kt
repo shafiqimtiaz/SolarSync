@@ -34,6 +34,9 @@ interface WorkoutDao {
     @Query("SELECT * FROM workouts ORDER BY startTime ASC")
     suspend fun getAll(): List<WorkoutEntity>
 
+    @Query("UPDATE workouts SET sportName = :name WHERE id = :id")
+    suspend fun rename(id: Long, name: String)
+
     @Query("DELETE FROM workouts WHERE id = :id")
     suspend fun delete(id: Long)
 

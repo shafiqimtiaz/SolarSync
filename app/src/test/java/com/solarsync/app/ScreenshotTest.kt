@@ -498,7 +498,7 @@ class ScreenshotTest {
     @Test
     fun workoutDetail() = capture("workout_detail") {
         Box(modifier = Modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.surface).padding(20.dp)) {
-            WorkoutDetailContent(fakeWorkouts().first(), today, onDelete = {})
+            WorkoutDetailContent(fakeWorkouts().first(), today, onDelete = {}, onRename = {})
         }
     }
 

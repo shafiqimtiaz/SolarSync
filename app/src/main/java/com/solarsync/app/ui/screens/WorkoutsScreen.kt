@@ -19,9 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -110,6 +112,7 @@ fun WorkoutsScreen(
         onSaveWalk = viewModel::saveWalk,
         onDismissWalk = viewModel::dismissWalk,
         onDeleteWorkout = viewModel::deleteWorkout,
+        onRenameWorkout = viewModel::renameWorkout,
         onStartLive = {
             if (hasPreciseLocation(context)) liveModel.start(context)
             else permissionLauncher.launch(
@@ -152,7 +155,8 @@ fun WorkoutsContent(
     walks: List<WalkCandidate> = emptyList(),
     onSaveWalk: (Long) -> Unit = {},
     onDismissWalk: (Long) -> Unit = {},
-    onDeleteWorkout: ((Long) -> Unit)? = null,
+    onDeleteWorkout: ((WorkoutEntity) -> Unit)? = null,
+    onRenameWorkout: ((Long, String) -> Unit)? = null,
     clock: () -> Long = System::currentTimeMillis
 ) {
     // The id survives rotation and process death; the summary itself is looked up again from the list.
@@ -169,7 +173,8 @@ fun WorkoutsContent(
                 summary, today,
                 modifier = Modifier.padding(horizontal = ScreenGutter).padding(bottom = 32.dp),
                 onShareGpx = onShareGpx?.let { share -> { share(summary.workout) } },
-                onDelete = onDeleteWorkout?.let { delete -> { selectedId = null; delete(summary.workout.id) } }
+                onDelete = onDeleteWorkout?.let { delete -> { selectedId = null; delete(summary.workout) } },
+                onRename = onRenameWorkout?.let { rename -> { name: String -> rename(summary.workout.id, name) } }
             )
         }
     }
@@ -526,9 +531,23 @@ fun WorkoutDetailContent(
     today: LocalDate,
     modifier: Modifier = Modifier,
     onShareGpx: (() -> Unit)? = null,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    onRename: ((String) -> Unit)? = null
 ) {
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    if (renaming && onRename != null) {
+        var name by rememberSaveable { mutableStateOf(summary.workout.sportName) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Rename workout") },
+            text = { OutlinedTextField(name, { name = it.take(MAX_NAME_LENGTH) }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = { renaming = false; onRename(name) }, enabled = name.isNotBlank()) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } }
+        )
+    }
     if (confirmDelete && onDelete != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -589,6 +608,13 @@ fun WorkoutDetailContent(
                 Text("Export GPX")
             }
         }
+        if (onRename != null) {
+            OutlinedButton(onClick = { renaming = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Edit, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Rename")
+            }
+        }
         if (onDelete != null) {
             TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
@@ -599,3 +625,4 @@ fun WorkoutDetailContent(
     }
 }
 
+private const val MAX_NAME_LENGTH = 40
