@@ -169,3 +169,28 @@ fun tagEffects(nights: List<SleepNight>, tags: Map<LocalDate, Set<String>>): Lis
         )
     }
 }
+
+/** A day's well-being out of 100 and the parts it is made of, each 0–100 or null without data. */
+data class Wellbeing(val score: Int, val sleep: Int?, val steps: Int?, val heart: Int?)
+
+/**
+ * Well-being for [day]: sleep that night against [sleepGoalMin], steps against [stepGoal], and resting heart
+ * rate against its own average of the 14 days before (10 points off per bpm above it). The score is the
+ * average of the parts there is data for; null with none. The heart part needs 3 earlier resting readings.
+ */
+fun wellbeing(
+    day: LocalDate,
+    nights: List<SleepNight>,
+    stepsByDate: Map<LocalDate, Int>,
+    restingByDate: Map<LocalDate, Int>,
+    sleepGoalMin: Int,
+    stepGoal: Int
+): Wellbeing? {
+    val sleep = nightsByDate(nights)[day]?.let { (it.asleepMin * 100 / sleepGoalMin).coerceAtMost(100) }
+    val steps = stepsByDate[day]?.takeIf { it > 0 }?.let { (it * 100L / stepGoal).toInt().coerceAtMost(100) }
+    val baseline = (1..14L).mapNotNull { restingByDate[day.minusDays(it)]?.takeIf { r -> r > 0 } }
+    val heart = restingByDate[day]?.takeIf { it > 0 && baseline.size >= 3 }
+        ?.let { (100 - 10 * (it - baseline.average()).coerceAtLeast(0.0)).roundToInt().coerceIn(0, 100) }
+    val parts = listOfNotNull(sleep, steps, heart).ifEmpty { return null }
+    return Wellbeing(parts.average().roundToInt(), sleep, steps, heart)
+}

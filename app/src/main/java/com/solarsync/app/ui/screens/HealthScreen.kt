@@ -1,6 +1,11 @@
 package com.solarsync.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
@@ -21,10 +26,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.Wellbeing
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.repository.SensorRepository.TodayStats
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.ActiveColor
+import com.solarsync.app.ui.theme.LocalSpotlight
 import com.solarsync.app.ui.theme.HeartColor
 import com.solarsync.app.ui.theme.SleepColor
 import com.solarsync.app.ui.theme.StepsColor
@@ -44,7 +51,10 @@ fun HealthScreen(
     val goal by viewModel.stepGoal.collectAsStateWithLifecycle()
     val asleep by viewModel.lastNightAsleepMin.collectAsStateWithLifecycle()
     val workouts by viewModel.todayWorkouts.collectAsStateWithLifecycle()
+    val wellbeing by viewModel.wellbeing.collectAsStateWithLifecycle()
     HealthContent(
+        wellbeing = wellbeing.first,
+        weekWellbeing = wellbeing.second,
         stats = stats,
         restingHeartRate = summary?.restingHeartRate ?: 0,
         stepGoal = goal,
@@ -68,7 +78,10 @@ fun HealthContent(
     onOpenSteps: () -> Unit,
     onOpenSleep: () -> Unit,
     onOpenWorkouts: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    wellbeing: Wellbeing? = null,
+    /** The average score of the 7 days before today. */
+    weekWellbeing: Int? = null
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(title = "Health", subtitle = "Today")
@@ -77,6 +90,9 @@ fun HealthContent(
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (wellbeing != null) {
+                item(key = "wellbeing") { WellbeingCard(wellbeing, weekWellbeing) }
+            }
             item(key = "heart") {
                 val avg = stats?.avgHeartRate?.toInt() ?: 0
                 MetricEntry(
@@ -146,6 +162,42 @@ private fun MetricEntry(
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Sleep, steps and resting heart rate as one score out of 100, with the part each adds. */
+@Composable
+private fun WellbeingCard(w: Wellbeing, week: Int?) {
+    val spot = LocalSpotlight.current
+    SpotCard(
+        "Well-being",
+        Modifier.fillMaxWidth(),
+        trailing = week?.let { { Text("7-day avg $it", style = SpotType.foot, color = spot.muted) } }
+    ) {
+        SpotValue("${w.score}", "/ 100", style = SpotType.big)
+        Spacer(Modifier.height(12.dp))
+        listOf(
+            Triple("Sleep", w.sleep, SleepColor),
+            Triple("Steps", w.steps, StepsColor),
+            Triple("Resting heart", w.heart, HeartColor)
+        ).forEach { (label, part, color) ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(label, style = SpotType.label, color = spot.muted, modifier = Modifier.width(104.dp), maxLines = 1)
+                Box(Modifier.weight(1f).height(8.dp).clip(CircleShape).background(spot.tile)) {
+                    if (part != null) Box(Modifier.fillMaxWidth(part / 100f).fillMaxHeight().clip(CircleShape).background(color))
+                }
+                Text(
+                    part?.toString() ?: "–",
+                    style = SpotType.strong,
+                    color = spot.text,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(36.dp)
+                )
+            }
         }
     }
 }

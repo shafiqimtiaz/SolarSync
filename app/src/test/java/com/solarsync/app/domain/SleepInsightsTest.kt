@@ -128,4 +128,17 @@ class SleepInsightsTest {
         val tags = autoSleepTags(listOf(n), emptyMap(), stepGoal = 8_000, workoutStarts = listOf(n.startMs, n.startMs - 25 * 3_600_000L), zone = zone)
         assertEquals(emptySet<String>(), tags[today])
     }
+
+    @Test fun wellbeingAveragesTheCappedParts() {
+        val n = night(today, 23, 0, 360) // 75% of 8 h
+        val resting = (1..14L).associate { today.minusDays(it) to 60 } + (today to 62) // 2 bpm over: 80
+        val w = wellbeing(today, listOf(n), mapOf(today to 12_000), resting, sleepGoalMin = 480, stepGoal = 8_000)
+        assertEquals(Wellbeing(score = 85, sleep = 75, steps = 100, heart = 80), w)
+    }
+
+    @Test fun wellbeingSkipsPartsWithoutData() {
+        val resting = mapOf(today to 55, today.minusDays(1) to 60) // too few earlier readings
+        assertEquals(Wellbeing(50, null, 50, null), wellbeing(today, emptyList(), mapOf(today to 4_000), resting, 480, 8_000))
+        assertNull(wellbeing(today, emptyList(), emptyMap(), emptyMap(), 480, 8_000))
+    }
 }
