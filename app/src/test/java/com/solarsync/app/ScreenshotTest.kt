@@ -50,7 +50,6 @@ import com.solarsync.app.health.HealthStatus
 import com.solarsync.app.ble.AckState
 import com.solarsync.app.ble.Gender
 import com.solarsync.app.ble.WatchSetting
-import com.solarsync.app.viewmodel.DayDetailUiState
 import com.solarsync.app.viewmodel.HeartUiState
 import com.solarsync.app.viewmodel.StepsUiState
 import java.time.YearMonth
@@ -253,7 +252,6 @@ class ScreenshotTest {
     }
 
     private fun owningTab(route: String): String = when (route) {
-        Routes.DAY_DETAIL -> Routes.TRENDS
         Routes.HEART_RATE, Routes.STEPS, Routes.SLEEP, Routes.WORKOUTS -> Routes.HEALTH
         Routes.ALARMS, Routes.BATTERY -> Routes.WATCH
         else -> route
@@ -646,20 +644,6 @@ class ScreenshotTest {
                 insights = insightsState(),
                 nights = sleepWeek(),
                 hourly = fakeHourlyMonth()
-            )
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
-    fun dayDetail() = capture("day_detail") {
-        Framed(Routes.DAY_DETAIL) {
-            DayDetailContent(
-                DayDetailUiState(
-                    date = today, summary = fakeSummaries().first(), heartRates = fakeHeartRates(),
-                    workouts = fakeWorkouts().take(1), goal = 8000, heightCm = 172, weightKg = 68, metric = true
-                ),
-                onBack = {}
             )
         }
     }

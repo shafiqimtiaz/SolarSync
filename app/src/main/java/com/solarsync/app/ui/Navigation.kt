@@ -63,9 +63,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
 import com.solarsync.app.ui.screens.*
+import com.solarsync.app.viewmodel.DashboardViewModel
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,7 +79,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
-import java.time.LocalDate
 
 object Routes {
     const val DASHBOARD = "dashboard"
@@ -98,9 +96,6 @@ object Routes {
     const val AUTOMATION = "automation"
     const val ALARMS = "alarms"
     const val CAMERA = "camera"
-    const val DAY_DETAIL = "day/{date}"
-
-    fun dayDetail(date: LocalDate) = "day/$date"
 }
 
 private data class TopLevelTab(val route: String, val label: String, val icon: ImageVector)
@@ -370,15 +365,15 @@ fun SolarSyncNavGraph(navController: NavHostController) {
             composable(Routes.BATTERY) { entry -> BatteryScreen(onBack = { navController.back(entry) }) }
             composable(Routes.TRENDS) { entry ->
                 TabSwipe(Routes.TRENDS, swipeTo) {
-                    TrendsScreen(onNavigateToDay = { navController.open(entry, Routes.dayDetail(it)) })
+                    // A calendar day opens on Today, the one place a day is shown in full.
+                    TrendsScreen(onNavigateToDay = { date ->
+                        navController.getBackStackEntry(Routes.DASHBOARD).savedStateHandle[DashboardViewModel.PICKED_DATE] = date.toString()
+                        navController.selectTab(Routes.DASHBOARD, currentTab)
+                    })
                 }
             }
             composable(Routes.WORKOUTS) { entry -> WorkoutsScreen(onBack = { navController.back(entry) }) }
             composable(Routes.SLEEP) { entry -> SleepScreen(onBack = { navController.back(entry) }) }
-            composable(
-                Routes.DAY_DETAIL,
-                arguments = listOf(navArgument("date") { type = NavType.StringType })
-            ) { entry -> DayDetailScreen(onBack = { navController.back(entry) }) }
             composable(Routes.SETTINGS) { entry ->
                 SettingsScreen(
                     onBack = { navController.back(entry) },
