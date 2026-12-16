@@ -23,12 +23,10 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import kotlin.math.roundToInt
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -736,12 +734,7 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
             color = spot.onAccentSoft
         )
         Spacer(Modifier.height(20.dp))
-        // The capsules light up one after another on a spatial spring rather than all at once.
-        val filled by animateFloatAsState(
-            filledSegments(steps, goal, METER_CAPSULES).toFloat(),
-            MaterialTheme.motionScheme.slowSpatialSpec(),
-            label = "meter"
-        )
+        val filled = filledSegments(steps, goal, METER_CAPSULES)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -755,7 +748,7 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .background(if (i < filled.roundToInt()) spot.onAccent else spot.accentDim)
+                        .background(if (i < filled) spot.onAccent else spot.accentDim)
                 )
             }
         }
