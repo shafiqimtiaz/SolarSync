@@ -92,4 +92,24 @@ class SleepInsightsTest {
         val tags = mapOf(today.minusDays(1) to setOf("Alcohol"), today.minusDays(2) to setOf("Alcohol"))
         assertFalse(tagEffects(nights, tags).single().comparable)
     }
+
+    @Test fun stageBlocksJoinNeighboursOfTheSameStage() {
+        val m = 60_000L
+        val spans = listOf(
+            SleepStageSpan(0, 10 * m, SleepStage.LIGHT),
+            SleepStageSpan(30 * m, 50 * m, SleepStage.DEEP),
+            SleepStageSpan(10 * m, 30 * m, SleepStage.LIGHT),
+            SleepStageSpan(50 * m, 60 * m, SleepStage.DEEP),
+            SleepStageSpan(60 * m, 70 * m, SleepStage.LIGHT)
+        )
+        val n = SleepNight(LocalDate.of(2026, 12, 15), 0, 70 * m, spans, deepMin = 30, lightMin = 40, remMin = 0, awakeMin = 0)
+        assertEquals(
+            listOf(
+                SleepStageSpan(0, 30 * m, SleepStage.LIGHT),
+                SleepStageSpan(30 * m, 60 * m, SleepStage.DEEP),
+                SleepStageSpan(60 * m, 70 * m, SleepStage.LIGHT)
+            ),
+            stageBlocks(n)
+        )
+    }
 }

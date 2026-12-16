@@ -15,6 +15,16 @@ private const val MINUTES_PER_DAY = 24 * 60
 /** Roughly how long it takes to fall asleep, added in front of a suggested bedtime. */
 private const val FALL_ASLEEP_MIN = 15
 
+/** The night as stretches of one stage each: neighbouring spans of the same stage joined. */
+fun stageBlocks(night: SleepNight): List<SleepStageSpan> {
+    val blocks = ArrayList<SleepStageSpan>()
+    night.spans.sortedBy { it.startMs }.forEach { s ->
+        val last = blocks.lastOrNull()
+        if (last != null && last.stage == s.stage) blocks[blocks.lastIndex] = last.copy(endMs = maxOf(last.endMs, s.endMs)) else blocks += s
+    }
+    return blocks
+}
+
 /** The longest night recorded for each wake date, so a nap does not count as the night. */
 private fun nightsByDate(nights: List<SleepNight>): Map<LocalDate, SleepNight> =
     nights.groupBy { it.date }.mapValues { (_, n) -> n.maxBy { it.asleepMin } }

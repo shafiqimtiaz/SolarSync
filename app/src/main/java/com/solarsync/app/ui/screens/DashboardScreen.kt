@@ -68,6 +68,7 @@ import com.solarsync.app.domain.SleepStage
 import com.solarsync.app.domain.barChartDescription
 import com.solarsync.app.domain.caloriesKcal
 import com.solarsync.app.domain.compactDuration
+import com.solarsync.app.domain.stageBlocks
 import com.solarsync.app.domain.distanceText
 import com.solarsync.app.domain.durationText
 import com.solarsync.app.domain.filledSegments
@@ -861,7 +862,7 @@ private fun HeartBars(bpm: List<Int>, modifier: Modifier = Modifier) {
 /** The night's stages left to right, each as long as it lasted. */
 @Composable
 private fun SleepStageBar(night: SleepNight?, modifier: Modifier = Modifier) {
-    val runs = remember(night) { night?.let { stageRuns(it) } ?: emptyList() }
+    val runs = remember(night) { night?.let { n -> stageBlocks(n).map { it.stage to ((it.endMs - it.startMs) / 60_000L).toInt() } } ?: emptyList() }
     if (runs.isEmpty()) {
         Box(modifier.clip(CircleShape).background(spot.tile))
         return
@@ -884,17 +885,6 @@ private fun SleepStageBar(night: SleepNight?, modifier: Modifier = Modifier) {
             )
         }
     }
-}
-
-/** Consecutive spans of the same stage joined, so the bar shows stretches rather than slivers. */
-private fun stageRuns(night: SleepNight): List<Pair<SleepStage, Int>> {
-    val runs = ArrayList<Pair<SleepStage, Int>>()
-    night.spans.sortedBy { it.startMs }.forEach { s ->
-        val minutes = ((s.endMs - s.startMs) / 60_000L).toInt()
-        val last = runs.lastOrNull()
-        if (last != null && last.first == s.stage) runs[runs.lastIndex] = last.first to last.second + minutes else runs += s.stage to minutes
-    }
-    return runs
 }
 
 @Composable
