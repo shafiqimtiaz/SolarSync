@@ -3,6 +3,10 @@
 package com.solarsync.app.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
@@ -16,9 +20,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 const val ENTRY_MS = 900
 
@@ -72,4 +78,18 @@ fun LazyItemScope.listMotion(): Modifier {
         placementSpec = motion.defaultSpatialSpec(),
         fadeOutSpec = motion.fastEffectsSpec()
     )
+}
+
+/**
+ * Rounded corners as a percent of the shorter side, sprung with a visible overshoot when [selected]
+ * flips, so a picked item morphs between a pill and a rounded square.
+ */
+@Composable
+fun morphShape(selected: Boolean, selectedPercent: Float, restPercent: Float): Shape {
+    val percent by animateFloatAsState(
+        if (selected) selectedPercent else restPercent,
+        spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow),
+        label = "corner"
+    )
+    return RoundedCornerShape(percent.roundToInt().coerceIn(0, 50))
 }

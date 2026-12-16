@@ -63,6 +63,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import com.solarsync.app.ui.components.morphShape
 import com.solarsync.app.ui.screens.*
 import com.solarsync.app.viewmodel.DashboardViewModel
 import androidx.compose.animation.core.Animatable
@@ -180,7 +181,7 @@ fun SolarBottomBar(
                 modifier = Modifier
                     .weight(1f + 1.2f * grow.coerceAtLeast(0f))
                     .fillMaxHeight()
-                    .clip(CircleShape)
+                    .clip(morphShape(selected, selectedPercent = 50f, restPercent = 22f))
                     .background(fill)
                     .selectable(selected = selected, role = Role.Tab, onClick = { onTabClick(tab.route) }),
                 contentAlignment = Alignment.Center

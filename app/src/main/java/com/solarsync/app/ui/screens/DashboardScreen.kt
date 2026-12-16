@@ -514,7 +514,7 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 58.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(morphShape(selected, selectedPercent = 28f, restPercent = 50f))
                         .background(if (selected) spot.selected else spot.chip)
                         .selectable(selected = selected, role = Role.Tab, onClick = { home.onSelectDate(day) })
                         .semantics { contentDescription = FULL_DATE.format(day) + if (hasData) ", has data" else ", no data" }
