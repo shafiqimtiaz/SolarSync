@@ -25,12 +25,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -785,7 +779,7 @@ private fun SpotlightHeart(home: Home, modifier: Modifier = Modifier) {
     SpotCard("heart rate", home.onHeart, modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Heart rate", style = homeText(13, FontWeight.Medium), color = spot.muted, modifier = Modifier.weight(1f))
-            if (home.live) LiveDot(spot.heart, home.bpm)
+            if (home.live) LiveDot(spot.heart)
         }
         Spacer(Modifier.height(14.dp))
         ValueWithUnit(home.bpm?.let { "${countUp(it)}" } ?: "--", "bpm", 44, -1.5f, spot.text, spot.muted, unitSize = 14)
@@ -977,33 +971,10 @@ private fun StartPill(container: Color, content: Color, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LiveDot(color: Color, bpm: Int?) {
-    // One quick swell per beat, at the measured rate.
-    val periodMs = if (bpm != null && bpm in 30..220) 60_000 / bpm else 0
-    val beat = if (periodMs == 0) {
-        1f
-    } else {
-        val scale by rememberInfiniteTransition(label = "beat").animateFloat(
-            initialValue = 1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                keyframes {
-                    durationMillis = periodMs
-                    1.45f at periodMs * 15 / 100 using FastOutSlowInEasing
-                    1f at periodMs / 2 using LinearOutSlowInEasing
-                }
-            ),
-            label = "beatScale"
-        )
-        scale
-    }
+private fun LiveDot(color: Color) {
     Box(
         Modifier
             .size(10.dp)
-            .graphicsLayer {
-                scaleX = beat
-                scaleY = beat
-            }
             .clip(CircleShape)
             .background(color)
             .semantics { contentDescription = "Live" }
