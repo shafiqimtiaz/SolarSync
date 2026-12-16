@@ -647,6 +647,16 @@ private fun LazyListScope.spotlightCards(home: Home) {
 @Composable
 private fun StreakTile(count: Int, unit: String, goal: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val spot = LocalSpotlight.current
+    // The flame swells for a moment when the streak grows while the screen is open.
+    var seen by rememberSaveable { mutableIntStateOf(count) }
+    val flame = remember { Animatable(1f) }
+    LaunchedEffect(count) {
+        if (count > seen) {
+            flame.animateTo(1.4f, spring(stiffness = Spring.StiffnessMedium))
+            flame.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow))
+        }
+        seen = count
+    }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(22.dp))
@@ -658,7 +668,11 @@ private fun StreakTile(count: Int, unit: String, goal: String, onClick: () -> Un
     ) {
         Icon(
             Icons.Rounded.LocalFireDepartment, contentDescription = null,
-            tint = if (count > 0) spot.accentInk else spot.muted, modifier = Modifier.size(22.dp)
+            tint = if (count > 0) spot.accentInk else spot.muted,
+            modifier = Modifier.size(22.dp).graphicsLayer {
+                scaleX = flame.value
+                scaleY = flame.value
+            }
         )
         Spacer(Modifier.width(10.dp))
         Column {
