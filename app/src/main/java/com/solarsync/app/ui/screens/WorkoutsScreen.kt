@@ -24,6 +24,10 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -36,6 +40,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,6 +95,7 @@ fun WorkoutsScreen(
     val distance by liveModel.distanceMeters.collectAsStateWithLifecycle()
     val heartRate by liveModel.heartRate.collectAsStateWithLifecycle()
     val walks by viewModel.walks.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -115,7 +122,14 @@ fun WorkoutsScreen(
         walks = walks,
         onSaveWalk = viewModel::saveWalk,
         onDismissWalk = viewModel::dismissWalk,
-        onDeleteWorkout = viewModel::deleteWorkout,
+        onDeleteWorkout = { workout ->
+            scope.launch {
+                val undo = viewModel.deleteWorkout(workout)
+                val result = snackbar.showSnackbar("Workout deleted", actionLabel = "Undo", duration = SnackbarDuration.Short)
+                if (result == SnackbarResult.ActionPerformed) undo()
+            }
+        },
+        snackbar = snackbar,
         onRenameWorkout = viewModel::renameWorkout,
         onStartLive = {
             if (hasPreciseLocation(context)) liveModel.start(context)
@@ -161,6 +175,7 @@ fun WorkoutsContent(
     onDismissWalk: (Long) -> Unit = {},
     onDeleteWorkout: ((WorkoutEntity) -> Unit)? = null,
     onRenameWorkout: ((Long, String) -> Unit)? = null,
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
     clock: () -> Long = System::currentTimeMillis
 ) {
     // The id survives rotation and process death; the summary itself is looked up again from the list.
@@ -183,56 +198,62 @@ fun WorkoutsContent(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Workouts", subtitle = "Phone and watch", onBack = onBack)
-        // While the phone records, its open workout is the hero, not a row in the history.
-        val history = workouts.orEmpty().filterNot { activeStartMs != null && it.workout.startTime == activeStartMs }
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            item(key = "live", contentType = "card") {
-                if (activeStartMs != null) {
-                    LiveWorkoutCard(
-                        startMs = activeStartMs,
-                        distanceMeters = activeDistanceMeters,
-                        heartRate = activeHeartRate,
-                        onStop = onStopLive ?: {},
-                        clock = clock
-                    )
-                } else if (onStartLive != null) {
-                    StartWorkoutCard(onStart = onStartLive, permissionDenied = permissionDenied, empty = workouts?.isEmpty() == true)
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            ScreenHeader(title = "Workouts", subtitle = "Phone and watch", onBack = onBack)
+            // While the phone records, its open workout is the hero, not a row in the history.
+            val history = workouts.orEmpty().filterNot { activeStartMs != null && it.workout.startTime == activeStartMs }
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item(key = "live", contentType = "card") {
+                    if (activeStartMs != null) {
+                        LiveWorkoutCard(
+                            startMs = activeStartMs,
+                            distanceMeters = activeDistanceMeters,
+                            heartRate = activeHeartRate,
+                            onStop = onStopLive ?: {},
+                            clock = clock
+                        )
+                    } else if (onStartLive != null) {
+                        StartWorkoutCard(onStart = onStartLive, permissionDenied = permissionDenied, empty = workouts?.isEmpty() == true)
+                    }
                 }
-            }
-            items(walks, key = { "walk-${it.startMs}" }, contentType = { "walk" }) { walk ->
-                WalkSuggestionCard(walk, today, onSave = { onSaveWalk(walk.startMs) }, onDismiss = { onDismissWalk(walk.startMs) })
-            }
-            if (workouts != null && workouts.isEmpty() && onStartLive == null) {
-                item(key = "empty", contentType = "card") {
-                    EmptyStateCard(
-                        icon = Icons.Rounded.FitnessCenter,
-                        color = LocalSpotlight.current.accentInk,
-                        title = "No workouts yet",
-                        message = "Start one from the watch's Sport menu."
-                    )
+                items(walks, key = { "walk-${it.startMs}" }, contentType = { "walk" }) { walk ->
+                    Box(listMotion()) {
+                        WalkSuggestionCard(walk, today, onSave = { onSaveWalk(walk.startMs) }, onDismiss = { onDismissWalk(walk.startMs) })
+                    }
                 }
-            }
-            if (history.isNotEmpty()) {
-                item(key = "week", contentType = "week") { WeekSummaryCard(history, today) }
-                item(key = "history-title", contentType = "title") {
-                    Text(
-                        "History",
-                        style = SpotType.strong,
-                        color = LocalSpotlight.current.muted,
-                        modifier = Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() }
-                    )
+                if (workouts != null && workouts.isEmpty() && onStartLive == null) {
+                    item(key = "empty", contentType = "card") {
+                        EmptyStateCard(
+                            modifier = listMotion(),
+                            icon = Icons.Rounded.FitnessCenter,
+                            color = LocalSpotlight.current.accentInk,
+                            title = "No workouts yet",
+                            message = "Start one from the watch's Sport menu."
+                        )
+                    }
                 }
-            }
-            items(history, key = { it.workout.id }, contentType = { "workout" }) { summary ->
-                WorkoutCard(summary, today, onClick = { selectedId = summary.workout.id })
+                if (history.isNotEmpty()) {
+                    item(key = "week", contentType = "week") { Box(listMotion()) { WeekSummaryCard(history, today) } }
+                    item(key = "history-title", contentType = "title") {
+                        Text(
+                            "History",
+                            style = SpotType.strong,
+                            color = LocalSpotlight.current.muted,
+                            modifier = listMotion().padding(start = 4.dp, top = 8.dp).semantics { heading() }
+                        )
+                    }
+                }
+                items(history, key = { it.workout.id }, contentType = { "workout" }) { summary ->
+                    WorkoutCard(summary, today, onClick = { selectedId = summary.workout.id }, modifier = listMotion())
+                }
             }
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 }
 
@@ -336,13 +357,15 @@ private fun WalkSuggestionCard(walk: WalkCandidate, today: LocalDate, onSave: ()
             )
         }
         TextButton(onClick = onDismiss) { Text("No", color = spot.muted) }
+        val press = remember { MutableInteractionSource() }
         Box(
             Modifier
                 .minimumInteractiveComponentSize()
+                .squish(press)
                 .heightIn(min = 40.dp)
                 .clip(CircleShape)
                 .background(spot.selected)
-                .clickable(role = Role.Button, onClickLabel = "Save as a walk", onClick = onSave)
+                .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "Save as a walk", onClick = onSave)
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -375,13 +398,15 @@ private fun StartWorkoutCard(onStart: () -> Unit, permissionDenied: Boolean, emp
                 )
             }
             Spacer(Modifier.width(10.dp))
+            val press = remember { MutableInteractionSource() }
             Box(
                 Modifier
                     .minimumInteractiveComponentSize()
+                    .squish(press)
                     .heightIn(min = 40.dp)
                     .clip(CircleShape)
                     .background(spot.selected)
-                    .clickable(role = Role.Button, onClickLabel = "Start an outdoor workout", onClick = onStart)
+                    .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "Start an outdoor workout", onClick = onStart)
                     .padding(horizontal = 22.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -538,7 +563,6 @@ fun WorkoutDetailContent(
     onDelete: (() -> Unit)? = null,
     onRename: ((String) -> Unit)? = null
 ) {
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     if (renaming && onRename != null) {
         var name by rememberSaveable { mutableStateOf(summary.workout.sportName) }
@@ -550,16 +574,6 @@ fun WorkoutDetailContent(
                 TextButton(onClick = { renaming = false; onRename(name) }, enabled = name.isNotBlank()) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } }
-        )
-    }
-    if (confirmDelete && onDelete != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this workout?") },
-            confirmButton = {
-                TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
     val stats = summary.stats
@@ -592,7 +606,7 @@ fun WorkoutDetailContent(
                             DropdownMenuItem(
                                 text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                onClick = { menuOpen = false; confirmDelete = true }
+                                onClick = { menuOpen = false; onDelete() }
                             )
                         }
                     }

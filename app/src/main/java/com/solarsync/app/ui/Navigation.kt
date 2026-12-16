@@ -63,9 +63,15 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
+import com.solarsync.app.ui.components.LocalNavAnimatedScope
+import com.solarsync.app.ui.components.LocalSharedTransitionScope
+import com.solarsync.app.ui.components.morphFrom
+import com.solarsync.app.ui.components.morphShape
+import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.runtime.CompositionLocalProvider
 import com.solarsync.app.ui.screens.*
+import com.solarsync.app.viewmodel.DashboardViewModel
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,7 +86,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
-import java.time.LocalDate
 
 object Routes {
     const val DASHBOARD = "dashboard"
@@ -98,9 +103,6 @@ object Routes {
     const val AUTOMATION = "automation"
     const val ALARMS = "alarms"
     const val CAMERA = "camera"
-    const val DAY_DETAIL = "day/{date}"
-
-    fun dayDetail(date: LocalDate) = "day/$date"
 }
 
 private data class TopLevelTab(val route: String, val label: String, val icon: ImageVector)
@@ -185,7 +187,7 @@ fun SolarBottomBar(
                 modifier = Modifier
                     .weight(1f + 1.2f * grow.coerceAtLeast(0f))
                     .fillMaxHeight()
-                    .clip(CircleShape)
+                    .clip(morphShape(selected, selectedPercent = 50f, restPercent = 22f))
                     .background(fill)
                     .selectable(selected = selected, role = Role.Tab, onClick = { onTabClick(tab.route) }),
                 contentAlignment = Alignment.Center
@@ -317,6 +319,8 @@ fun SolarSyncNavGraph(navController: NavHostController) {
             }
         }
     ) { innerPadding ->
+        SharedTransitionLayout {
+        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
         NavHost(
             navController = navController,
             startDestination = Routes.DASHBOARD,
@@ -329,6 +333,7 @@ fun SolarSyncNavGraph(navController: NavHostController) {
         ) {
             val swipeTo: (String) -> Unit = { route -> navController.selectTab(route, currentTab) }
             composable(Routes.DASHBOARD) { entry ->
+                CompositionLocalProvider(LocalNavAnimatedScope provides this) {
                 TabSwipe(Routes.DASHBOARD, swipeTo) {
                 DashboardScreen(
                     onNavigateToHeartRate = { navController.open(entry, Routes.HEART_RATE) },
@@ -339,6 +344,7 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     onNavigateToHealth = { navController.open(entry, Routes.CONNECTION_HEALTH) },
                     onNavigateToSleep = { navController.open(entry, Routes.SLEEP) }
                 )
+                }
                 }
             }
             composable(Routes.HEALTH) { entry ->
@@ -365,20 +371,20 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                 }
             }
             composable(Routes.CAMERA) { entry -> CameraRemoteScreen(onBack = { navController.back(entry) }) }
-            composable(Routes.HEART_RATE) { entry -> HeartRateScreen(onBack = { navController.back(entry) }) }
-            composable(Routes.STEPS) { entry -> StepsScreen(onBack = { navController.back(entry) }) }
+            composable(Routes.HEART_RATE) { entry -> MorphTarget("heart") { HeartRateScreen(onBack = { navController.back(entry) }) } }
+            composable(Routes.STEPS) { entry -> MorphTarget("steps") { StepsScreen(onBack = { navController.back(entry) }) } }
             composable(Routes.BATTERY) { entry -> BatteryScreen(onBack = { navController.back(entry) }) }
             composable(Routes.TRENDS) { entry ->
                 TabSwipe(Routes.TRENDS, swipeTo) {
-                    TrendsScreen(onNavigateToDay = { navController.open(entry, Routes.dayDetail(it)) })
+                    // A calendar day opens on Today, the one place a day is shown in full.
+                    TrendsScreen(onNavigateToDay = { date ->
+                        navController.getBackStackEntry(Routes.DASHBOARD).savedStateHandle[DashboardViewModel.PICKED_DATE] = date.toString()
+                        navController.selectTab(Routes.DASHBOARD, currentTab)
+                    })
                 }
             }
             composable(Routes.WORKOUTS) { entry -> WorkoutsScreen(onBack = { navController.back(entry) }) }
-            composable(Routes.SLEEP) { entry -> SleepScreen(onBack = { navController.back(entry) }) }
-            composable(
-                Routes.DAY_DETAIL,
-                arguments = listOf(navArgument("date") { type = NavType.StringType })
-            ) { entry -> DayDetailScreen(onBack = { navController.back(entry) }) }
+            composable(Routes.SLEEP) { entry -> MorphTarget("sleep") { SleepScreen(onBack = { navController.back(entry) }) } }
             composable(Routes.SETTINGS) { entry ->
                 SettingsScreen(
                     onBack = { navController.back(entry) },
@@ -391,5 +397,20 @@ fun SolarSyncNavGraph(navController: NavHostController) {
             composable(Routes.CONNECTION_HEALTH) { entry -> ConnectionHealthScreen(onBack = { navController.back(entry) }) }
             composable(Routes.DEBUG) { entry -> DebugScreen(onBack = { navController.back(entry) }) }
         }
+        }
+        }
+    }
+}
+
+/** A detail screen that a Today card grows into; see [morphFrom]. */
+@Composable
+private fun AnimatedContentScope.MorphTarget(key: String, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalNavAnimatedScope provides this) {
+        Box(
+            Modifier
+                .morphFrom(key)
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) { content() }
     }
 }

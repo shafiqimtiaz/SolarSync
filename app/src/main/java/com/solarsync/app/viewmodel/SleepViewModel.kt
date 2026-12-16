@@ -18,6 +18,8 @@ class SleepViewModel @Inject constructor(
     private val settings: com.solarsync.app.settings.SettingsRepository
 ) : ViewModel() {
 
+    val sleepGoalMin: StateFlow<Int> = settings.sleepGoalMin
+
     val tags: StateFlow<Map<java.time.LocalDate, Set<String>>> = settings.sleepTags
 
     fun toggleTag(date: java.time.LocalDate, tag: String) = settings.toggleSleepTag(date, tag)

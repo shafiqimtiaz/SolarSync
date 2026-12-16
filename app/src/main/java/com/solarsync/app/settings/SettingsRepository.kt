@@ -3,6 +3,7 @@ package com.solarsync.app.settings
 import com.solarsync.app.ui.theme.Accent
 import com.solarsync.app.ui.theme.ThemeMode
 import android.content.Context
+import com.solarsync.app.domain.SLEEP_GOAL_MIN
 import android.content.SharedPreferences
 import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.Gender
@@ -95,6 +96,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val stepGoal: StateFlow<Int> = _stepGoal.asStateFlow()
     fun setStepGoal(v: Int) = v.coerceIn(MIN_STEP_GOAL, MAX_STEP_GOAL).let { goal -> put(_stepGoal, goal) { putInt(STEP_GOAL, goal) } }
 
+    /** Minutes asleep a night, 6 to 10 hours; behind the sleep streak, sleep debt and the suggested bedtime. */
+    private val _sleepGoalMin = MutableStateFlow(prefs.getInt(SLEEP_GOAL, SLEEP_GOAL_MIN).coerceIn(MIN_SLEEP_GOAL, MAX_SLEEP_GOAL))
+    val sleepGoalMin: StateFlow<Int> = _sleepGoalMin.asStateFlow()
+    fun setSleepGoalMin(v: Int) = v.coerceIn(MIN_SLEEP_GOAL, MAX_SLEEP_GOAL).let { goal -> put(_sleepGoalMin, goal) { putInt(SLEEP_GOAL, goal) } }
+
     private val _metric = MutableStateFlow(prefs.getBoolean(METRIC, true))
     val metric: StateFlow<Boolean> = _metric.asStateFlow()
     fun setMetric(v: Boolean) = put(_metric, v) { putBoolean(METRIC, v) }
@@ -167,6 +173,12 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         prefs.getStringSet(DISMISSED_WALKS, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
     )
     val dismissedWalks: StateFlow<Set<Long>> = _dismissedWalks.asStateFlow()
+    fun undismissWalk(startMs: Long) {
+        val keep = _dismissedWalks.value - startMs
+        prefs.edit().putStringSet(DISMISSED_WALKS, keep.map { it.toString() }.toSet()).apply()
+        _dismissedWalks.value = keep
+    }
+
     fun dismissWalk(startMs: Long) {
         // Keep two weeks; older hours are past the list anyway.
         val keep = (_dismissedWalks.value + startMs).filter { it > System.currentTimeMillis() - 14L * 24 * 60 * 60 * 1000 }.toSet()
@@ -362,6 +374,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val AGE = "age"
         const val GENDER = "gender"
         const val STEP_GOAL = "step_goal"
+        const val SLEEP_GOAL = "sleep_goal_min"
+        const val MIN_SLEEP_GOAL = 6 * 60
+        const val MAX_SLEEP_GOAL = 10 * 60
         const val METRIC = "metric"
         const val IS_24H = "is_24h"
         const val TODAY_LAYOUT = "today_layout"

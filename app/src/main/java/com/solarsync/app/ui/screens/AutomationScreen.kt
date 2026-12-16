@@ -138,7 +138,9 @@ fun AutomationContent(
                 }
             } else {
                 items(rules, key = { it.id }, contentType = { "rule" }) { rule ->
-                    RuleCard(rule, onEdit = { editing = rule }, onEnabledChange = { onSetRuleEnabled(rule, it) })
+                    Box(listMotion()) {
+                        RuleCard(rule, onEdit = { editing = rule }, onEnabledChange = { onSetRuleEnabled(rule, it) })
+                    }
                 }
                 item(key = "rules-add", contentType = "button") {
                     OutlinedButton(

@@ -45,16 +45,23 @@ class WorkoutsViewModel @Inject constructor(
         viewModelScope.launch { repository.saveWalk(startMs) }
     }
 
-    /** A deleted walk's hour is also dismissed, so it is not offered as a walk again. */
-    fun deleteWorkout(workout: WorkoutEntity) {
-        if (workout.sportKind == WALK_SPORT_KIND) {
-            settings.dismissWalk(
-                Instant.ofEpochMilli(workout.startTime).atZone(ZoneId.systemDefault()).truncatedTo(ChronoUnit.HOURS).toInstant().toEpochMilli()
-            )
-        }
-        viewModelScope.launch {
-            tracks.deleteFor(workout.id)
-            repository.deleteWorkout(workout.id)
+    /**
+     * Deletes the workout and its track, and returns an undo that puts both back. A deleted walk's hour is
+     * also dismissed, so it is not offered as a walk again (until undone).
+     */
+    suspend fun deleteWorkout(workout: WorkoutEntity): () -> Unit {
+        val hour = Instant.ofEpochMilli(workout.startTime).atZone(ZoneId.systemDefault()).truncatedTo(ChronoUnit.HOURS).toInstant().toEpochMilli()
+        val isWalk = workout.sportKind == WALK_SPORT_KIND
+        if (isWalk) settings.dismissWalk(hour)
+        val points = tracks.entitiesFor(workout.id)
+        tracks.deleteFor(workout.id)
+        repository.deleteWorkout(workout.id)
+        return {
+            viewModelScope.launch {
+                repository.restoreWorkout(workout)
+                tracks.restore(points)
+                if (isWalk) settings.undismissWalk(hour)
+            }
         }
     }
 

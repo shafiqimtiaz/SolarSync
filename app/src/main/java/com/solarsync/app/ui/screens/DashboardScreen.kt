@@ -19,6 +19,22 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.roundToInt
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -114,11 +130,14 @@ fun DashboardScreen(
     val weightKg by viewModel.weightKg.collectAsStateWithLifecycle()
     val metric by viewModel.metric.collectAsStateWithLifecycle()
     val lastSyncMs by viewModel.lastSyncMs.collectAsStateWithLifecycle()
+    val syncIntervalMin by viewModel.syncIntervalMin.collectAsStateWithLifecycle()
     val alarms by viewModel.alarms.collectAsStateWithLifecycle()
     val nights by viewModel.nights.collectAsStateWithLifecycle()
     val daysWithData by viewModel.daysWithData.collectAsStateWithLifecycle()
     val stepStreak by viewModel.stepStreak.collectAsStateWithLifecycle()
     val sleepStreak by viewModel.sleepStreak.collectAsStateWithLifecycle()
+    val sleepGoal by viewModel.sleepGoalMin.collectAsStateWithLifecycle()
+    val goalCelebratedOn by viewModel.goalCelebratedOn.collectAsStateWithLifecycle()
 
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
@@ -162,9 +181,13 @@ fun DashboardScreen(
         weightKg = weightKg,
         metric = metric,
         lastSyncMs = lastSyncMs,
+        syncIntervalMin = syncIntervalMin,
         alarms = alarms,
         stepStreak = stepStreak,
         sleepStreak = sleepStreak,
+        sleepGoalMin = sleepGoal,
+        goalCelebratedOn = goalCelebratedOn,
+        onGoalCelebrated = viewModel::markGoalCelebrated,
         onConnectClick = {
             if (savedDevice != null) {
                 viewModel.connectSaved()
@@ -211,6 +234,8 @@ private class Home(
     val distance: Pair<String, String>,
     val kcal: Int,
     val syncLine: String,
+    /** The last sync is more than two intervals old. */
+    val syncStale: Boolean,
     val onWatchClick: () -> Unit,
     val watchMenu: @Composable () -> Unit,
     val onSelectDate: (LocalDate) -> Unit,
@@ -221,7 +246,11 @@ private class Home(
     val onSleep: () -> Unit,
     val onSettings: () -> Unit,
     val stepStreak: Int,
-    val sleepStreak: Int
+    val sleepStreak: Int,
+    val sleepGoalMin: Int,
+    /** Today's steps just reached the goal and it has not been celebrated yet today. */
+    val celebrateGoal: Boolean,
+    val onGoalCelebrated: () -> Unit
 ) {
     val isToday get() = date == today
     val bpm: Int? get() = heart.lastOrNull()?.bpm
@@ -264,10 +293,14 @@ fun DashboardContent(
     weightKg: Int = 70,
     metric: Boolean = true,
     lastSyncMs: Long = 0L,
+    syncIntervalMin: Int = 30,
     alarms: List<AlarmSlot> = emptyList(),
     /** Days in a row at the step goal and nights in a row at the sleep goal. */
     stepStreak: Int = 0,
     sleepStreak: Int = 0,
+    sleepGoalMin: Int = SLEEP_GOAL_MIN,
+    goalCelebratedOn: String? = today.toString(),
+    onGoalCelebrated: (LocalDate) -> Unit = {},
     /** The clock behind "synced …" and the live heart dot; tests pass a fixed one. */
     nowProvider: () -> Long = System::currentTimeMillis,
     showHealthBanner: Boolean = false,
@@ -325,6 +358,7 @@ fun DashboardContent(
             isConnected -> "pull down to sync"
             else -> "not connected"
         },
+        syncStale = !isSyncing && lastSyncMs > 0L && nowMs - lastSyncMs > 2 * syncIntervalMin * 60_000L,
         onWatchClick = { if (isLinked || isBusy) menuOpen = true else onConnectClick() },
         watchMenu = {
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -345,7 +379,10 @@ fun DashboardContent(
         onSleep = onNavigateToSleep,
         onSettings = onNavigateToSettings,
         stepStreak = stepStreak,
-        sleepStreak = sleepStreak
+        sleepStreak = sleepStreak,
+        sleepGoalMin = sleepGoalMin,
+        celebrateGoal = date == today && shown.totalSteps >= stepGoal && goalCelebratedOn != today.toString(),
+        onGoalCelebrated = { onGoalCelebrated(today) }
     )
 
     SyncRefreshBox(isSyncing = isSyncing, enabled = isConnected, onSync = onSyncClick, modifier = modifier.fillMaxSize()) {
@@ -471,9 +508,18 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                     modifier = Modifier.semantics { heading() }
                 )
             }
-            Box {
-                WatchPill(home, container = spot.card, content = spot.text)
-                home.watchMenu()
+            Column(horizontalAlignment = Alignment.End) {
+                Box {
+                    WatchPill(home, container = spot.card, content = spot.text)
+                    home.watchMenu()
+                }
+                Text(
+                    home.syncLine,
+                    style = homeText(11, FontWeight.Medium),
+                    color = if (home.syncStale) spot.warn else spot.muted,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 4.dp, end = 6.dp)
+                )
             }
         }
     }
@@ -494,7 +540,7 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 58.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(morphShape(selected, selectedPercent = 28f, restPercent = 50f))
                         .background(if (selected) spot.selected else spot.chip)
                         .selectable(selected = selected, role = Role.Tab, onClick = { home.onSelectDate(day) })
                         .semantics { contentDescription = FULL_DATE.format(day) + if (hasData) ", has data" else ", no data" }
@@ -539,7 +585,7 @@ private fun LazyListScope.spotlightCards(home: Home) {
             targetState = home.date,
             animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
             label = "day",
-            modifier = Modifier.padding(horizontal = 18.dp).padding(top = 12.dp).riseIn(0)
+            modifier = Modifier.padding(horizontal = 18.dp).padding(top = 12.dp).riseIn(0).morphFrom("steps")
         ) { SpotlightHero(home) }
     }
     item(key = "spot-grid") {
@@ -570,7 +616,7 @@ private fun LazyListScope.spotlightCards(home: Home) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 StreakTile(home.stepStreak, "day", "Step goal", home.onSteps, Modifier.weight(1f))
-                StreakTile(home.sleepStreak, "night", "${SLEEP_GOAL_MIN / 60} h sleep", home.onSleep, Modifier.weight(1f))
+                StreakTile(home.sleepStreak, "night", "${compactDuration(home.sleepGoalMin)} sleep", home.onSleep, Modifier.weight(1f))
             }
         }
     }
@@ -609,6 +655,16 @@ private fun LazyListScope.spotlightCards(home: Home) {
 @Composable
 private fun StreakTile(count: Int, unit: String, goal: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val spot = LocalSpotlight.current
+    // The flame swells for a moment when the streak grows while the screen is open; not from 0, which is also the value before loading.
+    var seen by rememberSaveable { mutableIntStateOf(count) }
+    val flame = remember { Animatable(1f) }
+    LaunchedEffect(count) {
+        if (seen > 0 && count > seen) {
+            flame.animateTo(1.4f, spring(stiffness = Spring.StiffnessMedium))
+            flame.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow))
+        }
+        seen = count
+    }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(22.dp))
@@ -620,7 +676,11 @@ private fun StreakTile(count: Int, unit: String, goal: String, onClick: () -> Un
     ) {
         Icon(
             Icons.Rounded.LocalFireDepartment, contentDescription = null,
-            tint = if (count > 0) spot.accentInk else spot.muted, modifier = Modifier.size(22.dp)
+            tint = if (count > 0) spot.accentInk else spot.muted,
+            modifier = Modifier.size(22.dp).graphicsLayer {
+                scaleX = flame.value
+                scaleY = flame.value
+            }
         )
         Spacer(Modifier.width(10.dp))
         Column {
@@ -635,7 +695,18 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
     val steps = home.stats.totalSteps
     val goal = home.stepGoal
     val (distance, unit) = home.distance
-    val toGo = if (steps >= goal) "Goal reached" else "${formatCount(goal - steps)} to go"
+    val reached = steps >= goal
+    val toGo = if (reached) "Goal reached" else "${formatCount(goal - steps)} to go"
+    val haptics = LocalHapticFeedback.current
+    val pop = remember { Animatable(1f) }
+    if (home.celebrateGoal) {
+        LaunchedEffect(Unit) {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            pop.snapTo(0.6f)
+            pop.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = Spring.StiffnessMediumLow))
+            home.onGoalCelebrated()
+        }
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -647,11 +718,16 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Steps", style = homeText(13, FontWeight.SemiBold), color = spot.onAccent, modifier = Modifier.weight(1f))
             Text(
-                "${percentOf(steps, goal)}% of goal",
+                if (reached) "Goal reached" else "${percentOf(steps, goal)}% of goal",
                 style = homeText(12, FontWeight.SemiBold),
                 color = spot.accent,
                 maxLines = 1,
-                modifier = Modifier.clip(CircleShape).background(spot.onAccent).padding(horizontal = 12.dp, vertical = 6.dp)
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = pop.value
+                        scaleY = pop.value
+                    }
+                    .clip(CircleShape).background(spot.onAccent).padding(horizontal = 12.dp, vertical = 6.dp)
             )
         }
         FitText(
@@ -666,7 +742,12 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
             color = spot.onAccentSoft
         )
         Spacer(Modifier.height(20.dp))
-        val filled = filledSegments(steps, goal, METER_CAPSULES)
+        // The capsules light up one after another on a spatial spring rather than all at once.
+        val filled by animateFloatAsState(
+            filledSegments(steps, goal, METER_CAPSULES).toFloat(),
+            MaterialTheme.motionScheme.slowSpatialSpec(),
+            label = "meter"
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -680,7 +761,7 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .background(if (i < filled) spot.onAccent else spot.accentDim)
+                        .background(if (i < filled.roundToInt()) spot.onAccent else spot.accentDim)
                 )
             }
         }
@@ -701,10 +782,10 @@ private fun SpotCard(label: String, onClick: () -> Unit, modifier: Modifier = Mo
 
 @Composable
 private fun SpotlightHeart(home: Home, modifier: Modifier = Modifier) {
-    SpotCard("heart rate", home.onHeart, modifier) {
+    SpotCard("heart rate", home.onHeart, modifier.morphFrom("heart")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Heart rate", style = homeText(13, FontWeight.Medium), color = spot.muted, modifier = Modifier.weight(1f))
-            if (home.live) LiveDot(spot.heart)
+            if (home.live) LiveDot(spot.heart, home.bpm)
         }
         Spacer(Modifier.height(14.dp))
         ValueWithUnit(home.bpm?.let { "${countUp(it)}" } ?: "--", "bpm", 44, -1.5f, spot.text, spot.muted, unitSize = 14)
@@ -718,7 +799,7 @@ private fun SpotlightHeart(home: Home, modifier: Modifier = Modifier) {
 @Composable
 private fun SpotlightSleep(home: Home, modifier: Modifier = Modifier) {
     val night = home.night
-    SpotCard("sleep", home.onSleep, modifier) {
+    SpotCard("sleep", home.onSleep, modifier.morphFrom("sleep")) {
         Text("Sleep", style = homeText(13, FontWeight.Medium), color = spot.muted)
         Spacer(Modifier.height(6.dp))
         FitText(
@@ -879,13 +960,15 @@ private fun WatchPill(home: Home, container: Color, content: Color) {
 
 @Composable
 private fun StartPill(container: Color, content: Color, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
+            .squish(press)
             .heightIn(min = 36.dp)
             .clip(CircleShape)
             .background(container)
-            .clickable(role = Role.Button, onClickLabel = "Start a workout", onClick = onClick)
+            .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "Start a workout", onClick = onClick)
             .padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -894,10 +977,33 @@ private fun StartPill(container: Color, content: Color, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LiveDot(color: Color) {
+private fun LiveDot(color: Color, bpm: Int?) {
+    // One quick swell per beat, at the measured rate.
+    val periodMs = if (bpm != null && bpm in 30..220) 60_000 / bpm else 0
+    val beat = if (periodMs == 0) {
+        1f
+    } else {
+        val scale by rememberInfiniteTransition(label = "beat").animateFloat(
+            initialValue = 1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                keyframes {
+                    durationMillis = periodMs
+                    1.45f at periodMs * 15 / 100 using FastOutSlowInEasing
+                    1f at periodMs / 2 using LinearOutSlowInEasing
+                }
+            ),
+            label = "beatScale"
+        )
+        scale
+    }
     Box(
         Modifier
             .size(10.dp)
+            .graphicsLayer {
+                scaleX = beat
+                scaleY = beat
+            }
             .clip(CircleShape)
             .background(color)
             .semantics { contentDescription = "Live" }
@@ -1025,11 +1131,13 @@ private fun EmptyDashboard(
             )
             if (!isBusy && !isLinked) {
                 Spacer(Modifier.height(24.dp))
+                val press = remember { MutableInteractionSource() }
                 Button(
                     onClick = onConnectClick,
                     shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 28.dp),
-                    modifier = Modifier.height(52.dp)
+                    interactionSource = press,
+                    modifier = Modifier.squish(press).height(52.dp)
                 ) {
                     Icon(
                         Icons.Rounded.Bluetooth,
