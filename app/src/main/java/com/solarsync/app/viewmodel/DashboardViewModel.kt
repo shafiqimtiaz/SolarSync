@@ -67,6 +67,7 @@ class DashboardViewModel @Inject constructor(
     val weightKg = settings.weightKg
     val metric = settings.metric
     val alarms = settings.alarms
+    val syncIntervalMin = settings.syncIntervalMin
 
     /** Today's date; changes at midnight while the app is open. */
     val today: StateFlow<LocalDate> = todayFlow()

@@ -114,6 +114,7 @@ fun DashboardScreen(
     val weightKg by viewModel.weightKg.collectAsStateWithLifecycle()
     val metric by viewModel.metric.collectAsStateWithLifecycle()
     val lastSyncMs by viewModel.lastSyncMs.collectAsStateWithLifecycle()
+    val syncIntervalMin by viewModel.syncIntervalMin.collectAsStateWithLifecycle()
     val alarms by viewModel.alarms.collectAsStateWithLifecycle()
     val nights by viewModel.nights.collectAsStateWithLifecycle()
     val daysWithData by viewModel.daysWithData.collectAsStateWithLifecycle()
@@ -162,6 +163,7 @@ fun DashboardScreen(
         weightKg = weightKg,
         metric = metric,
         lastSyncMs = lastSyncMs,
+        syncIntervalMin = syncIntervalMin,
         alarms = alarms,
         stepStreak = stepStreak,
         sleepStreak = sleepStreak,
@@ -211,6 +213,8 @@ private class Home(
     val distance: Pair<String, String>,
     val kcal: Int,
     val syncLine: String,
+    /** The last sync is more than two intervals old. */
+    val syncStale: Boolean,
     val onWatchClick: () -> Unit,
     val watchMenu: @Composable () -> Unit,
     val onSelectDate: (LocalDate) -> Unit,
@@ -264,6 +268,7 @@ fun DashboardContent(
     weightKg: Int = 70,
     metric: Boolean = true,
     lastSyncMs: Long = 0L,
+    syncIntervalMin: Int = 30,
     alarms: List<AlarmSlot> = emptyList(),
     /** Days in a row at the step goal and nights in a row at the sleep goal. */
     stepStreak: Int = 0,
@@ -325,6 +330,7 @@ fun DashboardContent(
             isConnected -> "pull down to sync"
             else -> "not connected"
         },
+        syncStale = !isSyncing && lastSyncMs > 0L && nowMs - lastSyncMs > 2 * syncIntervalMin * 60_000L,
         onWatchClick = { if (isLinked || isBusy) menuOpen = true else onConnectClick() },
         watchMenu = {
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -471,9 +477,18 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                     modifier = Modifier.semantics { heading() }
                 )
             }
-            Box {
-                WatchPill(home, container = spot.card, content = spot.text)
-                home.watchMenu()
+            Column(horizontalAlignment = Alignment.End) {
+                Box {
+                    WatchPill(home, container = spot.card, content = spot.text)
+                    home.watchMenu()
+                }
+                Text(
+                    home.syncLine,
+                    style = homeText(11, FontWeight.Medium),
+                    color = if (home.syncStale) spot.warn else spot.muted,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 4.dp, end = 6.dp)
+                )
             }
         }
     }
