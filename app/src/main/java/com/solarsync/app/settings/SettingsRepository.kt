@@ -167,6 +167,12 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         prefs.getStringSet(DISMISSED_WALKS, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
     )
     val dismissedWalks: StateFlow<Set<Long>> = _dismissedWalks.asStateFlow()
+    fun undismissWalk(startMs: Long) {
+        val keep = _dismissedWalks.value - startMs
+        prefs.edit().putStringSet(DISMISSED_WALKS, keep.map { it.toString() }.toSet()).apply()
+        _dismissedWalks.value = keep
+    }
+
     fun dismissWalk(startMs: Long) {
         // Keep two weeks; older hours are past the list anyway.
         val keep = (_dismissedWalks.value + startMs).filter { it > System.currentTimeMillis() - 14L * 24 * 60 * 60 * 1000 }.toSet()

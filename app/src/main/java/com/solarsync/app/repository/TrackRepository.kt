@@ -17,6 +17,10 @@ class TrackRepository @Inject constructor(private val dao: TrackDao) {
 
     suspend fun add(point: TrackPointEntity) = dao.insert(point)
 
+    suspend fun entitiesFor(workoutId: Long): List<TrackPointEntity> = dao.getFor(workoutId)
+
+    suspend fun restore(points: List<TrackPointEntity>) = dao.insertAll(points)
+
     suspend fun pointsFor(workoutId: Long): List<TrackPoint> = dao.getFor(workoutId).map { it.toDomain() }
 
     fun observePointsFor(workoutId: Long): Flow<List<TrackPoint>> = dao.observeFor(workoutId).map { list -> list.map { it.toDomain() } }

@@ -712,6 +712,9 @@ class SensorRepository @Inject constructor(
     /** Removes the workout row. Heart rate and steps stay: they belong to the day, not the workout. */
     suspend fun deleteWorkout(id: Long) = workoutDao.delete(id)
 
+    /** Puts a deleted workout back under its old id. */
+    suspend fun restoreWorkout(workout: WorkoutEntity) = workoutDao.insert(workout)
+
     suspend fun renameWorkout(id: Long, name: String) = workoutDao.rename(id, name)
 
     /** Saves a step-heavy hour as a walk, trimmed to the minutes with steps when the watch sent them. */
