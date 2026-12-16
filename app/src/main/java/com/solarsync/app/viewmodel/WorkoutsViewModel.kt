@@ -6,6 +6,7 @@ import com.solarsync.app.domain.WalkCandidate
 import com.solarsync.app.domain.WorkoutSummary
 import com.solarsync.app.domain.walkCandidates
 import com.solarsync.app.repository.SensorRepository
+import com.solarsync.app.repository.TrackRepository
 import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +17,8 @@ import javax.inject.Inject
 @HiltViewModel
 class WorkoutsViewModel @Inject constructor(
     private val repository: SensorRepository,
-    private val settings: SettingsRepository
+    private val settings: SettingsRepository,
+    private val tracks: TrackRepository
 ) : ViewModel() {
 
     /** Newest first; null until the first load so the screen doesn't flash the empty state. */
@@ -36,6 +38,13 @@ class WorkoutsViewModel @Inject constructor(
 
     fun saveWalk(startMs: Long) {
         viewModelScope.launch { repository.saveWalk(startMs) }
+    }
+
+    fun deleteWorkout(id: Long) {
+        viewModelScope.launch {
+            tracks.deleteFor(id)
+            repository.deleteWorkout(id)
+        }
     }
 
     fun dismissWalk(startMs: Long) = settings.dismissWalk(startMs)

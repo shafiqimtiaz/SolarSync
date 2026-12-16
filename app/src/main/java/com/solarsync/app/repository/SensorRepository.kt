@@ -709,6 +709,9 @@ class SensorRepository @Inject constructor(
 
     suspend fun finishWorkout(id: Long) = workoutDao.setEnd(id, System.currentTimeMillis())
 
+    /** Removes the workout row. Heart rate and steps stay: they belong to the day, not the workout. */
+    suspend fun deleteWorkout(id: Long) = workoutDao.delete(id)
+
     /** Saves a step-heavy hour as a walk, trimmed to the minutes with steps when the watch sent them. */
     suspend fun saveWalk(hourStartMs: Long): Long {
         val hourEnd = hourStartMs + 60 * 60_000L

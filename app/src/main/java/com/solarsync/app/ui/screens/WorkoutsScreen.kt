@@ -18,8 +18,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -107,6 +109,7 @@ fun WorkoutsScreen(
         walks = walks,
         onSaveWalk = viewModel::saveWalk,
         onDismissWalk = viewModel::dismissWalk,
+        onDeleteWorkout = viewModel::deleteWorkout,
         onStartLive = {
             if (hasPreciseLocation(context)) liveModel.start(context)
             else permissionLauncher.launch(
@@ -149,6 +152,7 @@ fun WorkoutsContent(
     walks: List<WalkCandidate> = emptyList(),
     onSaveWalk: (Long) -> Unit = {},
     onDismissWalk: (Long) -> Unit = {},
+    onDeleteWorkout: ((Long) -> Unit)? = null,
     clock: () -> Long = System::currentTimeMillis
 ) {
     // The id survives rotation and process death; the summary itself is looked up again from the list.
@@ -164,7 +168,8 @@ fun WorkoutsContent(
             WorkoutDetailContent(
                 summary, today,
                 modifier = Modifier.padding(horizontal = ScreenGutter).padding(bottom = 32.dp),
-                onShareGpx = onShareGpx?.let { share -> { share(summary.workout) } }
+                onShareGpx = onShareGpx?.let { share -> { share(summary.workout) } },
+                onDelete = onDeleteWorkout?.let { delete -> { selectedId = null; delete(summary.workout.id) } }
             )
         }
     }
@@ -520,8 +525,20 @@ fun WorkoutDetailContent(
     summary: WorkoutSummary,
     today: LocalDate,
     modifier: Modifier = Modifier,
-    onShareGpx: (() -> Unit)? = null
+    onShareGpx: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
 ) {
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    if (confirmDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this workout?") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        )
+    }
     val stats = summary.stats
     val hr = remember(summary.heartRates) { summary.heartRates.filter { it.bpm in MIN_VALID_BPM..MAX_VALID_BPM } }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -570,6 +587,13 @@ fun WorkoutDetailContent(
                 Icon(Icons.Rounded.Share, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("Export GPX")
+            }
+        }
+        if (onDelete != null) {
+            TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.width(8.dp))
+                Text("Delete workout", color = MaterialTheme.colorScheme.error)
             }
         }
     }
