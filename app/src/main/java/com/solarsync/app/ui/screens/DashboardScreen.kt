@@ -19,6 +19,14 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.roundToInt
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -121,6 +129,7 @@ fun DashboardScreen(
     val stepStreak by viewModel.stepStreak.collectAsStateWithLifecycle()
     val sleepStreak by viewModel.sleepStreak.collectAsStateWithLifecycle()
     val sleepGoal by viewModel.sleepGoalMin.collectAsStateWithLifecycle()
+    val goalCelebratedOn by viewModel.goalCelebratedOn.collectAsStateWithLifecycle()
 
     val savedDevice by viewModel.savedDevice.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
@@ -169,6 +178,8 @@ fun DashboardScreen(
         stepStreak = stepStreak,
         sleepStreak = sleepStreak,
         sleepGoalMin = sleepGoal,
+        goalCelebratedOn = goalCelebratedOn,
+        onGoalCelebrated = viewModel::markGoalCelebrated,
         onConnectClick = {
             if (savedDevice != null) {
                 viewModel.connectSaved()
@@ -228,7 +239,10 @@ private class Home(
     val onSettings: () -> Unit,
     val stepStreak: Int,
     val sleepStreak: Int,
-    val sleepGoalMin: Int
+    val sleepGoalMin: Int,
+    /** Today's steps just reached the goal and it has not been celebrated yet today. */
+    val celebrateGoal: Boolean,
+    val onGoalCelebrated: () -> Unit
 ) {
     val isToday get() = date == today
     val bpm: Int? get() = heart.lastOrNull()?.bpm
@@ -277,6 +291,8 @@ fun DashboardContent(
     stepStreak: Int = 0,
     sleepStreak: Int = 0,
     sleepGoalMin: Int = SLEEP_GOAL_MIN,
+    goalCelebratedOn: String? = today.toString(),
+    onGoalCelebrated: (LocalDate) -> Unit = {},
     /** The clock behind "synced …" and the live heart dot; tests pass a fixed one. */
     nowProvider: () -> Long = System::currentTimeMillis,
     showHealthBanner: Boolean = false,
@@ -356,7 +372,9 @@ fun DashboardContent(
         onSettings = onNavigateToSettings,
         stepStreak = stepStreak,
         sleepStreak = sleepStreak,
-        sleepGoalMin = sleepGoalMin
+        sleepGoalMin = sleepGoalMin,
+        celebrateGoal = date == today && shown.totalSteps >= stepGoal && goalCelebratedOn != today.toString(),
+        onGoalCelebrated = { onGoalCelebrated(today) }
     )
 
     SyncRefreshBox(isSyncing = isSyncing, enabled = isConnected, onSync = onSyncClick, modifier = modifier.fillMaxSize()) {
@@ -655,7 +673,18 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
     val steps = home.stats.totalSteps
     val goal = home.stepGoal
     val (distance, unit) = home.distance
-    val toGo = if (steps >= goal) "Goal reached" else "${formatCount(goal - steps)} to go"
+    val reached = steps >= goal
+    val toGo = if (reached) "Goal reached" else "${formatCount(goal - steps)} to go"
+    val haptics = LocalHapticFeedback.current
+    val pop = remember { Animatable(1f) }
+    if (home.celebrateGoal) {
+        LaunchedEffect(Unit) {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            pop.snapTo(0.6f)
+            pop.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = Spring.StiffnessMediumLow))
+            home.onGoalCelebrated()
+        }
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -667,11 +696,16 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Steps", style = homeText(13, FontWeight.SemiBold), color = spot.onAccent, modifier = Modifier.weight(1f))
             Text(
-                "${percentOf(steps, goal)}% of goal",
+                if (reached) "Goal reached" else "${percentOf(steps, goal)}% of goal",
                 style = homeText(12, FontWeight.SemiBold),
                 color = spot.accent,
                 maxLines = 1,
-                modifier = Modifier.clip(CircleShape).background(spot.onAccent).padding(horizontal = 12.dp, vertical = 6.dp)
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = pop.value
+                        scaleY = pop.value
+                    }
+                    .clip(CircleShape).background(spot.onAccent).padding(horizontal = 12.dp, vertical = 6.dp)
             )
         }
         FitText(
@@ -686,7 +720,12 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
             color = spot.onAccentSoft
         )
         Spacer(Modifier.height(20.dp))
-        val filled = filledSegments(steps, goal, METER_CAPSULES)
+        // The capsules light up one after another on a spatial spring rather than all at once.
+        val filled by animateFloatAsState(
+            filledSegments(steps, goal, METER_CAPSULES).toFloat(),
+            MaterialTheme.motionScheme.slowSpatialSpec(),
+            label = "meter"
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -700,7 +739,7 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .background(if (i < filled) spot.onAccent else spot.accentDim)
+                        .background(if (i < filled.roundToInt()) spot.onAccent else spot.accentDim)
                 )
             }
         }

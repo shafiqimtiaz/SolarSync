@@ -64,6 +64,15 @@ class DashboardViewModel @Inject constructor(
     fun dismissHealthBanner() { bannerDismissed.value = true }
 
     val stepGoal = settings.stepGoal
+
+    private val _goalCelebratedOn = MutableStateFlow(settings.lastFired(GOAL_CELEBRATED))
+    /** The last day the step goal got its one-time celebration. */
+    val goalCelebratedOn: StateFlow<String?> = _goalCelebratedOn.asStateFlow()
+
+    fun markGoalCelebrated(day: LocalDate) {
+        settings.markFired(GOAL_CELEBRATED, day.toString())
+        _goalCelebratedOn.value = day.toString()
+    }
     val sleepGoalMin = settings.sleepGoalMin
     val heightCm = settings.heightCm
     val weightKg = settings.weightKg
@@ -156,6 +165,7 @@ class DashboardViewModel @Inject constructor(
     companion object {
         /** Saved-state key for the picked day (yyyy-MM-dd). */
         const val PICKED_DATE = "picked_date"
+        private const val GOAL_CELEBRATED = "goal_celebrated"
 
         private const val READINGS_THROTTLE_MS = 1_000L
         private const val STATS_REFRESH_MS = 60_000L
