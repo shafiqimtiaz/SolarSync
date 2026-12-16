@@ -20,9 +20,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -561,13 +565,39 @@ fun WorkoutDetailContent(
     val stats = summary.stats
     val hr = remember(summary.heartRates) { summary.heartRates.filter { it.bpm in MIN_VALID_BPM..MAX_VALID_BPM } }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column {
-            Text(summary.workout.sportName, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                workoutWhen(summary.workout.startTime, today, clockFormat()),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(summary.workout.sportName, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    workoutWhen(summary.workout.startTime, today, clockFormat()),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (onRename != null || onDelete != null) {
+                var menuOpen by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "Workout options", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (onRename != null) {
+                            DropdownMenuItem(
+                                text = { Text("Rename") },
+                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                onClick = { menuOpen = false; renaming = true }
+                            )
+                        }
+                        if (onDelete != null) {
+                            DropdownMenuItem(
+                                text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = { menuOpen = false; confirmDelete = true }
+                            )
+                        }
+                    }
+                }
+            }
         }
         MetricRow(
             listOf(
@@ -606,20 +636,6 @@ fun WorkoutDetailContent(
                 Icon(Icons.Rounded.Share, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("Export GPX")
-            }
-        }
-        if (onRename != null) {
-            OutlinedButton(onClick = { renaming = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.Edit, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Rename")
-            }
-        }
-        if (onDelete != null) {
-            TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.width(8.dp))
-                Text("Delete workout", color = MaterialTheme.colorScheme.error)
             }
         }
     }
