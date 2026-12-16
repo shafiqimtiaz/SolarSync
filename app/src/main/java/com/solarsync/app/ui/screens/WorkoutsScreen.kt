@@ -220,11 +220,14 @@ fun WorkoutsContent(
                     }
                 }
                 items(walks, key = { "walk-${it.startMs}" }, contentType = { "walk" }) { walk ->
-                    WalkSuggestionCard(walk, today, onSave = { onSaveWalk(walk.startMs) }, onDismiss = { onDismissWalk(walk.startMs) })
+                    Box(listMotion()) {
+                        WalkSuggestionCard(walk, today, onSave = { onSaveWalk(walk.startMs) }, onDismiss = { onDismissWalk(walk.startMs) })
+                    }
                 }
                 if (workouts != null && workouts.isEmpty() && onStartLive == null) {
                     item(key = "empty", contentType = "card") {
                         EmptyStateCard(
+                            modifier = listMotion(),
                             icon = Icons.Rounded.FitnessCenter,
                             color = LocalSpotlight.current.accentInk,
                             title = "No workouts yet",
@@ -233,18 +236,18 @@ fun WorkoutsContent(
                     }
                 }
                 if (history.isNotEmpty()) {
-                    item(key = "week", contentType = "week") { WeekSummaryCard(history, today) }
+                    item(key = "week", contentType = "week") { Box(listMotion()) { WeekSummaryCard(history, today) } }
                     item(key = "history-title", contentType = "title") {
                         Text(
                             "History",
                             style = SpotType.strong,
                             color = LocalSpotlight.current.muted,
-                            modifier = Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() }
+                            modifier = listMotion().padding(start = 4.dp, top = 8.dp).semantics { heading() }
                         )
                     }
                 }
                 items(history, key = { it.workout.id }, contentType = { "workout" }) { summary ->
-                    WorkoutCard(summary, today, onClick = { selectedId = summary.workout.id })
+                    WorkoutCard(summary, today, onClick = { selectedId = summary.workout.id }, modifier = listMotion())
                 }
             }
         }
