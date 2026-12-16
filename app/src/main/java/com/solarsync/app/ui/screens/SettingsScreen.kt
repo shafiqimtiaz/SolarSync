@@ -3,6 +3,7 @@ package com.solarsync.app.ui.screens
 import com.solarsync.app.ui.theme.bestOn
 import android.Manifest
 import androidx.activity.compose.BackHandler
+import com.solarsync.app.health.SystemSettingsLauncher
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -135,6 +136,8 @@ data class SettingsState(
     val weeklyRecap: Boolean = true,
     val chargeReminder: Boolean = true,
     val sleepGoalMin: Int = 480,
+    /** Android is blocking this app's notifications, so the phone reminders cannot show. */
+    val notificationsBlocked: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accent: Accent = Accent.SUN,
     val watchConnected: Boolean = false,
@@ -180,6 +183,7 @@ interface SettingsActions {
     fun setBedtimeReminder(v: Boolean) {}
     fun setWeeklyRecap(v: Boolean) {}
     fun setChargeReminder(v: Boolean) {}
+    fun allowNotifications() {}
     fun openBluetoothLog() {}
     fun openConnectionHealth() {}
     fun openAutomation() {}
@@ -207,8 +211,16 @@ fun SettingsScreen(
     val s = viewModel.settings
 
     var notificationAccess by remember { mutableStateOf(hasNotificationAccess(context)) }
+    var notificationsOn by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+    // From the "Allow notifications" row a refusal opens Android settings; from a switch it does not.
+    var settingsIfRefused by remember { mutableStateOf(false) }
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!granted && settingsIfRefused) SystemSettingsLauncher.notificationSettings(context)
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationAccess = hasNotificationAccess(context)
+        notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
         viewModel.refreshHealth()
         viewModel.refreshHealthConnect()
     }
@@ -299,6 +311,7 @@ fun SettingsScreen(
         weeklyRecap = weeklyRecap,
         chargeReminder = chargeReminder,
         sleepGoalMin = sleepGoal,
+        notificationsBlocked = !notificationsOn,
         themeMode = themeMode,
         accent = accent,
         watchConnected = watchConnected,
@@ -345,9 +358,27 @@ fun SettingsScreen(
             override fun setHrHighAlert(bpm: Int) = s.setHrHighAlert(bpm)
             override fun setHrLowAlert(bpm: Int) = s.setHrLowAlert(bpm)
             override fun setLostWarning(v: Boolean) = s.setLostWarning(v)
-            override fun setBedtimeReminder(v: Boolean) = s.setBedtimeReminder(v)
-            override fun setWeeklyRecap(v: Boolean) = s.setWeeklyRecap(v)
-            override fun setChargeReminder(v: Boolean) = s.setChargeReminder(v)
+            override fun setBedtimeReminder(v: Boolean) {
+                s.setBedtimeReminder(v)
+                if (v && !notificationsOn) askForNotifications(fromRow = false)
+            }
+            override fun setWeeklyRecap(v: Boolean) {
+                s.setWeeklyRecap(v)
+                if (v && !notificationsOn) askForNotifications(fromRow = false)
+            }
+            override fun setChargeReminder(v: Boolean) {
+                s.setChargeReminder(v)
+                if (v && !notificationsOn) askForNotifications(fromRow = false)
+            }
+            override fun allowNotifications() = askForNotifications(fromRow = true)
+            private fun askForNotifications(fromRow: Boolean) {
+                settingsIfRefused = fromRow
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else if (fromRow) {
+                    SystemSettingsLauncher.notificationSettings(context)
+                }
+            }
             override fun openBluetoothLog() = onOpenDebug()
             override fun openConnectionHealth() = onOpenHealth()
             override fun openAutomation() = onOpenAutomation()
@@ -922,6 +953,15 @@ private fun PhoneRemindersCard(state: SettingsState, actions: SettingsActions) {
         SwitchRow("Weekly recap", state.weeklyRecap, actions::setWeeklyRecap, subtitle = "Mondays")
         SettingsDivider()
         SwitchRow("Charge watch", state.chargeReminder, actions::setChargeReminder, subtitle = "Under 2 days of battery left")
+        if (state.notificationsBlocked && (state.bedtimeReminder || state.weeklyRecap || state.chargeReminder)) {
+            SettingsDivider()
+            ActionRow(
+                title = "Allow notifications",
+                subtitle = "Reminders are blocked",
+                onClick = actions::allowNotifications,
+                titleColor = MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 
