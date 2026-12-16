@@ -191,6 +191,18 @@ class SensorRepository @Inject constructor(
                 delay(WIDGET_MIN_INTERVAL_MS)
             }
         }
+        // Once a sync goes quiet, redraw at once instead of waiting out the throttle above.
+        scope.launch {
+            settings.lastSyncMs.drop(1).debounce(SYNC_SETTLE_MS).collect {
+                try {
+                    SolarWidget.refresh(context)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Widget refresh failed", e)
+                }
+            }
+        }
 
         scope.launch {
             connectionManager.sensorData.collect { data ->
@@ -370,6 +382,7 @@ class SensorRepository @Inject constructor(
                 ) {
                     val frame = SleepFrameEntity(timestamp = System.currentTimeMillis(), kind = data.kind.name, hex = data.hex)
                     sleepReplyFilter.accept(frame, frame.hex).forEach { sleepFrameDao.insert(it) }
+                    markSynced()
                 }
             }
             is SensorData.StepHistory -> {
@@ -793,5 +806,6 @@ class SensorRepository @Inject constructor(
         const val RAW_BATCH_MAX = 50
         const val RAW_FLUSH_MS = 2_000L
         const val WIDGET_MIN_INTERVAL_MS = 60_000L
+        const val SYNC_SETTLE_MS = 5_000L
     }
 }
