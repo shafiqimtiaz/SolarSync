@@ -11,6 +11,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -205,6 +210,15 @@ private fun HypnogramCard(night: SleepNight) {
         .map { (it.toInstant().toEpochMilli() - start) / total to hourLabel(it.hour, is24h) }
         .toList()
     val summary = HYPNOGRAM_ROWS.joinToString { "${stageLabel(it)} ${formatDuration(stageMinutes(night, it))}" }
+    // The stages draw in from bedtime to wake, once per night.
+    var drawn by rememberSaveable(night.startMs) { mutableStateOf(false) }
+    val reveal = remember(night.startMs) { Animatable(if (drawn) 1f else 0f) }
+    LaunchedEffect(night.startMs) {
+        if (!drawn) {
+            reveal.animateTo(1f, tween(1200, easing = FastOutSlowInEasing))
+            drawn = true
+        }
+    }
     SpotCard("Stages", Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Sleep stages: $summary" }) {
         Spacer(Modifier.height(8.dp))
         Row {
@@ -226,6 +240,7 @@ private fun HypnogramCard(night: SleepNight) {
                     val y = rowH * row + rowH / 2
                     drawLine(spot.tile, Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
                 }
+                clipRect(right = size.width * reveal.value) {
                 night.spans.forEach { span ->
                     val row = HYPNOGRAM_ROWS.indexOf(span.stage)
                     val x = size.width * (span.startMs - start) / total
@@ -236,6 +251,7 @@ private fun HypnogramCard(night: SleepNight) {
                         Size(w.coerceAtMost(size.width - x), barH),
                         CornerRadius(barH / 2, barH / 2)
                     )
+                }
                 }
                 ticks.forEach { (f, text) ->
                     val layout = measurer.measure(text, tickStyle)
