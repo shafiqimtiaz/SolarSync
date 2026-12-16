@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -92,4 +94,19 @@ fun morphShape(selected: Boolean, selectedPercent: Float, restPercent: Float): S
         label = "corner"
     )
     return RoundedCornerShape(percent.roundToInt().coerceIn(0, 50))
+}
+
+/** Squashes the element while [interaction] is pressed and springs it back with a small bounce. */
+@Composable
+fun Modifier.squish(interaction: InteractionSource): Modifier {
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) 0.9f else 1f,
+        spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium),
+        label = "squish"
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
 }

@@ -19,6 +19,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -958,13 +960,15 @@ private fun WatchPill(home: Home, container: Color, content: Color) {
 
 @Composable
 private fun StartPill(container: Color, content: Color, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
+            .squish(press)
             .heightIn(min = 36.dp)
             .clip(CircleShape)
             .background(container)
-            .clickable(role = Role.Button, onClickLabel = "Start a workout", onClick = onClick)
+            .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "Start a workout", onClick = onClick)
             .padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1127,11 +1131,13 @@ private fun EmptyDashboard(
             )
             if (!isBusy && !isLinked) {
                 Spacer(Modifier.height(24.dp))
+                val press = remember { MutableInteractionSource() }
                 Button(
                     onClick = onConnectClick,
                     shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 28.dp),
-                    modifier = Modifier.height(52.dp)
+                    interactionSource = press,
+                    modifier = Modifier.squish(press).height(52.dp)
                 ) {
                     Icon(
                         Icons.Rounded.Bluetooth,

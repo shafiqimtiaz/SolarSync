@@ -40,6 +40,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -355,13 +357,15 @@ private fun WalkSuggestionCard(walk: WalkCandidate, today: LocalDate, onSave: ()
             )
         }
         TextButton(onClick = onDismiss) { Text("No", color = spot.muted) }
+        val press = remember { MutableInteractionSource() }
         Box(
             Modifier
                 .minimumInteractiveComponentSize()
+                .squish(press)
                 .heightIn(min = 40.dp)
                 .clip(CircleShape)
                 .background(spot.selected)
-                .clickable(role = Role.Button, onClickLabel = "Save as a walk", onClick = onSave)
+                .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "Save as a walk", onClick = onSave)
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -394,13 +398,15 @@ private fun StartWorkoutCard(onStart: () -> Unit, permissionDenied: Boolean, emp
                 )
             }
             Spacer(Modifier.width(10.dp))
+            val press = remember { MutableInteractionSource() }
             Box(
                 Modifier
                     .minimumInteractiveComponentSize()
+                    .squish(press)
                     .heightIn(min = 40.dp)
                     .clip(CircleShape)
                     .background(spot.selected)
-                    .clickable(role = Role.Button, onClickLabel = "Start an outdoor workout", onClick = onStart)
+                    .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "Start an outdoor workout", onClick = onStart)
                     .padding(horizontal = 22.dp),
                 contentAlignment = Alignment.Center
             ) {
