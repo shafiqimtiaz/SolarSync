@@ -1,5 +1,7 @@
 package com.solarsync.app.settings
 
+import com.solarsync.app.domain.DAY_MS
+import com.solarsync.app.domain.toLocalDateOrNull
 import com.solarsync.app.ui.theme.Accent
 import com.solarsync.app.ui.theme.ThemeMode
 import android.content.Context
@@ -50,7 +52,7 @@ private const val SLEEP_TAGS_KEY = "sleep_tags"
 /** "2026-12-13|Late coffee" entries back to tags per date; anything unreadable is dropped. */
 internal fun decodeSleepTags(entries: Set<String>): Map<java.time.LocalDate, Set<String>> =
     entries.mapNotNull { e ->
-        val date = runCatching { java.time.LocalDate.parse(e.substringBefore('|')) }.getOrNull()
+        val date = e.substringBefore('|').toLocalDateOrNull()
         val tag = e.substringAfter('|', "")
         if (date == null || tag.isEmpty()) null else date to tag
     }.groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
@@ -181,7 +183,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
 
     fun dismissWalk(startMs: Long) {
         // Keep two weeks; older hours are past the list anyway.
-        val keep = (_dismissedWalks.value + startMs).filter { it > System.currentTimeMillis() - 14L * 24 * 60 * 60 * 1000 }.toSet()
+        val keep = (_dismissedWalks.value + startMs).filter { it > System.currentTimeMillis() - 14 * DAY_MS }.toSet()
         prefs.edit().putStringSet(DISMISSED_WALKS, keep.map { it.toString() }.toSet()).apply()
         _dismissedWalks.value = keep
     }

@@ -3,6 +3,7 @@ package com.solarsync.app.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.DAY_MS
 import com.solarsync.app.domain.WALK_SPORT_KIND
 import com.solarsync.app.domain.WalkCandidate
 import com.solarsync.app.domain.WorkoutSummary
@@ -74,7 +75,7 @@ class WorkoutsViewModel @Inject constructor(
     fun dismissWalk(startMs: Long) = settings.dismissWalk(startMs)
 
     private companion object {
-        const val WALK_LOOKBACK_MS = 7L * 24 * 60 * 60 * 1000
+        const val WALK_LOOKBACK_MS = 7 * DAY_MS
         const val MAX_WALKS = 3
     }
 }

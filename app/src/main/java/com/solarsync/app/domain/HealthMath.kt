@@ -151,7 +151,7 @@ data class WeekTotals(val steps: Int, val activeMinutes: Int, val avgResting: In
 
 fun weekTotals(summaries: List<DailySummaryEntity>, from: LocalDate, to: LocalDate): WeekTotals {
     val inRange = summaries.filter { s ->
-        val d = runCatching { LocalDate.parse(s.date) }.getOrNull()
+        val d = s.date.toLocalDateOrNull()
         d != null && !d.isBefore(from) && !d.isAfter(to)
     }
     val resting = inRange.map { it.restingHeartRate }.filter { it > 0 }

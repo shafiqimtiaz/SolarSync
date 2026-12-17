@@ -39,6 +39,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.solarsync.app.MainActivity
+import com.solarsync.app.domain.HOUR_MS
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.domain.goalProgress
 import com.solarsync.app.repository.SensorRepository
@@ -91,7 +92,7 @@ class SolarWidget : GlanceAppWidget() {
     }
 
     companion object {
-        private const val SLEEP_LOOKBACK_MS = 36L * 60 * 60 * 1000
+        private const val SLEEP_LOOKBACK_MS = 36 * HOUR_MS
 
         /**
          * Redraws every placed widget; safe to call when there is none. The repository throttles calls to at

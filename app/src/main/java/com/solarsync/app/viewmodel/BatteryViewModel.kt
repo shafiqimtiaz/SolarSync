@@ -46,9 +46,7 @@ class BatteryViewModel @Inject constructor(
         .stateIn(viewModelScope, WhileUiSubscribed, null)
 
     val isSyncing: StateFlow<Boolean> = repository.isSyncing
-    val canSync: StateFlow<Boolean> = repository.connectionState
-        .map { it is com.solarsync.app.ble.HaylouConnectionManager.ConnectionState.Connected }
-        .stateIn(viewModelScope, WhileUiSubscribed, false)
+    val canSync: StateFlow<Boolean> = repository.isConnected.stateIn(viewModelScope, WhileUiSubscribed, false)
 
     fun syncBattery() = repository.syncAllData()
 

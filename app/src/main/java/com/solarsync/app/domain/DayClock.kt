@@ -9,9 +9,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
+const val HOUR_MS = 60L * 60 * 1000
+const val DAY_MS = 24 * HOUR_MS
+
 private const val MAX_WAIT_MS = 60_000L
 private const val MIN_WAIT_MS = 1_000L
 private const val MIDNIGHT_SLACK_MS = 500L
+
+/** An ISO date such as 2026-12-17, or null when [this] isn't one. */
+fun String.toLocalDateOrNull(): LocalDate? = runCatching { LocalDate.parse(this) }.getOrNull()
 
 /** Milliseconds from [now] to the start of the next local day (23 or 25 hours long on DST days). */
 fun millisUntilNextDay(now: ZonedDateTime): Long =

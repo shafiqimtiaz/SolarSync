@@ -108,7 +108,7 @@ fun TrendsContent(
     val average = remember(sorted) { rollingAverage(sorted.map { it.totalSteps.toFloat() }).takeLast(CHART_DAYS) }
     val heatmap = remember(hourly, today) { activityHeatmap(hourly, today) }
     val stepsByDate = remember(dailySummaries) {
-        dailySummaries.mapNotNull { s -> parseDate(s.date)?.let { it to s.totalSteps } }.toMap()
+        dailySummaries.mapNotNull { s -> s.date.toLocalDateOrNull()?.let { it to s.totalSteps } }.toMap()
     }
     val rhythm = remember(stepsByDate, nights, today) { weekdayRhythm(stepsByDate, nights, today) }
     val trend = remember(stepsByDate, today) { stepsTrendPercent(stepsByDate, today) }
@@ -198,7 +198,7 @@ fun TrendsContent(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .clickable(onClickLabel = "Open day") {
-                                parseDate(summary.date)?.let(onDayClick)
+                                summary.date.toLocalDateOrNull()?.let(onDayClick)
                             }
                     )
                 }
@@ -294,11 +294,11 @@ private fun MonthCard(
 ) {
     val progress = remember(summaries, goal) {
         summaries.mapNotNull { s ->
-            parseDate(s.date)?.let { it to goalProgress(s.totalSteps, goal) }
+            s.date.toLocalDateOrNull()?.let { it to goalProgress(s.totalSteps, goal) }
         }.toMap()
     }
     val earliest = remember(summaries) {
-        summaries.mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }.minOrNull()?.let { YearMonth.from(it) }
+        summaries.mapNotNull { it.date.toLocalDateOrNull() }.minOrNull()?.let { YearMonth.from(it) }
     }
     SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp)) {
         StepperHeader(
@@ -311,12 +311,10 @@ private fun MonthCard(
     }
 }
 
-private fun parseDate(date: String): LocalDate? = runCatching { LocalDate.parse(date) }.getOrNull()
-
-private fun dayLabel(date: String): String = parseDate(date)?.dayOfMonth?.toString() ?: date.takeLast(2)
+private fun dayLabel(date: String): String = date.toLocalDateOrNull()?.dayOfMonth?.toString() ?: date.takeLast(2)
 
 private fun longDate(date: String): String =
-    parseDate(date)?.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)) ?: date
+    date.toLocalDateOrNull()?.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)) ?: date
 
 /** The week in a few plain sentences: a lead line, then the rest as short bullets. */
 @Composable

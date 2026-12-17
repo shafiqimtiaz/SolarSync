@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.solarsync.app.data.entity.DailySummaryEntity
+import com.solarsync.app.domain.DAY_MS
 import com.solarsync.app.domain.todayFlow
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
@@ -62,7 +63,7 @@ class TrendsViewModel @Inject constructor(
     private companion object {
         const val SUMMARY_DAYS = 400
         const val KEY_MONTH = "month"
-        const val NIGHTS_WINDOW_MS = 30L * 24 * 60 * 60 * 1000
-        const val HOURLY_WINDOW_MS = 29L * 24 * 60 * 60 * 1000
+        const val NIGHTS_WINDOW_MS = 30 * DAY_MS
+        const val HOURLY_WINDOW_MS = 29 * DAY_MS
     }
 }

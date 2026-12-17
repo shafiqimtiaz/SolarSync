@@ -6,6 +6,7 @@ import com.solarsync.app.ble.GattCharInfo
 import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.ble.describe
 import com.solarsync.app.ble.parseHex
+import com.solarsync.app.domain.DAY_MS
 import com.solarsync.app.repository.SensorRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +84,6 @@ class DebugViewModel @Inject constructor(
     }
 
     private companion object {
-        const val RAW_EXPORT_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
+        const val RAW_EXPORT_WINDOW_MS = 14 * DAY_MS
     }
 }

@@ -23,7 +23,7 @@ fun weekInsight(summaries: List<DailySummaryEntity>, today: LocalDate, goal: Int
     val comparison = compareWeeks(summaries, today)
     val stepsByDate = HashMap<LocalDate, Int>(summaries.size * 2)
     summaries.forEach { s ->
-        runCatching { LocalDate.parse(s.date) }.getOrNull()?.let { stepsByDate[it] = s.totalSteps }
+        s.date.toLocalDateOrNull()?.let { stepsByDate[it] = s.totalSteps }
     }
     val from = today.minusDays(6)
     val week = periodStats(stepsByDate, from, today, goal)
