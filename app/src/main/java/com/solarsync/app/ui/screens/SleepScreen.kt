@@ -36,6 +36,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.domain.SLEEP_GOAL_MIN
 import com.solarsync.app.domain.compactDuration
+import com.solarsync.app.domain.nightsByDate
 import com.solarsync.app.domain.stageBlocks
 import androidx.compose.foundation.clickable
 import com.solarsync.app.domain.SleepNight
@@ -340,8 +341,7 @@ private fun StageTotals(night: SleepNight, stages: List<SleepStage>, colors: Map
 private fun WeekCard(nights: List<SleepNight>, today: LocalDate, goalMin: Int) {
     val spot = LocalSpotlight.current
     val days = (NIGHT_CHART_DAYS - 1 downTo 0).map { today.minusDays(it.toLong()) }
-    // The longest record per date, as sleepDebt uses, so a nap on the same date doesn't replace the night.
-    val asleepByDate = nights.groupBy { it.date }.mapValues { (_, n) -> n.maxOf { it.asleepMin } }
+    val asleepByDate = nightsByDate(nights).mapValues { it.value.asleepMin }
     val recorded = days.mapNotNull { asleepByDate[it]?.takeIf { m -> m > 0 } }
     val top = maxOf(recorded.maxOrNull() ?: 0, goalMin * 5 / 4).toFloat()
     val bar = spot.sleepStage(SleepStage.LIGHT)
