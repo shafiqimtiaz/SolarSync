@@ -9,6 +9,7 @@ import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
+import com.solarsync.app.domain.DAY_MS
 import com.solarsync.app.domain.SleepStage
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
@@ -156,7 +157,6 @@ class HealthSyncManager @Inject constructor(
         Metadata.autoRecorded(device = device, clientRecordId = clientRecordId, clientRecordVersion = 1)
 
     private companion object {
-        const val DAY_MS = 24L * 60 * 60 * 1000
         const val BATCH = 500
     }
 }

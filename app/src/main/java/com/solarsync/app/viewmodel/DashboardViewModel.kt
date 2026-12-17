@@ -6,10 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.DAY_MS
 import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.goalStreak
 import com.solarsync.app.domain.sleepStreak
 import com.solarsync.app.domain.stepsByDate
+import com.solarsync.app.domain.toLocalDateOrNull
 import com.solarsync.app.health.ConnectionHealthMonitor
 import com.solarsync.app.health.needsHealthBanner
 import com.solarsync.app.domain.endMillis
@@ -45,7 +47,7 @@ class DashboardViewModel @Inject constructor(
 
     /** Decoded nights of the last 30 days, oldest first. */
     val nights: StateFlow<List<SleepNight>> = repository
-        .sleepFramesSince(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
+        .sleepFramesSince(System.currentTimeMillis() - 30 * DAY_MS)
         .map { com.solarsync.app.domain.SleepDecoder.decodeNights(it) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
@@ -92,7 +94,7 @@ class DashboardViewModel @Inject constructor(
      * Null means today, so the screen follows midnight.
      */
     private val pickedDate: Flow<LocalDate?> = state.getStateFlow<String?>(PICKED_DATE, null)
-        .map { s -> s?.let { runCatching { LocalDate.parse(it) }.getOrNull() } }
+        .map { s -> s?.toLocalDateOrNull() }
 
     /** The day the screen shows. */
     val selectedDate: StateFlow<LocalDate> = combine(today, pickedDate) { t, p -> if (p == null || p.isAfter(t)) t else p }
@@ -153,7 +155,7 @@ class DashboardViewModel @Inject constructor(
         settings.sleepGoalMin
     ) { (summaries, live, t), n, goal, sleepGoal ->
         val steps = stepsByDate(summaries, t, live)
-        val resting = summaries.mapNotNull { s -> runCatching { LocalDate.parse(s.date) }.getOrNull()?.let { it to s.restingHeartRate } }.toMap()
+        val resting = summaries.mapNotNull { s -> s.date.toLocalDateOrNull()?.let { it to s.restingHeartRate } }.toMap()
         fun on(day: LocalDate, stepGoal: Int = goal) = wellbeing(day, n, steps, resting, sleepGoal, stepGoal)
         val week = (1..7L).mapNotNull { on(t.minusDays(it))?.score }
         // shortcut: today's steps are paced against the share of the day gone, as if steps came evenly; good enough for a running score.

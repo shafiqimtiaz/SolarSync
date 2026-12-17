@@ -29,6 +29,7 @@ import com.solarsync.app.automation.RuleRunner
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.SensorData.WatchAction
 import com.solarsync.app.ble.hasBluetoothConnectPermission
+import com.solarsync.app.domain.HOUR_MS
 import com.solarsync.app.health.HealthSyncManager
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
@@ -378,7 +379,7 @@ class WatchConnectionService : Service() {
 
     private suspend fun runWeatherUpdates() {
         val inputs = combine(
-            repository.connectionState.map { it is ConnectionState.Connected }.distinctUntilChanged(),
+            repository.isConnected,
             settings.weatherEnabled,
             settings.weatherCity
         ) { connected, enabled, city -> if (connected && enabled) city else null }
@@ -421,7 +422,6 @@ class WatchConnectionService : Service() {
         private const val INACTIVITY_NOTIFICATION_ID = 3
 
         private const val ALERT_TYPE_MESSAGE = 0x04
-        private const val HOUR_MS = 60L * 60 * 1000
         private const val INACTIVITY_CHECK_MS = 5L * 60 * 1000
         private const val RULE_TICK_MS = 15_000L
         private const val FIND_PHONE_MAX_MS = 30_000L

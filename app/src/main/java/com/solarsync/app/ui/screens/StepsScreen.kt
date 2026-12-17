@@ -33,7 +33,6 @@ import com.solarsync.app.ui.theme.LocalSpotlight
 import com.solarsync.app.ui.theme.StepsColor
 import com.solarsync.app.viewmodel.StepsUiState
 import com.solarsync.app.viewmodel.StepsViewModel
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -183,12 +182,9 @@ private const val HOURLY_ROWS = 50
 
 private fun LazyListScope.periodItems(state: StepsUiState) {
     val days = state.range.days
-    val stepsByDate = state.summaries.mapNotNull { s ->
-        runCatching { LocalDate.parse(s.date) }.getOrNull()?.let { it to s.totalSteps }
-    }.toMap().toMutableMap()
-    stepsByDate[state.today] = maxOf(stepsByDate[state.today] ?: 0, state.todayTotal)
+    val byDate = stepsByDate(state.summaries, state.today, state.todayTotal)
     val from = state.today.minusDays(days - 1L)
-    val stats = periodStats(stepsByDate, from, state.today, state.goal)
+    val stats = periodStats(byDate, from, state.today, state.goal)
     if (stats.daysWithData == 0) {
         item(key = "empty", contentType = "card") {
             EmptyStateCard(
@@ -214,7 +210,7 @@ private fun LazyListScope.periodItems(state: StepsUiState) {
             ),
             extra = {
                 ThinBars(
-                    values = dates.map { (stepsByDate[it] ?: 0).toFloat() },
+                    values = dates.map { (byDate[it] ?: 0).toFloat() },
                     color = LocalSpotlight.current.onAccent,
                     dim = LocalSpotlight.current.onAccentSoft,
                     highlight = dates.indexOf(stats.bestDay),
@@ -228,7 +224,7 @@ private fun LazyListScope.periodItems(state: StepsUiState) {
     item(key = "chart", contentType = "card") {
         ChartCard(title = "Steps per day", trailing = "Goal ${formatCount(state.goal)}") {
             BarChart(
-                values = dates.map { (stepsByDate[it] ?: 0).toFloat() },
+                values = dates.map { (byDate[it] ?: 0).toFloat() },
                 labels = dates.map { d ->
                     if (week) d.dayOfWeek.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() } else d.dayOfMonth.toString()
                 },
@@ -237,7 +233,7 @@ private fun LazyListScope.periodItems(state: StepsUiState) {
                 goal = state.goal.toFloat(),
                 description = barChartDescription(
                     "Steps per day, last $days days",
-                    dates.map { (stepsByDate[it] ?: 0).toFloat() }, "steps", state.goal.toFloat()
+                    dates.map { (byDate[it] ?: 0).toFloat() }, "steps", state.goal.toFloat()
                 )
             )
         }

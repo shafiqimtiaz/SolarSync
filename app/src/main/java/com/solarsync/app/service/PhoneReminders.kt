@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.solarsync.app.MainActivity
 import com.solarsync.app.R
+import com.solarsync.app.domain.DAY_MS
 import com.solarsync.app.domain.SleepDecoder
 import com.solarsync.app.domain.batteryDaysLeft
 import com.solarsync.app.domain.batteryDrainPerHour
@@ -107,6 +108,5 @@ class PhoneReminders @Inject constructor(
         const val CHARGE_ID = 22
         const val RECAP_HOUR = 9
         val CHARGE_HOURS = 18..21
-        const val DAY_MS = 24L * 60 * 60 * 1000
     }
 }

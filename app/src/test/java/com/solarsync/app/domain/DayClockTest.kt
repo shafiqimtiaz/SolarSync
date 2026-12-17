@@ -58,4 +58,11 @@ class DayClockTest {
         }
         assertEquals(listOf(LocalDate.of(2026, 12, 9), LocalDate.of(2026, 12, 10)), dates)
     }
+
+    @Test
+    fun parsesIsoDatesAndRejectsAnythingElse() {
+        assertEquals(LocalDate.of(2026, 12, 17), "2026-12-17".toLocalDateOrNull())
+        assertEquals(null, "2026-13-01".toLocalDateOrNull())
+        assertEquals(null, "".toLocalDateOrNull())
+    }
 }

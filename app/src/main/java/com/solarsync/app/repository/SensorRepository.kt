@@ -17,6 +17,8 @@ import com.solarsync.app.ble.hasBluetoothConnectPermission
 import com.solarsync.app.ble.hasBluetoothScanPermission
 import com.solarsync.app.data.dao.*
 import com.solarsync.app.data.entity.*
+import com.solarsync.app.domain.DAY_MS
+import com.solarsync.app.domain.HOUR_MS
 import com.solarsync.app.domain.MAX_VALID_BPM
 import com.solarsync.app.domain.OUTDOOR_SPORT_KIND
 import com.solarsync.app.domain.WALK_SPORT_KIND
@@ -76,6 +78,7 @@ class SensorRepository @Inject constructor(
     private val rangeWakeup: RangeWakeup
 ) {
     val connectionState = connectionManager.connectionState
+    val isConnected: Flow<Boolean> = connectionState.map { it is ConnectionState.Connected }.distinctUntilChanged()
     val batteryLevel = connectionManager.batteryLevel
     val discoveredDevices = connectionManager.discoveredDevices
     val savedDevice = connectionManager.savedDevice
@@ -139,8 +142,8 @@ class SensorRepository @Inject constructor(
             dailySummaryDao.getDataHourBuckets()
                 .flatMapTo(HashSet()) { bucket ->
                     // An hour bucket is UTC-aligned; in zones with :30 offsets it can straddle local midnight.
-                    val start = bucket * MS_PER_HOUR
-                    listOf(start, start + MS_PER_HOUR - 1).map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+                    val start = bucket * HOUR_MS
+                    listOf(start, start + HOUR_MS - 1).map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
                 }
                 .let { dirtyDays.addAll(it) }
             dirtyDays.add(LocalDate.now(zone))
@@ -227,11 +230,9 @@ class SensorRepository @Inject constructor(
             }
         }
 
-        val connected = connectionManager.connectionState.map { it is ConnectionState.Connected }.distinctUntilChanged()
-
         // Periodic auto-sync while connected (the first one right after connecting).
         scope.launch {
-            combine(connected, settings.syncIntervalMin) { c, i -> c to i }.collectLatest { (isConnected, intervalMin) ->
+            combine(isConnected, settings.syncIntervalMin) { c, i -> c to i }.collectLatest { (isConnected, intervalMin) ->
                 if (isConnected) {
                     syncAlarm.schedule(intervalMin) // also re-times the backup alarm when the interval changes
                     delay(INITIAL_SYNC_DELAY_MS)
@@ -249,19 +250,19 @@ class SensorRepository @Inject constructor(
 
         // Push profile/display/HR settings on connect (LS05-1: once bound) and whenever one changes.
         scope.launch {
-            combine(connected, bound, settings.watchSettings.debounce(SETTINGS_DEBOUNCE_MS), settings.watchLanguage) { c, b, w, language ->
+            combine(isConnected, bound, settings.watchSettings.debounce(SETTINGS_DEBOUNCE_MS), settings.watchLanguage) { c, b, w, language ->
                 if (c && (b || connectionManager.watchModel.value != WatchModel.LS05_1)) w to language else null
             }.collectLatest { pending -> if (pending != null) pushSettings(pending.first, pending.second) }
         }
 
         // LS05-1 alarms: sent once the bind is accepted on each connection, and again on every change.
         scope.launch {
-            combine(connected, bound, settings.alarms.debounce(SETTINGS_DEBOUNCE_MS)) { c, b, alarms -> (c && b) to alarms }
+            combine(isConnected, bound, settings.alarms.debounce(SETTINGS_DEBOUNCE_MS)) { c, b, alarms -> (c && b) to alarms }
                 .collectLatest { (ready, alarms) -> if (ready) pushAlarms(alarms) }
         }
         // LS05-1 sit-too-long reminder and watch Do Not Disturb (the phone's quiet hours).
         scope.launch {
-            combine(connected, bound, settings.sedentary) { c, b, r -> if (c && b) r else null }
+            combine(isConnected, bound, settings.sedentary) { c, b, r -> if (c && b) r else null }
                 .collectLatest { r ->
                     if (r != null) {
                         connectionManager.setSedentaryReminder(
@@ -271,7 +272,7 @@ class SensorRepository @Inject constructor(
                 }
         }
         scope.launch {
-            combine(connected, bound, settings.quietHoursEnabled, settings.quietStartMin, settings.quietEndMin) { c, b, on, start, end ->
+            combine(isConnected, bound, settings.quietHoursEnabled, settings.quietStartMin, settings.quietEndMin) { c, b, on, start, end ->
                 if (c && b) Triple(on, start, end) else null
             }.collectLatest { q ->
                 if (q != null) connectionManager.setWatchDoNotDisturb(q.first, q.second / 60, q.second % 60, q.third / 60, q.third % 60)
@@ -793,7 +794,7 @@ class SensorRepository @Inject constructor(
 
     private companion object {
         const val TAG = "SensorRepository"
-        const val RAW_PACKET_RETENTION_MS = 14L * 24 * 60 * 60 * 1000
+        const val RAW_PACKET_RETENTION_MS = 14 * DAY_MS
         /** Row cap for the raw_packets table (Bluetooth dump storage); see RawPacketDao.trimToNewest. */
         const val RAW_PACKET_MAX_ROWS = 20_000
         const val SUMMARY_DEBOUNCE_MS = 1_000L
@@ -801,7 +802,6 @@ class SensorRepository @Inject constructor(
         const val SETTINGS_DEBOUNCE_MS = 500L
         const val ACTIVE_MINUTE_STEPS = 60
         const val FRESH_BPM_MS = 30L * 60 * 1000
-        const val MS_PER_HOUR = 3_600_000L
         const val RAW_EXPORT_LIMIT = 20_000
         const val RAW_BATCH_MAX = 50
         const val RAW_FLUSH_MS = 2_000L

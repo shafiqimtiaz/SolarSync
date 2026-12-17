@@ -63,11 +63,9 @@ private val DAY_SUBTITLE = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGL
 internal fun formatTime(millis: Long, formatter: DateTimeFormatter): String =
     formatter.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
-private fun parseDay(date: String): LocalDate? = runCatching { LocalDate.parse(date) }.getOrNull()
-
 /** Daily summaries for the [days] days ending at [end], as one entry per calendar day (null = no row). */
 internal fun windowOf(summaries: List<DailySummaryEntity>, end: LocalDate, days: Int): List<Pair<LocalDate, DailySummaryEntity?>> {
-    val byDate = summaries.mapNotNull { s -> parseDay(s.date)?.let { it to s } }.toMap()
+    val byDate = summaries.mapNotNull { s -> s.date.toLocalDateOrNull()?.let { it to s } }.toMap()
     return (days - 1 downTo 0).map { end.minusDays(it.toLong()).let { d -> d to byDate[d] } }
 }
 

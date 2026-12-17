@@ -10,6 +10,7 @@ import com.solarsync.app.ble.SavedDevice
 import com.solarsync.app.ble.SensorData
 import com.solarsync.app.ble.WatchFaceUploadState
 import com.solarsync.app.ble.WatchModel
+import com.solarsync.app.domain.DAY_MS
 import com.solarsync.app.domain.batteryDrainPerHour
 import com.solarsync.app.domain.batteryGainedSince
 import com.solarsync.app.domain.startMillis
@@ -21,9 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
@@ -137,9 +136,7 @@ class WatchViewModel @Inject constructor(
     init {
         // The watch only answers the face query while connected; ask once per connection.
         viewModelScope.launch {
-            repository.connectionState
-                .map { it is ConnectionState.Connected }
-                .distinctUntilChanged()
+            repository.isConnected
                 .filter { it }
                 .collect { repository.queryWatchFace() }
         }
@@ -186,6 +183,6 @@ class WatchViewModel @Inject constructor(
     private companion object {
         /** Two weeks of readings is enough to average the drain without the first days dominating. */
         const val FIND_WATCH_MAX_MS = 30_000L
-        const val HISTORY_MS = 14L * 24 * 60 * 60 * 1000
+        const val HISTORY_MS = 14 * DAY_MS
     }
 }

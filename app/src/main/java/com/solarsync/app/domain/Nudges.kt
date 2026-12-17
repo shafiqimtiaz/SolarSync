@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 
 /** Steps per day from the daily summaries, with today's live count when it is higher. */
 fun stepsByDate(summaries: List<DailySummaryEntity>, today: LocalDate, todaySteps: Int): Map<LocalDate, Int> {
-    val map = summaries.mapNotNull { s -> runCatching { LocalDate.parse(s.date) }.getOrNull()?.let { it to s.totalSteps } }.toMap()
+    val map = summaries.mapNotNull { s -> s.date.toLocalDateOrNull()?.let { it to s.totalSteps } }.toMap()
     return map + (today to maxOf(map[today] ?: 0, todaySteps))
 }
 
@@ -92,4 +92,3 @@ fun walkCandidates(
     .sortedByDescending { it.timestamp }
     .map { WalkCandidate(it.timestamp, it.steps) }
 
-private const val HOUR_MS = 60L * 60 * 1000

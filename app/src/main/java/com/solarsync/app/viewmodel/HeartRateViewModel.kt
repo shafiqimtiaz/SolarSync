@@ -9,6 +9,7 @@ import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.domain.StatsRange
 import com.solarsync.app.domain.endMillis
 import com.solarsync.app.domain.startMillis
+import com.solarsync.app.domain.toLocalDateOrNull
 import com.solarsync.app.domain.todayFlow
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.settings.SettingsRepository
@@ -47,7 +48,7 @@ class HeartRateViewModel @Inject constructor(
     private val selectedDay = savedState.getStateFlow<String?>(KEY_DAY, null)
 
     private val day = combine(selectedDay, today) { saved, now ->
-        val parsed = saved?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val parsed = saved?.toLocalDateOrNull()
         if (parsed == null || parsed.isAfter(now)) now else parsed
     }.distinctUntilChanged()
 
@@ -75,9 +76,7 @@ class HeartRateViewModel @Inject constructor(
     fun setDay(value: LocalDate) { savedHandle[KEY_DAY] = if (value >= today.value) null else value.toString() }
     fun syncHeartRate() = repository.syncAllData()
     val isSyncing: StateFlow<Boolean> = repository.isSyncing
-    val canSync: StateFlow<Boolean> = repository.connectionState
-        .map { it is com.solarsync.app.ble.HaylouConnectionManager.ConnectionState.Connected }
-        .stateIn(viewModelScope, WhileUiSubscribed, false)
+    val canSync: StateFlow<Boolean> = repository.isConnected.stateIn(viewModelScope, WhileUiSubscribed, false)
 
     private companion object {
         const val SUMMARY_DAYS = 400

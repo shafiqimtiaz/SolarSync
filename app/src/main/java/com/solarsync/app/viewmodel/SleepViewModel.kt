@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.WatchModel
+import com.solarsync.app.domain.DAY_MS
 import com.solarsync.app.domain.SleepDecoder
 import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.autoSleepTags
@@ -58,6 +59,6 @@ class SleepViewModel @Inject constructor(
 
     private companion object {
         const val DECODE_DAYS = 30
-        const val DECODE_WINDOW_MS = DECODE_DAYS * 24L * 60 * 60 * 1000
+        const val DECODE_WINDOW_MS = DECODE_DAYS * DAY_MS
     }
 }
