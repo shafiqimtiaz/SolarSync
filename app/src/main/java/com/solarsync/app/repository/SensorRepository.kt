@@ -3,10 +3,8 @@ package com.solarsync.app.repository
 import android.content.Context
 import android.util.Log
 import com.solarsync.app.ble.AlarmSlot
-import com.solarsync.app.ble.BindCode
 import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
-import com.solarsync.app.ble.Ls05Protocol
 import com.solarsync.app.ble.RangeWakeup
 import com.solarsync.app.ble.RangeWakeupPolicy
 import com.solarsync.app.ble.SensorData
@@ -38,7 +36,6 @@ import com.solarsync.app.weather.PhoneLocation
 import com.solarsync.app.weather.WeatherClient
 import com.solarsync.app.widget.SolarWidget
 import com.solarsync.app.settings.SettingsRepository
-import com.solarsync.app.settings.WatchSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -244,40 +241,7 @@ class SensorRepository @Inject constructor(
             }
         }
 
-        val bound = connectionManager.bindState
-            .map { it == BindCode.ALREADY_BOUND || it == BindCode.CONFIRMED }
-            .distinctUntilChanged()
-
-        // Push profile/display/HR settings on connect (LS05-1: once bound) and whenever one changes.
-        scope.launch {
-            combine(isConnected, bound, settings.watchSettings.debounce(SETTINGS_DEBOUNCE_MS), settings.watchLanguage) { c, b, w, language ->
-                if (c && (b || connectionManager.watchModel.value != WatchModel.LS05_1)) w to language else null
-            }.collectLatest { pending -> if (pending != null) pushSettings(pending.first, pending.second) }
-        }
-
-        // LS05-1 alarms: sent once the bind is accepted on each connection, and again on every change.
-        scope.launch {
-            combine(isConnected, bound, settings.alarms.debounce(SETTINGS_DEBOUNCE_MS)) { c, b, alarms -> (c && b) to alarms }
-                .collectLatest { (ready, alarms) -> if (ready) pushAlarms(alarms) }
-        }
-        // LS05-1 sit-too-long reminder and watch Do Not Disturb (the phone's quiet hours).
-        scope.launch {
-            combine(isConnected, bound, settings.sedentary) { c, b, r -> if (c && b) r else null }
-                .collectLatest { r ->
-                    if (r != null) {
-                        connectionManager.setSedentaryReminder(
-                            r.enabled, r.intervalMin, r.startMin / 60, r.startMin % 60, r.endMin / 60, r.endMin % 60, r.skipLunch
-                        )
-                    }
-                }
-        }
-        scope.launch {
-            combine(isConnected, bound, settings.quietHoursEnabled, settings.quietStartMin, settings.quietEndMin) { c, b, on, start, end ->
-                if (c && b) Triple(on, start, end) else null
-            }.collectLatest { q ->
-                if (q != null) connectionManager.setWatchDoNotDisturb(q.first, q.second / 60, q.second % 60, q.third / 60, q.third % 60)
-            }
-        }
+        WatchSettingsSync(connectionManager, settings, scope, isConnected).start()
     }
 
     /** Writes buffered raw packets in one transaction per 50 packets or per 2 s, whichever comes first. */
@@ -293,22 +257,6 @@ class SensorRepository @Inject constructor(
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to store ${batch.size} raw packets", e)
             }
-        }
-    }
-
-    private fun pushSettings(w: WatchSettings, chosenLanguage: Int?) {
-        val languageId = chosenLanguage ?: Ls05Protocol.languageIdFor(Locale.getDefault().language)
-        connectionManager.setUserInfo(
-            w.heightCm, w.weightKg, w.screenTimeoutSec, w.stepGoal, w.liftWrist, w.age, w.gender, languageId, w.metric,
-            hrHigh = if (w.hrHighAlert > 0) w.hrHighAlert else 255, hrLow = w.hrLowAlert, lostWarning = w.lostWarning
-        )
-        connectionManager.setDisplayFormat(w.metric, w.is24h)
-        connectionManager.setHeartRateMonitoring(w.hrMonitoring)
-    }
-
-    private fun pushAlarms(alarms: List<AlarmSlot>) {
-        alarms.filter { settings.isAlarmSaved(it.slot) }.forEach { alarm ->
-            if (alarm.enabled && alarm.repeatMask != 0) setAlarm(alarm) else disableAlarm(alarm.slot)
         }
     }
 
@@ -799,7 +747,6 @@ class SensorRepository @Inject constructor(
         const val RAW_PACKET_MAX_ROWS = 20_000
         const val SUMMARY_DEBOUNCE_MS = 1_000L
         const val INITIAL_SYNC_DELAY_MS = 2_000L
-        const val SETTINGS_DEBOUNCE_MS = 500L
         const val ACTIVE_MINUTE_STEPS = 60
         const val FRESH_BPM_MS = 30L * 60 * 1000
         const val RAW_EXPORT_LIMIT = 20_000
