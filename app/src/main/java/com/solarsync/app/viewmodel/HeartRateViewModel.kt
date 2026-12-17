@@ -57,14 +57,9 @@ class HeartRateViewModel @Inject constructor(
         .throttleLatest(READINGS_THROTTLE_MS)
 
     val state: StateFlow<HeartUiState> = combine(
-        range, day, today, dayReadings, repository.getDailySummaries(SUMMARY_DAYS), settings.age
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        HeartUiState(
-            range = values[0] as StatsRange, day = values[1] as LocalDate, today = values[2] as LocalDate,
-            dayReadings = values[3] as List<HeartRateEntity>, summaries = values[4] as List<DailySummaryEntity>,
-            age = values[5] as Int
-        )
+        combine(range, day, today, ::Triple), dayReadings, repository.getDailySummaries(SUMMARY_DAYS), settings.age
+    ) { (r, d, t), readings, summaries, age ->
+        HeartUiState(range = r, day = d, today = t, dayReadings = readings, summaries = summaries, age = age)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(
