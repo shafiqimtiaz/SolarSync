@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -148,9 +149,10 @@ fun SleepContent(
                     }
                 }
             } else {
+                // The LS05 has not been seen to report REM: leave its row out until a night has some.
+                val showRem = nights.any { it.remMin > 0 }
                 item(key = "hero", contentType = "hero") { NightHero(last, today, sleepGoalMin) }
-                item(key = "hypnogram", contentType = "card") { HypnogramCard(last) }
-                item(key = "stages", contentType = "stages") { StageGrid(last) }
+                item(key = "hypnogram", contentType = "card") { HypnogramCard(last, showRem) }
             }
             item(key = "week", contentType = "card") { WeekCard(nights, today, sleepGoalMin) }
             if (nights.isNotEmpty()) {
@@ -177,7 +179,7 @@ private fun NightHero(night: SleepNight, today: LocalDate, goalMin: Int) {
     SpotHero(
         label = label,
         value = shortDuration(night.asleepMin),
-        chip = "$goalPct% of goal",
+        chip = "$goalPct% of ${compactDuration(goalMin)}",
         sub = "$bed – $wake"
     ) {
         HeroMeter(
@@ -187,21 +189,24 @@ private fun NightHero(night: SleepNight, today: LocalDate, goalMin: Int) {
         HeroFigures(
             listOf(
                 "In bed" to shortDuration(inBed),
-                "Efficiency" to "${night.asleepMin * 100 / inBed}%",
-                "Goal" to compactDuration(goalMin)
+                "Efficiency" to "${night.asleepMin * 100 / inBed}%"
             )
         )
     }
 }
 
-/** The night as a hypnogram: one row per stage, each stretch where it fell in time, hour ticks below. */
+/**
+ * The night as a hypnogram: one row per stage, each stretch where it fell in time, hour ticks below, then each
+ * stage's time and share of the night in bed.
+ */
 @Composable
-private fun HypnogramCard(night: SleepNight) {
+private fun HypnogramCard(night: SleepNight, showRem: Boolean) {
+    val rows = if (showRem) HYPNOGRAM_ROWS else HYPNOGRAM_ROWS - SleepStage.REM
     val spot = LocalSpotlight.current
     val is24h = LocalIs24Hour.current
     val measurer = rememberTextMeasurer()
     val tickStyle = SpotType.foot.copy(color = spot.muted)
-    val colors = HYPNOGRAM_ROWS.associateWith { spot.sleepStage(it) }
+    val colors = rows.associateWith { spot.sleepStage(it) }
     val zone = ZoneId.systemDefault()
     val start = night.startMs
     val total = (night.endMs - start).coerceAtLeast(1L).toFloat()
@@ -215,7 +220,7 @@ private fun HypnogramCard(night: SleepNight) {
         .takeWhile { it.toInstant().toEpochMilli() < night.endMs }
         .map { (it.toInstant().toEpochMilli() - start) / total to hourLabel(it.hour, is24h) }
         .toList()
-    val summary = HYPNOGRAM_ROWS.joinToString { "${stageLabel(it)} ${formatDuration(stageMinutes(night, it))}" }
+    val summary = rows.joinToString { "${stageLabel(it)} ${formatDuration(stageMinutes(night, it))}" }
     // The stages draw in from bedtime to wake, once per night.
     var drawn by rememberSaveable(night.startMs) { mutableStateOf(false) }
     val reveal = remember(night.startMs) { Animatable(if (drawn) 1f else 0f) }
@@ -241,26 +246,27 @@ private fun HypnogramCard(night: SleepNight) {
         Spacer(Modifier.height(8.dp))
         Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Sleep stages: $summary" }) {
             Column(Modifier.padding(end = 10.dp)) {
-                HYPNOGRAM_ROWS.forEach { stage ->
+                rows.forEach { stage ->
                     Box(Modifier.height(28.dp), contentAlignment = Alignment.CenterStart) {
                         Text(stageLabel(stage), style = SpotType.foot, color = spot.muted, maxLines = 1)
                     }
                 }
             }
-            Canvas(Modifier.weight(1f).height(28.dp * HYPNOGRAM_ROWS.size + 22.dp)) {
+            Canvas(Modifier.weight(1f).height(28.dp * rows.size + 22.dp)) {
                 val rowH = 28.dp.toPx()
                 val barH = 14.dp.toPx()
-                val plotH = rowH * HYPNOGRAM_ROWS.size
+                val plotH = rowH * rows.size
                 ticks.forEach { (f, _) ->
                     drawLine(spot.tile, Offset(size.width * f, 0f), Offset(size.width * f, plotH), strokeWidth = 1.dp.toPx())
                 }
-                HYPNOGRAM_ROWS.forEachIndexed { row, _ ->
+                rows.forEachIndexed { row, _ ->
                     val y = rowH * row + rowH / 2
                     drawLine(spot.tile, Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
                 }
                 clipRect(right = size.width * reveal.value) {
                 night.spans.forEach { span ->
-                    val row = HYPNOGRAM_ROWS.indexOf(span.stage)
+                    val row = rows.indexOf(span.stage)
+                    if (row < 0) return@forEach
                     val x = size.width * (span.startMs - start) / total
                     val w = (size.width * (span.endMs - span.startMs) / total).coerceAtLeast(3.dp.toPx())
                     drawRoundRect(
@@ -278,6 +284,8 @@ private fun HypnogramCard(night: SleepNight) {
                 }
             }
         }
+        Spacer(Modifier.height(14.dp))
+        StageTotals(night, rows.reversed(), colors)
         if (showTimes) {
             val clock = clockFormat()
             Spacer(Modifier.height(12.dp))
@@ -310,38 +318,21 @@ private fun HypnogramCard(night: SleepNight) {
     }
 }
 
-/** Each stage as a card, two to a row: time, share of the night in bed, and a thin capsule of that share. */
+/** Each stage's time and share of the night in bed, deepest first, side by side. */
 @Composable
-private fun StageGrid(night: SleepNight) {
-    val inBed = ((night.endMs - night.startMs) / 60_000L).toInt().coerceAtLeast(1)
-    val order = listOf(SleepStage.DEEP, SleepStage.LIGHT, SleepStage.REM, SleepStage.AWAKE)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        order.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { stage -> StageCard(stage, stageMinutes(night, stage), inBed, Modifier.weight(1f)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StageCard(stage: SleepStage, minutes: Int, inBed: Int, modifier: Modifier) {
+private fun StageTotals(night: SleepNight, stages: List<SleepStage>, colors: Map<SleepStage, Color>) {
     val spot = LocalSpotlight.current
-    val share = (minutes.toFloat() / inBed).coerceIn(0f, 1f)
-    val pct = (share * 100).toInt()
-    SpotCard(
-        stageLabel(stage),
-        modifier.semantics(mergeDescendants = true) {},
-        trailing = { Text("$pct%", style = SpotType.strong, color = spot.text) }
-    ) {
-        SpotValue(shortDuration(minutes))
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(spot.tile)) {
-            if (minutes > 0) {
-                Box(
-                    Modifier.fillMaxWidth(share.coerceAtLeast(0.04f)).fillMaxHeight().clip(CircleShape)
-                        .background(spot.sleepStage(stage))
-                )
+    val inBed = ((night.endMs - night.startMs) / 60_000L).toInt().coerceAtLeast(1)
+    Row(Modifier.fillMaxWidth()) {
+        stages.forEach { stage ->
+            val minutes = stageMinutes(night, stage)
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(colors.getValue(stage)))
+                    Text("  " + stageLabel(stage), style = SpotType.foot, color = spot.muted, maxLines = 1)
+                }
+                FitText(shortDuration(minutes), style = SpotType.strong.copy(fontSize = 17.sp), color = spot.text)
+                Text("${minutes * 100 / inBed}%", style = SpotType.foot, color = spot.muted, maxLines = 1)
             }
         }
     }
