@@ -85,7 +85,7 @@ class SensorRepository @Inject constructor(
     val settingAcks = connectionManager.settingAcks
     val bindState = connectionManager.bindState
     val watchFaceInfo = connectionManager.watchFaceInfo
-    val watchFaceChosen = connectionManager.chosenFace
+    val watchFaceChosen = connectionManager.faceUpload.chosenFace
     val mtu = connectionManager.mtu
 
     /** Raw LS05-1 sleep frames (0x1D/0x1E) as captured, newest first. */
@@ -537,12 +537,12 @@ class SensorRepository @Inject constructor(
     fun disableAlarm(slot: Int) = connectionManager.disableAlarm(slot)
     fun queryWatchFace() = connectionManager.queryWatchFace()
     fun findWatch(start: Boolean) = connectionManager.findWatch(start)
-    val watchFaceUploadState = connectionManager.uploadState
-    val watchFaceUploadFrames = connectionManager.uploadFrames
-    fun chooseWatchFaceFile(name: String, bytes: ByteArray) = connectionManager.chooseWatchFaceFile(name, bytes)
-    fun clearWatchFaceUpload() = connectionManager.clearWatchFaceUpload()
-    fun startWatchFaceUpload() = connectionManager.startWatchFaceUpload()
-    fun cancelWatchFaceUpload() = connectionManager.cancelWatchFaceUpload()
+    val watchFaceUploadState = connectionManager.faceUpload.uploadState
+    val watchFaceUploadFrames = connectionManager.faceUpload.uploadFrames
+    fun chooseWatchFaceFile(name: String, bytes: ByteArray) = connectionManager.faceUpload.chooseWatchFaceFile(name, bytes)
+    fun clearWatchFaceUpload() = connectionManager.faceUpload.clearWatchFaceUpload()
+    fun startWatchFaceUpload() = connectionManager.faceUpload.startWatchFaceUpload()
+    fun cancelWatchFaceUpload() = connectionManager.faceUpload.cancelWatchFaceUpload()
     fun retryBind() = connectionManager.bind()
 
     // ---- Weather ----

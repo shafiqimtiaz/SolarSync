@@ -168,6 +168,10 @@ class HaylouConnectionManager(private val context: Context) {
     }
 
     private val acks = SettingAcks(scope)
+
+    /** LS05-1 watch-face upload; see [WatchFaceUploader]. */
+    val faceUpload = WatchFaceUploader(this, scope)
+
     /** Whether the LS05-1 echoed each setting the app sent on this connection. */
     val settingAcks: StateFlow<Map<WatchSetting, AckState>> = acks.state
 
@@ -825,11 +829,7 @@ class HaylouConnectionManager(private val context: Context) {
 
     private fun handleIncomingData(charUuid: UUID, data: ByteArray) {
         if (data.isEmpty()) return
-        if (uploadJob?.isActive == true && (charUuid == CHAR_DATA_NOTIFY || charUuid == CHAR_FACE_NOTIFY)) {
-            _uploadFrames.value = (_uploadFrames.value + "${shortUuid(charUuid)}: ${data.toSpacedHex()}").takeLast(5)
-            val wait = uploadReplyWait
-            if (wait != null && charUuid == CHAR_DATA_NOTIFY && wait.first(data)) wait.second.complete(data)
-        }
+        faceUpload.onFrame(charUuid, data)
 
         if (_watchModel.value == WatchModel.LS05_1 && charUuid == CHAR_DATA_NOTIFY && (data[0].toInt() and 0xFF) == Ls05Protocol.CMD_STEP_HISTORY) {
             stepHistoryEvents.trySend(data.size >= 2 && (data[1].toInt() and 0xFF) == 0xFD)
@@ -842,7 +842,7 @@ class HaylouConnectionManager(private val context: Context) {
         val parsed: List<SensorData>? = when (_watchModel.value) {
             WatchModel.LS05_1 -> when (charUuid) {
                 CHAR_DATA_NOTIFY -> Ls05Protocol.parse6002(data)
-                CHAR_FACE_NOTIFY -> if (uploadJob?.isActive == true) null else Ls05Protocol.parse6102(data)
+                CHAR_FACE_NOTIFY -> if (faceUpload.isActive) null else Ls05Protocol.parse6102(data)
                 else -> null
             }
             WatchModel.LS02 -> when (charUuid) {
@@ -1207,119 +1207,24 @@ class HaylouConnectionManager(private val context: Context) {
         )
     }
 
-    // ---- Watch-face upload (1a 02, 1b-indexed packets on 6101 with 4 KiB block acks, 1a 03 00) ----
+    internal fun isLinkUp() = gatt != null && _connectionState.value == ConnectionState.Connected
 
-    private val _uploadState = MutableStateFlow<WatchFaceUploadState>(WatchFaceUploadState.Idle)
-    val uploadState: StateFlow<WatchFaceUploadState> = _uploadState.asStateFlow()
+    /** The 6101 characteristic faces are written to, null when the watch has none. */
+    internal val faceWriter: BluetoothGattCharacteristic? get() = faceWriteChar
 
-    private val _uploadFrames = MutableStateFlow<List<String>>(emptyList())
-    /** The last few frames the watch sent on 6002/6102 during the upload. */
-    val uploadFrames: StateFlow<List<String>> = _uploadFrames.asStateFlow()
+    internal val linkMtu: Int get() = negotiatedMtu
 
-    private val _chosenFace = MutableStateFlow<FaceFile?>(null)
-    /** Name and size of the file held for upload; stays after an upload so it can be sent again. */
-    val chosenFace: StateFlow<FaceFile?> = _chosenFace.asStateFlow()
+    internal fun writeFacePacket(c: BluetoothGattCharacteristic, payload: ByteArray, action: String) = enqueue(GattOp.Write(c, payload, action))
 
-    @Volatile private var pendingFace: ByteArray? = null
-    @Volatile private var uploadJob: Job? = null
-    /** The 6002 frame the upload is waiting for: (matches, reply). */
-    @Volatile private var uploadReplyWait: Pair<(ByteArray) -> Boolean, CompletableDeferred<ByteArray>>? = null
+    internal fun writeCommand(payload: ByteArray, action: String) = writeToData(payload, action, Ls05Protocol.maxPayloadBytes(negotiatedMtu))
 
-    /**
-     * Accepts [rawBytes] for upload if they fit the watch's limit. A .zip is opened and its
-     * largest "HSWT" entry is used; other files are sent as they are (flagged if they do not look like a face).
-     * Unzipping can take a while, so call it off the main thread.
-     */
-    fun chooseWatchFaceFile(rawName: String, rawBytes: ByteArray) {
-        if (uploadJob?.isActive == true) return
-        var name = rawName
-        var bytes = rawBytes
-        var noFaceInZip = false
-        val tooLarge = bytes.size > WatchFaceFiles.MAX_PICK_BYTES
-        if (!tooLarge && bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() &&
-            bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()
-        ) {
-            val entry = extractFaceFromZip(bytes)
-            if (entry != null) {
-                name = entry.first
-                bytes = entry.second
-            } else {
-                noFaceInZip = true
-            }
-        }
-        val max = _watchFaceInfo.value?.maxSizeBytes
-        pendingFace = null
-        _chosenFace.value = null
-        _uploadFrames.value = emptyList()
-        _uploadState.value = when {
-            tooLarge -> WatchFaceUploadState.Failed("The file is too large to be a watch face.")
-            noFaceInZip -> WatchFaceUploadState.Failed("This .zip has no LS05 face file inside.")
-            bytes.isEmpty() -> WatchFaceUploadState.Failed("The file is empty.")
-            max != null && bytes.size > max ->
-                WatchFaceUploadState.Failed("The file is ${bytes.size} bytes; the watch accepts at most $max.")
-            else -> {
-                pendingFace = bytes
-                _chosenFace.value = FaceFile(name, bytes.size.toLong(), Ls05Protocol.isWatchFaceFile(bytes))
-                WatchFaceUploadState.FileChosen(name, bytes.size.toLong())
-            }
-        }
-    }
-
-    private fun extractFaceFromZip(zip: ByteArray): Pair<String, ByteArray>? =
-        try {
-            WatchFaceFiles.largestFaceInZip(zip)
-        } catch (e: java.io.IOException) {
-            debugLog.info("Could not read the .zip: ${e.message}")
-            null
-        }
-
-    fun clearWatchFaceUpload() {
-        if (uploadJob?.isActive == true) return
-        pendingFace = null
-        _chosenFace.value = null
-        _uploadState.value = WatchFaceUploadState.Idle
-    }
-
-    fun cancelWatchFaceUpload() {
-        if (uploadJob?.isActive != true) return
-        debugLog.info("Watch-face upload cancelled by the user")
-        uploadJob?.cancel()
-    }
-
-    fun startWatchFaceUpload() {
-        val file = pendingFace ?: return
-        if (uploadJob?.isActive == true) return
-        uploadJob = scope.launch {
-            try {
-                _uploadFrames.value = emptyList()
-                _uploadState.value = runWatchFaceUpload(file)
-            } catch (e: CancellationException) {
-                _uploadState.value = WatchFaceUploadState.Failed("Cancelled. No further data was sent.")
-                throw e
-            } finally {
-                uploadReplyWait = null
-            }
-        }
-    }
-
-    private fun uploadConnected() = gatt != null && _connectionState.value == ConnectionState.Connected
-
-    private fun expectUploadReply(matches: (ByteArray) -> Boolean): CompletableDeferred<ByteArray> {
-        val reply = CompletableDeferred<ByteArray>()
-        uploadReplyWait = matches to reply
-        return reply
-    }
-
-    private suspend fun awaitUploadReply(reply: CompletableDeferred<ByteArray>, timeoutMs: Long): ByteArray? =
-        withTimeoutOrNull(timeoutMs) { reply.await() }.also { uploadReplyWait = null }
-
-    private suspend fun awaitQueueIdle() {
+    internal suspend fun awaitQueueIdle() {
         withTimeoutOrNull(OP_TIMEOUT_MS) {
             while (!ops.isIdle) delay(5)
         }
     }
 
-    private suspend fun readCharacteristic(c: BluetoothGattCharacteristic): ByteArray? {
+    internal suspend fun readCharacteristic(c: BluetoothGattCharacteristic): ByteArray? {
         awaitQueueIdle()
         val read = CompletableDeferred<ByteArray?>()
         pendingRead = read
@@ -1327,7 +1232,7 @@ class HaylouConnectionManager(private val context: Context) {
         return withTimeoutOrNull(OP_TIMEOUT_MS) { read.await() }.also { pendingRead = null }
     }
 
-    private suspend fun requestMtuAndWait(mtu: Int) {
+    internal suspend fun requestMtuAndWait(mtu: Int) {
         awaitQueueIdle()
         val changed = CompletableDeferred<Unit>()
         pendingMtu = changed
@@ -1337,130 +1242,6 @@ class HaylouConnectionManager(private val context: Context) {
         } finally {
             pendingMtu = null
         }
-    }
-
-    private enum class FaceSendOutcome { DONE, RETRY, DROPPED }
-
-    private suspend fun runWatchFaceUpload(file: ByteArray): WatchFaceUploadState {
-        fun fail(reason: String): WatchFaceUploadState {
-            debugLog.info("Watch-face upload failed: $reason")
-            return WatchFaceUploadState.Failed(reason)
-        }
-        if (_watchModel.value != WatchModel.LS05_1) return fail("Only the Haylou Solar LS05 is supported.")
-        if (!uploadConnected()) return fail("The watch is not connected.")
-        val writer = faceWriteChar ?: return fail("The watch has no face upload channel (6101).")
-        _uploadState.value = WatchFaceUploadState.Starting
-
-        if (_watchFaceInfo.value == null) {
-            queryWatchFace()
-            withTimeoutOrNull(5_000) { _watchFaceInfo.filterNotNull().first() }
-        }
-        val max = _watchFaceInfo.value?.maxSizeBytes ?: return fail("The watch did not report its face size limit.")
-        if (file.size > max) return fail("The file is ${file.size} bytes; the watch accepts at most $max.")
-
-        val reported = readCharacteristic(writer)
-        val want = if (reported != null && reported.size >= 2) {
-            ((reported[0].toInt() and 0xFF) shl 8) or (reported[1].toInt() and 0xFF)
-        } else null
-        val wanted = want?.takeIf { it > 0 } ?: Ls05Protocol.DEFAULT_FACE_PACKET_SIZE
-        if (negotiatedMtu < wanted) requestMtuAndWait(minOf(wanted, 517))
-        val payload = Ls05Protocol.watchFacePacketSize(want, negotiatedMtu)
-        debugLog.info("Watch-face packet size: watch wants $wanted, link MTU $negotiatedMtu, payload $payload B")
-        if (payload < 17) return fail("The Bluetooth packet size is too small ($negotiatedMtu).")
-
-        val packets = Ls05Protocol.splitWatchFace(file, payload)
-        debugLog.info("Watch-face upload: ${file.size} bytes, ${packets.size} packets")
-        if (packets.size > 0xFFFF) return fail("The file needs more packets than the 2-byte index can count.")
-
-        val pacing = listOf(10 to 30L, 5 to 30L, 2 to 20L)
-        var lastReason = "no answer"
-        for ((attempt, pace) in pacing.withIndex()) {
-            if (attempt > 0) {
-                debugLog.info("Watch-face upload interrupted ($lastReason), retrying (${attempt + 1}/${pacing.size})")
-                _uploadState.value = WatchFaceUploadState.Starting
-                delay(3_000)
-            }
-            if (!uploadConnected()) return fail("The connection dropped before the transfer started.")
-            val ready = expectUploadReply { Ls05Protocol.isWatchFaceReply(it) && it[1] == 0x02.toByte() }
-            writeToData(Ls05Protocol.buildWatchFaceUploadStart(), "watch-face upload start", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
-            val startReply = awaitUploadReply(ready, 10_000) ?: return fail("The watch did not get ready for the upload.")
-            debugLog.info("Watch-face upload start reply: ${startReply.toSpacedHex()}")
-
-            var reason = "no answer"
-            val outcome = sendFacePackets(writer, packets, pace.first, pace.second) { reason = it }
-            when (outcome) {
-                FaceSendOutcome.DONE -> break
-                FaceSendOutcome.DROPPED -> return fail("The connection dropped during the transfer.")
-                FaceSendOutcome.RETRY -> {
-                    lastReason = reason
-                    if (attempt == pacing.lastIndex) {
-                        return fail("The transfer was interrupted ${pacing.size} times (last: $lastReason). Keep the watch close to the phone and try again.")
-                    }
-                }
-            }
-        }
-        if (!uploadConnected()) return fail("The connection dropped before the last step.")
-
-        _uploadState.value = WatchFaceUploadState.Finishing
-        delay(1_000)
-        val result = expectUploadReply {
-            Ls05Protocol.isWatchFaceReply(it) && it.size >= 3 && it[1] == 0x03.toByte() && (it[2].toInt() and 0xFF) in 0..2
-        }
-        writeToData(Ls05Protocol.buildWatchFaceUploadEnd(), "watch-face upload end", Ls05Protocol.maxPayloadBytes(negotiatedMtu))
-        val endReply = awaitUploadReply(result, 20_000) ?: return fail("The watch did not report the result.")
-        debugLog.info("Watch-face upload result: ${endReply.toSpacedHex()}")
-        return when (endReply[2].toInt() and 0xFF) {
-            0 -> {
-                queryWatchFace()
-                WatchFaceUploadState.Done(endReply.toSpacedHex())
-            }
-            1 -> fail("The watch rejected the file: checksum (file check) failed.")
-            else -> fail("The watch rejected the file: it is too big.")
-        }
-    }
-
-    private suspend fun sendFacePackets(
-        writer: BluetoothGattCharacteristic,
-        packets: List<ByteArray>,
-        every: Int,
-        pauseMs: Long,
-        onReason: (String) -> Unit
-    ): FaceSendOutcome {
-        val n = packets.size
-        var idx = 0
-        var inBlock = 0
-        while (idx < n) {
-            if (!uploadConnected()) return FaceSendOutcome.DROPPED
-            _uploadState.value = WatchFaceUploadState.Sending(idx, n)
-            val data = packets[idx]
-            val blockEnd = inBlock + data.size >= Ls05Protocol.FACE_BLOCK_BYTES && idx + 1 < n
-            val reply = if (blockEnd) expectUploadReply { Ls05Protocol.isWatchFaceReply(it) } else null
-            enqueue(GattOp.Write(writer, Ls05Protocol.buildWatchFacePacket(idx, data), "watch-face packet ${idx + 1}/$n"))
-            awaitQueueIdle()
-            inBlock += data.size
-            if (idx % every == every - 1) delay(pauseMs)
-            if (reply == null) {
-                idx++
-                continue
-            }
-            val ack = awaitUploadReply(reply, 12_000)
-            if (ack != null && ack.size >= 3 && ack[1] == 0x03.toByte() && ack[2] == 0x04.toByte()) {
-                inBlock = 0
-                idx++
-            } else if (ack != null && ack.size >= 5 && ack[1] == 0x03.toByte() && ack[2] == 0x03.toByte()) {
-                val resend = ((ack[3].toInt() and 0xFF) shl 8) or (ack[4].toInt() and 0xFF)
-                if (resend >= n) {
-                    onReason(ack.toSpacedHex())
-                    return FaceSendOutcome.RETRY
-                }
-                idx = resend
-                inBlock = 0
-            } else {
-                onReason(ack?.toSpacedHex() ?: "no answer")
-                return FaceSendOutcome.RETRY
-            }
-        }
-        return FaceSendOutcome.DONE
     }
 
     /**
