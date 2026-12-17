@@ -156,8 +156,9 @@ fun SleepContent(
             item(key = "week", contentType = "card") { WeekCard(nights, today, sleepGoalMin) }
             if (nights.isNotEmpty()) {
                 item(key = "timing", contentType = "card") { SleepTimingCard(nights, today, sleepGoalMin) }
-                item(key = "tags", contentType = "card") { TagNightCard(nights.last(), tags[nights.last().date].orEmpty(), onToggleTag) }
-                item(key = "experiments", contentType = "card") { ExperimentsCard(nights, allTags) }
+                item(key = "tags", contentType = "card") {
+                    TagsCard(nights, tags[nights.last().date].orEmpty(), allTags, onToggleTag)
+                }
             }
         }
         }
@@ -429,15 +430,23 @@ private fun WeekCard(nights: List<SleepNight>, today: LocalDate, goalMin: Int) {
     }
 }
 
-private fun plural(n: Int) = if (n == 1) "" else "s"
-
-/** Tags for the latest night, so later nights can be compared with and without them. */
+/**
+ * Tags for the latest night, then how tagged nights compare with the others once there are enough of both; tags
+ * still short of nights share one line.
+ */
 @Composable
-private fun TagNightCard(night: SleepNight, tagged: Set<String>, onToggle: (LocalDate, String) -> Unit) {
+private fun TagsCard(
+    nights: List<SleepNight>,
+    tagged: Set<String>,
+    allTags: Map<LocalDate, Set<String>>,
+    onToggle: (LocalDate, String) -> Unit
+) {
     val spot = LocalSpotlight.current
-    SpotCard("Tag this night", Modifier.fillMaxWidth()) {
-        Text("Tags", style = SpotType.label, color = spot.muted)
-        Spacer(Modifier.height(10.dp))
+    val night = nights.last()
+    val effects = remember(nights, allTags) { tagEffects(nights, allTags) }
+    val (ready, waiting) = effects.partition { it.comparable }
+    SpotCard("What affects your sleep", Modifier.fillMaxWidth(), trailing = { Text("Last 30 days", style = SpotType.foot, color = spot.muted) }) {
+        Spacer(Modifier.height(4.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SLEEP_TAGS.forEach { tag ->
                 val on = tag in tagged
@@ -460,61 +469,42 @@ private fun TagNightCard(night: SleepNight, tagged: Set<String>, onToggle: (Loca
                 }
             }
         }
-    }
-}
-
-/** How tagged nights compare with the others, once there are enough of both. */
-@Composable
-private fun ExperimentsCard(nights: List<SleepNight>, tags: Map<LocalDate, Set<String>>) {
-    val spot = LocalSpotlight.current
-    val effects = remember(nights, tags) { tagEffects(nights, tags) }
-    SpotCard("What affects your sleep", Modifier.fillMaxWidth(), trailing = { Text("Last 30 days", style = SpotType.foot, color = spot.muted) }) {
-        if (effects.isEmpty()) {
-            Text("Tag nights to compare", style = SpotType.label, color = spot.muted)
-            return@SpotCard
-        }
-        effects.forEachIndexed { i, e ->
-            if (i > 0) Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            when {
+                effects.isEmpty() -> "Tags go on the latest night. After ${TagEffect.MIN_COMPARE_NIGHTS} nights with a tag and ${TagEffect.MIN_COMPARE_NIGHTS} without, its effect shows here."
+                waiting.isEmpty() -> "Tags go on the latest night"
+                else -> "Comparing at ${TagEffect.MIN_COMPARE_NIGHTS} nights each: " + waiting.joinToString(" · ") { e ->
+                    if (e.taggedNights < TagEffect.MIN_COMPARE_NIGHTS) "${e.tag} ${e.taggedNights}/${TagEffect.MIN_COMPARE_NIGHTS}"
+                    else "${e.tag} ${e.otherNights}/${TagEffect.MIN_COMPARE_NIGHTS} without"
+                }
+            },
+            style = SpotType.foot.copy(fontSize = 12.sp),
+            color = spot.muted
+        )
+        ready.forEach { e ->
+            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) {}) {
                 Column(Modifier.weight(1f)) {
                     Text(e.tag, style = SpotType.strong.copy(fontSize = 15.sp), color = spot.text, maxLines = 1)
                     Text(
-                        if (e.comparable) {
-                            "${shortDuration(e.taggedAvgMin)} on ${e.taggedNights} tagged nights, ${shortDuration(e.otherAvgMin)} on ${e.otherNights} others"
-                        } else {
-                            val more = (TagEffect.MIN_COMPARE_NIGHTS - e.taggedNights).coerceAtLeast(0)
-                            if (more > 0) "Tag $more more night${plural(more)} to compare"
-                            else "Needs ${TagEffect.MIN_COMPARE_NIGHTS} untagged nights to compare"
-                        },
+                        "${shortDuration(e.taggedAvgMin)} on ${e.taggedNights} tagged nights, ${shortDuration(e.otherAvgMin)} on ${e.otherNights} others",
                         style = SpotType.foot.copy(fontSize = 12.sp),
                         color = spot.muted
                     )
                 }
-                if (!e.comparable) {
-                    val have = minOf(e.taggedNights, TagEffect.MIN_COMPARE_NIGHTS)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        repeat(TagEffect.MIN_COMPARE_NIGHTS) { i ->
-                            Box(
-                                Modifier.size(width = 6.dp, height = 22.dp).clip(CircleShape)
-                                    .background(if (i < have) spot.accentInk else spot.tile)
-                            )
-                        }
-                    }
-                }
-                if (e.comparable) {
-                    val d = e.differenceMin
-                    Text(
-                        when {
-                            kotlin.math.abs(d) < 10 -> "No change"
-                            d > 0 -> "+${shortDuration(d)}"
-                            else -> "−${shortDuration(-d)}"
-                        },
-                        style = SpotType.strong,
-                        color = spot.text,
-                        maxLines = 1,
-                        modifier = Modifier.clip(CircleShape).background(spot.tile).padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
-                }
+                val d = e.differenceMin
+                Text(
+                    when {
+                        kotlin.math.abs(d) < 10 -> "No change"
+                        d > 0 -> "+${shortDuration(d)}"
+                        else -> "−${shortDuration(-d)}"
+                    },
+                    style = SpotType.strong,
+                    color = spot.text,
+                    maxLines = 1,
+                    modifier = Modifier.clip(CircleShape).background(spot.tile).padding(horizontal = 12.dp, vertical = 7.dp)
+                )
             }
         }
     }
