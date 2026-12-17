@@ -28,18 +28,13 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -47,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
@@ -58,18 +52,12 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import com.solarsync.app.settings.AppIconCache
-import androidx.compose.ui.platform.LocalDensity
 import com.solarsync.app.ble.AckState
 import com.solarsync.app.ble.Gender
 import com.solarsync.app.ble.WatchSetting
-import com.solarsync.app.ui.theme.LocalSpotlight
-import com.solarsync.app.ble.Ls05Language
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.health.HealthConnectUi
 import com.solarsync.app.health.healthSummary
@@ -432,8 +420,7 @@ private fun shareExport(context: Context, file: java.io.File, subject: String = 
 
 private enum class Confirm { FORGET, DELETE }
 
-private enum class QuietEdge { START, END }
-
+internal enum class QuietEdge { START, END }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -754,197 +741,6 @@ private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
     }
 }
 
-private fun watchAck(state: SettingsState, setting: WatchSetting): AckState? =
-    if (state.watchIsLs05 && state.watchConnected) state.watchAcks[setting] else null
-
-@Composable
-private fun WatchDisplayCard(state: SettingsState, actions: SettingsActions, onPickLanguage: () -> Unit) {
-    SettingsCard(
-        "Display",
-        trailing = if (state.watchIsLs05) ({ WatchSyncPill(state.watchConnected, state.watchAcks) }) else null
-    ) {
-        SwitchRow("24-hour time", state.is24h, actions::setIs24h)
-        AckNote(watchAck(state, WatchSetting.DISPLAY))
-        SettingsDivider()
-        ActionRow(
-            "Watch language", onClick = onPickLanguage,
-            subtitle = Ls05Language.NAMES.firstOrNull { it.first == state.watchLanguage }?.second ?: "Same as the phone"
-        )
-        SettingsDivider()
-        SwitchRow("Raise to wake", state.liftWrist, actions::setLiftWrist)
-        SettingsDivider()
-        ChoiceRow(
-            title = "Screen on time",
-            options = listOf(5 to "5 s", 10 to "10 s", 15 to "15 s"),
-            selected = state.screenTimeoutSec,
-            onSelect = actions::setScreenTimeout
-        )
-        AckNote(watchAck(state, WatchSetting.PROFILE))
-    }
-}
-
-@Composable
-private fun WatchHeartCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Heart rate") {
-        SwitchRow(
-            "Continuous monitoring", state.hrMonitoring, actions::setHrMonitoring,
-        )
-        AckNote(watchAck(state, WatchSetting.HEART_RATE))
-        SettingsDivider()
-        StepperRow(
-            "Alert above",
-            if (state.hrHighAlert > 0) "${state.hrHighAlert} bpm" else "Off",
-            onMinus = { actions.setHrHighAlert(if (state.hrHighAlert <= 105) 0 else state.hrHighAlert - 5) },
-            onPlus = { actions.setHrHighAlert(if (state.hrHighAlert == 0) 150 else minOf(220, state.hrHighAlert + 5)) },
-            canPlus = state.hrHighAlert < 220
-        )
-        SettingsDivider()
-        StepperRow(
-            "Alert below",
-            if (state.hrLowAlert > 0) "${state.hrLowAlert} bpm" else "Off",
-            onMinus = { actions.setHrLowAlert(if (state.hrLowAlert <= 45) 0 else state.hrLowAlert - 5) },
-            onPlus = { actions.setHrLowAlert(if (state.hrLowAlert == 0) 50 else minOf(100, state.hrLowAlert + 5)) },
-            canPlus = state.hrLowAlert < 100
-        )
-        AckNote(watchAck(state, WatchSetting.PROFILE))
-    }
-}
-
-@Composable
-private fun WatchRemindersCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Reminders and alerts") {
-        SedentaryRows(state, actions)
-        AckNote(watchAck(state, WatchSetting.SEDENTARY), "Not confirmed. This phone reminds you instead.")
-        SettingsDivider()
-        SwitchRow("Phone disconnect alert", state.lostWarning, actions::setLostWarning)
-        AckNote(watchAck(state, WatchSetting.PROFILE))
-    }
-}
-
-/** Header pill: whether the watch answered the settings sent on this connection. */
-@Composable
-private fun WatchSyncPill(connected: Boolean, acks: Map<WatchSetting, AckState>) {
-    val spot = LocalSpotlight.current
-    val sync = watchSyncSummary(connected, acks)
-    val (bg, fg) = when (sync.tone) {
-        SyncTone.OK -> spot.selected to spot.onSelected
-        SyncTone.WARN -> spot.card to spot.warn
-        SyncTone.QUIET -> spot.card to spot.muted
-    }
-    Text(
-        sync.text,
-        style = MaterialTheme.typography.labelMedium,
-        color = fg,
-        maxLines = 1,
-        modifier = Modifier
-            .padding(start = 12.dp)
-            .clip(CircleShape)
-            .background(bg)
-            .padding(horizontal = if (sync.tone == SyncTone.OK) 12.dp else 0.dp, vertical = 6.dp)
-    )
-}
-
-/** Shown under a group of rows when the watch did not echo what was sent for them. */
-@Composable
-private fun AckNote(state: AckState?, text: String = "Not confirmed by the watch.") {
-    if (state != AckState.NO_REPLY) return
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = LocalSpotlight.current.warn,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)
-    )
-}
-
-internal enum class SyncTone { OK, WARN, QUIET }
-internal data class WatchSyncSummary(val text: String, val tone: SyncTone)
-
-internal fun watchSyncSummary(connected: Boolean, acks: Map<WatchSetting, AckState>): WatchSyncSummary {
-    val missing = acks.values.count { it == AckState.NO_REPLY }
-    return when {
-        !connected -> WatchSyncSummary("Connect to send", SyncTone.QUIET)
-        acks.values.any { it == AckState.SENDING } -> WatchSyncSummary("Sending…", SyncTone.QUIET)
-        missing > 0 -> WatchSyncSummary("$missing not confirmed", SyncTone.WARN)
-        acks.isEmpty() -> WatchSyncSummary("Waiting for watch", SyncTone.QUIET)
-        else -> WatchSyncSummary("✓ Set on watch", SyncTone.OK)
-    }
-}
-
-@Composable
-private fun SedentaryRows(state: SettingsState, actions: SettingsActions) {
-    var picking by rememberSaveable { mutableStateOf<QuietEdge?>(null) }
-    val clock = clockFormat()
-    SwitchRow(
-        "Move reminder", state.sedentaryEnabled, actions::setSedentaryEnabled,
-        subtitle = if (state.sedentaryEnabled) {
-            val every = listOf(30 to "30 min", 45 to "45 min", 60 to "1 h", 90 to "1.5 h").firstOrNull { it.first == state.sedentaryIntervalMin }?.second
-                ?: "${state.sedentaryIntervalMin} min"
-            "After $every still, ${LocalTime.ofSecondOfDay(state.sedentaryStartMin * 60L).format(clock)}–" +
-                LocalTime.ofSecondOfDay(state.sedentaryEndMin * 60L).format(clock)
-        } else null
-    )
-    if (state.sedentaryEnabled) {
-        SettingsDivider()
-        ChoiceRow(
-            title = "Remind me every",
-            options = listOf(30 to "30 min", 45 to "45 min", 60 to "1 h", 90 to "1.5 h"),
-            selected = state.sedentaryIntervalMin,
-            onSelect = actions::setSedentaryInterval
-        )
-        SettingsDivider()
-        ActionRow(
-            "Active from", onClick = { picking = QuietEdge.START },
-            subtitle = LocalTime.ofSecondOfDay(state.sedentaryStartMin * 60L).format(clock), showChevron = false
-        )
-        SettingsDivider()
-        ActionRow(
-            "Active until", onClick = { picking = QuietEdge.END },
-            subtitle = LocalTime.ofSecondOfDay(state.sedentaryEndMin * 60L).format(clock), showChevron = false
-        )
-        SettingsDivider()
-        SwitchRow("Skip lunch", state.sedentarySkipLunch, actions::setSedentarySkipLunch)
-    }
-    picking?.let { edge ->
-        val start = edge == QuietEdge.START
-        val minute = if (start) state.sedentaryStartMin else state.sedentaryEndMin
-        TimePickerDialog(
-            title = if (start) "Reminders start" else "Reminders end",
-            hour = minute / 60, minute = minute % 60, is24h = LocalIs24Hour.current,
-            onConfirm = { h, m ->
-                picking = null
-                if (start) actions.setSedentaryStart(h * 60 + m) else actions.setSedentaryEnd(h * 60 + m)
-            },
-            onDismiss = { picking = null }
-        )
-    }
-}
-
-@Composable
-private fun LanguageDialog(selected: Int?, onSelect: (Int?) -> Unit, onDismiss: () -> Unit) {
-    val options = listOf<Pair<Int?, String>>(null to "Same as the phone") + Ls05Language.NAMES
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Watch language") },
-        text = {
-            LazyColumn {
-                items(options, key = { it.first ?: 0 }) { (id, name) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(selected = id == selected, role = Role.RadioButton, onClick = { onSelect(id) }),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = id == selected, onClick = null)
-                        Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
-    )
-}
-
 @Composable
 private fun PhoneRemindersCard(state: SettingsState, actions: SettingsActions) {
     SettingsCard("Reminders on this phone") {
@@ -1191,109 +987,6 @@ private fun AboutCard(state: SettingsState) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-        )
-    }
-}
-
-/** Search box and a checkbox list of the phone's launchable apps. */
-@Composable
-fun AppPickerContent(
-    apps: List<AppEntry>?,
-    selected: Set<String>,
-    onToggle: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val shown = remember(apps, query) {
-        apps.orEmpty().filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
-    }
-    Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            "Apps to send to your watch",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
-        Text(
-            "${selected.size} chosen",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Search apps") },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            singleLine = true,
-            shape = RoundedCornerShape(28.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
-        )
-        when {
-            apps == null -> Text(
-                "Loading apps...",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(20.dp)
-            )
-            shown.isEmpty() -> Text(
-                "No apps match \"$query\".",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(20.dp)
-            )
-            else -> LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
-                items(shown, key = { it.packageName }, contentType = { "app" }) { app ->
-                    AppRow(app, checked = app.packageName in selected, onToggle = { onToggle(app.packageName) })
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AppRow(app: AppEntry, checked: Boolean, onToggle: () -> Unit) {
-    val context = LocalContext.current
-    val sizePx = with(LocalDensity.current) { 40.dp.roundToPx() }
-    // Cached icons show at once; others are decoded on the IO dispatcher and fill in when ready.
-    var icon by remember(app.packageName, sizePx) { mutableStateOf(AppIconCache.peek(app.packageName)) }
-    LaunchedEffect(app.packageName, sizePx) {
-        if (icon == null) icon = AppIconCache.load(context, app.packageName, sizePx)
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        val loaded = icon
-        if (loaded != null) {
-            Image(bitmap = loaded, contentDescription = null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
-        } else {
-            Box(
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(app.label.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            }
-        }
-        Spacer(Modifier.width(14.dp))
-        Text(
-            app.label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Checkbox(
-            checked = checked,
-            onCheckedChange = null,
-            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary, checkmarkColor = MaterialTheme.colorScheme.onPrimary)
         )
     }
 }
