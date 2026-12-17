@@ -110,6 +110,9 @@ private val tabs = listOf(
 
 private val tabRoutes = tabs.map { it.route }.toSet()
 
+/** Health's own screens: the bar shows Health on them, even when Today opened them. */
+private val healthScreens = setOf(Routes.HEART_RATE, Routes.STEPS, Routes.SLEEP, Routes.WORKOUTS)
+
 /**
  * Switches to a tab. Today is the start destination: going there always pops back to it, so
  * the screens opened from another tab are never restored on top of it. Re-selecting the
@@ -307,7 +310,7 @@ fun SolarSyncNavGraph(navController: NavHostController) {
         bottomBar = {
             if (showBottomBar) {
                 SolarBottomBar(
-                    selectedTab = currentTab,
+                    selectedTab = if (currentDestination?.route in healthScreens) Routes.HEALTH else currentTab,
                     onTabClick = { route -> navController.selectTab(route, currentTab) }
                 )
             }
