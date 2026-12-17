@@ -232,8 +232,8 @@ class SensorRepository @Inject constructor(
 
         // Periodic auto-sync while connected (the first one right after connecting).
         scope.launch {
-            combine(isConnected, settings.syncIntervalMin) { c, i -> c to i }.collectLatest { (isConnected, intervalMin) ->
-                if (isConnected) {
+            combine(isConnected, settings.syncIntervalMin) { c, i -> c to i }.collectLatest { (connected, intervalMin) ->
+                if (connected) {
                     syncAlarm.schedule(intervalMin) // also re-times the backup alarm when the interval changes
                     delay(INITIAL_SYNC_DELAY_MS)
                     while (isActive) {
