@@ -26,7 +26,7 @@ fun stageBlocks(night: SleepNight): List<SleepStageSpan> {
 }
 
 /** The longest night recorded for each wake date, so a nap does not count as the night. */
-private fun nightsByDate(nights: List<SleepNight>): Map<LocalDate, SleepNight> =
+internal fun nightsByDate(nights: List<SleepNight>): Map<LocalDate, SleepNight> =
     nights.groupBy { it.date }.mapValues { (_, n) -> n.maxBy { it.asleepMin } }
 
 /** How far under the goal the recorded nights of the last [days] days fell, all told. */
