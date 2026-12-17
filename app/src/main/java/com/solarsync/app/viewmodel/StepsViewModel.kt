@@ -53,15 +53,12 @@ class StepsViewModel @Inject constructor(
     private val hourly = today.flatMapLatest { repository.getStepRange(it.startMillis(), it.endMillis()) }
 
     val state: StateFlow<StepsUiState> = combine(
-        range, today, hourly, repository.todaySteps, repository.getDailySummaries(SUMMARY_DAYS), body
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val rows = values[2] as List<StepEntity>
-        val b = values[5] as Body
+        combine(range, today, ::Pair), hourly, repository.todaySteps, repository.getDailySummaries(SUMMARY_DAYS), body
+    ) { (r, t), rows, live, summaries, b ->
         StepsUiState(
-            range = values[0] as StatsRange, today = values[1] as LocalDate, hourly = rows,
-            todayTotal = maxOf(values[3] as Int, rows.sumOf { it.steps }),
-            summaries = values[4] as List<DailySummaryEntity>,
+            range = r, today = t, hourly = rows,
+            todayTotal = maxOf(live, rows.sumOf { it.steps }),
+            summaries = summaries,
             goal = b.goal, heightCm = b.heightCm, weightKg = b.weightKg, metric = b.metric
         )
     }
