@@ -794,7 +794,8 @@ class ScreenshotTest {
                 watchState,
                 onBack = null, onOpenHealth = {}, onSync = {},
                 onChooseFile = {}, onSendFace = {}, onFindFaces = { _ -> }, onCancelUpload = {},
-                onConnect = {}, onDisconnect = {}, onForget = {}
+                onConnect = {}, onDisconnect = {}, onForget = {},
+                nowProvider = { millis(14, 10) }
             )
         }
     }

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -107,8 +108,10 @@ fun StepperHeader(
     onNext: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
+    // Outside a card nothing sets a content colour, and Material's default is black.
+    val arrows = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { onPrevious?.invoke() }, enabled = onPrevious != null) {
+        IconButton(onClick = { onPrevious?.invoke() }, enabled = onPrevious != null, colors = arrows) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous")
         }
         Text(
@@ -118,7 +121,7 @@ fun StepperHeader(
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null) {
+        IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null, colors = arrows) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next")
         }
     }
