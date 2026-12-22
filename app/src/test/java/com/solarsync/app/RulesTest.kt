@@ -100,6 +100,31 @@ class RulesTest {
     }
 
     @Test
+    fun stepGoalAndNewSleepRunOnceADay() {
+        val utc = java.time.ZoneOffset.UTC
+        val evening = 20 * 3_600_000L
+        listOf(
+            RuleConditionKind.STEP_GOAL to RuleInputs(stepGoalReached = true),
+            RuleConditionKind.NEW_SLEEP to RuleInputs(sleepSynced = true)
+        ).forEach { (kind, inputs) ->
+            val r = rule(condition = kind, durationSec = 0, cooldownMin = 5)
+            assertFalse(evaluateRule(r, RuleInputs(), RuleState(), evening, zone = utc).fire)
+            val fired = evaluateRule(r, inputs, RuleState(), evening, zone = utc)
+            assertTrue(fired.fire)
+            assertFalse(evaluateRule(r, inputs, fired.state, evening + 3 * 3_600_000L, zone = utc).fire)
+            assertTrue(evaluateRule(r, inputs, fired.state, evening + 5 * 3_600_000L, zone = utc).fire)
+        }
+    }
+
+    @Test
+    fun batteryRuleNeedsAKnownLevelBelowTheLimit() {
+        val r = rule(condition = RuleConditionKind.BATTERY_BELOW, threshold = 20, durationSec = 0)
+        assertTrue(evaluateRule(r, RuleInputs(batteryPercent = 19), RuleState(), 10_000).fire)
+        assertFalse(evaluateRule(r, RuleInputs(batteryPercent = 20), RuleState(), 10_000).fire)
+        assertFalse(evaluateRule(r, RuleInputs(batteryPercent = null), RuleState(), 10_000).fire)
+    }
+
+    @Test
     fun webhookPayloadHasTheStandardShape() {
         val payload = webhookPayload("high_heart_rate", 118, 1_765_300_000_000)
         assertTrue(payload.startsWith("{\"event\":\"high_heart_rate\""))

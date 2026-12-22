@@ -385,6 +385,9 @@ class SensorRepository @Inject constructor(
     private fun startOf(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
     private fun endOf(date: LocalDate) = startOf(date.plusDays(1)) - 1
 
+    /** Read from the database, so unlike [todaySteps] it is not yesterday's total just after midnight. */
+    suspend fun stepsToday(): Int = totalStepsFor(LocalDate.now(zone))
+
     /**
      * A day's step total is max(sum of the watch's hourly totals, sum of per-minute increments,
      * LS05-1 live-steps cumulative total): hourly totals are authoritative once synced, minute
