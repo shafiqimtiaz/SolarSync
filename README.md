@@ -1,13 +1,74 @@
 # SolarSync
 
-Android app to connect to the Haylou Solar LS05 smartwatch via BLE, sync sensor data (heart rate, steps, battery), and store/analyze it locally.
+**Your Haylou Solar LS05, without the official app.** SolarSync connects straight to the watch over Bluetooth, turns its data into screens you want to look at, and keeps your history on your phone.
+
+No account, no ads, no tracking.
+
+<p align="center">
+  <img src="docs/screenshots/today.png" width="24%" alt="Today: step goal, heart rate, sleep and streaks">
+  <img src="docs/screenshots/health.png" width="24%" alt="Health: well-being score of 78 with a 7-day line">
+  <img src="docs/screenshots/workout.png" width="24%" alt="Workout: route coloured by heart rate and splits per kilometre">
+  <img src="docs/screenshots/sleep.png" width="24%" alt="Sleep: stages of the night and the last 7 nights">
+</p>
+<p align="center">
+  <img src="docs/screenshots/today-white.png" width="24%" alt="Today in the white theme with the Grape accent">
+  <img src="docs/screenshots/live-workout.png" width="24%" alt="A live outdoor workout with distance, heart rate and pace">
+  <img src="docs/screenshots/heart-rate.png" width="24%" alt="Heart rate through the day with zones">
+  <img src="docs/screenshots/automation.png" width="24%" alt="Automation rules for step goal, battery and sleep">
+</p>
+<p align="center"><sub>Rendered from the app with sample data.</sub></p>
+
+## Features
+
+**See your day, and what it means**
+- **Today**: steps, heart rate, sleep, active minutes and streaks on one screen
+- **Well-being score**: sleep, steps and resting heart rate in one number, with what pulled it up or down
+- **Sleep**: stages, efficiency, sleep debt and a suggested bedtime
+- **Heart rate**: live readings, zones, resting rate, and day, week and month views
+- **Trends**: your week in plain words, unusual days, and when you usually move
+
+**Train with the phone and watch together**
+- Outdoor workouts with the phone's GPS and the watch's heart rate
+- Your route drawn in heart rate colours, with distance, pace and splits per km
+- A buzz on the watch every kilometre with your pace and heart rate
+- GPX export for other apps
+
+**Make the watch do more**
+- **Automation**: act on heart rate, step goal, sitting still, low battery, new sleep or a lost connection. Alert the watch, ring the phone, switch Do Not Disturb or call a webhook
+- **Macro pad**: when no music plays, the watch's music buttons can open the camera, ring the phone or call your webhook
+- **Camera remote** and **find my watch**
+- Notifications from the apps you choose, weather, alarms, quiet hours and your own watch faces
+
+**Make it yours**
+- Dark and white themes with nine accents, one of them following your system colours
+- A home screen widget with steps, sleep and battery
+
+**Keep your data**
+- Stored on your phone, with a full backup file, restore and CSV export
+- Optional sync to Health Connect, which SolarSync only writes to
+- Two features go online. Weather, on by default, sends your city or approximate location to [Open-Meteo](https://open-meteo.com); turn it off in Settings. Webhooks go only to the address you set. Android's own backup may also copy app data if you use it
+
+## What you need
+
+- A **Haylou Solar LS05-1** watch (Bluetooth name "Haylou Solar", firmware `RH192…`)
+- An Android phone with Android 8.0 or newer
+
+The watch has no GPS or blood oxygen sensor, so routes come from the phone and SpO2 isn't available. Distance and calories are estimates. This is not a medical device.
+
+## Get it
+
+Build it from source ([Building](#building)), or take an APK from [Releases](https://github.com/shafiqimtiaz/SolarSync/releases), which can be behind the source. Then follow [Usage](#usage).
+
+---
+
+# Technical details
 
 ## Stack
 
 - Kotlin + Jetpack Compose
 - Room database for local storage
 - Hilt for dependency injection
-- Material 3 dark theme with solar-inspired orange accent
+- Material 3 Expressive, with the app's own Spotlight design in dark and white
 
 ## BLE Protocol
 
@@ -150,15 +211,15 @@ then uninstall the old app before installing the new one.
 3. Tap your watch in the list. It is remembered, so next time "Connect" goes straight to it without scanning (use "Forget watch" to pick a different one)
 4. Accept the pairing prompt on the watch
 5. The app auto-syncs time, battery, step history, and heart rate history, and automatically reconnects (with backoff) if the connection drops
-6. Use the Dashboard for an overview, or navigate to detail screens for trends
+6. Use Today for an overview, and Health and Trends for the details
 7. Back up from Settings → Advanced → Data: one zip of everything, restorable on any phone (restore merges, so running it twice adds nothing). The watch can't be read back, so this is the only copy of older history
 
 ## Capturing the protocol
 
 The protocol was reverse engineered from the LS05-1 (eralpozcan/haylou-ls05) with
-LS02 kept behind a model gate. If the Dashboard shows a "connected, unknown protocol" banner (or sync does nothing):
+LS02 kept behind a model gate. If the app says the watch is connected with an unknown protocol (or sync does nothing):
 
-1. Connect to the watch, then open **Debug** from the Dashboard top bar. It lists every GATT service/characteristic and logs all TX/RX bytes.
+1. Connect to the watch, then open **Settings → Advanced → Bluetooth log**. It lists every GATT service/characteristic and logs all TX/RX bytes.
 2. Use the watch features in the official Haylou app, then do the same here (or use "Send raw" to write hex bytes to any writable characteristic) and watch the log.
 3. Tap **Share** to export the log (with device info and the GATT services dump) as a text file.
 
