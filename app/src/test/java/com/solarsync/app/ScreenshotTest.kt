@@ -192,15 +192,15 @@ class ScreenshotTest {
         }
         val items = listOf(
             WorkoutEntity(3, millis(7, 40), millis(8, 22), 1, "Outdoor run"),
-            WorkoutEntity(2, today.minusDays(1).atTime(18, 5).atZone(zone).toInstant().toEpochMilli(), today.minusDays(1).atTime(18, 50).atZone(zone).toInstant().toEpochMilli(), 3, "Walking"),
-            WorkoutEntity(1, today.minusDays(3).atTime(17, 30).atZone(zone).toInstant().toEpochMilli(), today.minusDays(3).atTime(18, 6).atZone(zone).toInstant().toEpochMilli(), 4, "Cycling")
+            WorkoutEntity(2, today.minusDays(1).atTime(18, 5).atZone(zone).toInstant().toEpochMilli(), today.minusDays(1).atTime(18, 50).atZone(zone).toInstant().toEpochMilli(), 0x81, "Walk"),
+            WorkoutEntity(1, today.minusDays(3).atTime(17, 30).atZone(zone).toInstant().toEpochMilli(), today.minusDays(3).atTime(18, 6).atZone(zone).toInstant().toEpochMilli(), 2, "Biking")
         )
         return items.map { w ->
             val hr = (0..(((w.endTime!! - w.startTime) / 60_000L) / 3).toInt()).map {
                 HeartRateEntity(w.startTime + it * 3 * 60_000L, 118 + (it * 7) % 38 + it, 0)
             }
             val steps = (0 until ((w.endTime!! - w.startTime) / 60_000L).toInt()).map {
-                com.solarsync.app.data.entity.MinuteStepEntity(w.startTime + it * 60_000L, if (w.sportKind == 4) 0 else 96 + it % 9)
+                com.solarsync.app.data.entity.MinuteStepEntity(w.startTime + it * 60_000L, if (w.sportKind == 2) 0 else 96 + it % 9)
             }
             WorkoutSummary(w, workoutStats(w, hr, steps, now), hr)
         }
@@ -484,6 +484,19 @@ class ScreenshotTest {
                 workouts = listOf(live) + fakeWorkouts(), onBack = {}, today = today,
                 activeStartMs = start, activeDistanceMeters = 3840.0, activeHeartRate = 142,
                 onStartLive = {}, onStopLive = {}, clock = { millis(14, 23) + 17_000L }
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun workoutsLight() = capture("workouts_light", themeMode = ThemeMode.LIGHT) {
+        val kinds = listOf(0x08 to "Climbing", 0x0A to "Basketball", 0x0B to "Football", 0x12 to "Spinning", 0x13 to "Yoga", 0x16 to "Gymnastics", 0x17 to "Rowing", 0x19 to "Integrated training")
+        val run = fakeWorkouts().first()
+        Framed(Routes.WORKOUTS) {
+            WorkoutsContent(
+                workouts = kinds.mapIndexed { i, (kind, name) -> run.copy(workout = run.workout.copy(id = i.toLong(), sportKind = kind, sportName = name)) },
+                onBack = {}, today = today
             )
         }
     }

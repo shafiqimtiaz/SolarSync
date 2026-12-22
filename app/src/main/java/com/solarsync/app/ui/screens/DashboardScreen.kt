@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Watch
@@ -627,12 +626,7 @@ private fun LazyListScope.spotlightCards(home: Home) {
                 .riseIn(2),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(spot.tile),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = spot.accentInk, modifier = Modifier.size(22.dp))
-            }
+            WorkoutTile(home.workouts.maxByOrNull { it.startTime }?.sportKind)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = homeText(15, FontWeight.SemiBold), color = spot.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

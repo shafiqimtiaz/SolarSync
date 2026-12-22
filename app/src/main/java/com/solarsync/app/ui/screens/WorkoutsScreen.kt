@@ -18,11 +18,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.PedalBike
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Rowing
+import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SportsBasketball
+import androidx.compose.material.icons.rounded.SportsGymnastics
+import androidx.compose.material.icons.rounded.SportsSoccer
+import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -46,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -67,6 +79,8 @@ import com.solarsync.app.domain.MIN_VALID_BPM
 import com.solarsync.app.domain.lineChartDescription
 import com.solarsync.app.domain.WorkoutSummary
 import com.solarsync.app.domain.durationText
+import com.solarsync.app.domain.OUTDOOR_SPORT_KIND
+import com.solarsync.app.domain.WALK_SPORT_KIND
 import com.solarsync.app.domain.WalkCandidate
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.ui.components.*
@@ -381,7 +395,7 @@ private fun StartWorkoutCard(onStart: () -> Unit, permissionDenied: Boolean, emp
         Modifier.fillMaxWidth().clip(RoundedCornerShape(SpotRadius)).background(spot.card).padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            WorkoutTile()
+            WorkoutTile(OUTDOOR_SPORT_KIND)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -424,11 +438,27 @@ private fun StartWorkoutCard(onStart: () -> Unit, permissionDenied: Boolean, emp
     }
 }
 
+/** By kind, not name, because names can be edited. Watch kinds are the ones in LsProtocol. */
+internal fun sportIcon(kind: Int?): ImageVector = when (kind) {
+    0x01, 0x09, 0x15 -> Icons.AutoMirrored.Rounded.DirectionsRun
+    0x02 -> Icons.AutoMirrored.Rounded.DirectionsBike
+    0x08 -> Icons.Rounded.Terrain
+    0x0A -> Icons.Rounded.SportsBasketball
+    0x0B -> Icons.Rounded.SportsSoccer
+    0x12 -> Icons.Rounded.PedalBike
+    0x13 -> Icons.Rounded.SelfImprovement
+    0x16 -> Icons.Rounded.SportsGymnastics
+    0x17 -> Icons.Rounded.Rowing
+    OUTDOOR_SPORT_KIND -> Icons.Rounded.Route
+    WALK_SPORT_KIND -> Icons.AutoMirrored.Rounded.DirectionsWalk
+    else -> Icons.Rounded.FitnessCenter
+}
+
 @Composable
-private fun WorkoutTile() {
+internal fun WorkoutTile(kind: Int?) {
     val spot = LocalSpotlight.current
     Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(spot.tile), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = spot.accentInk, modifier = Modifier.size(22.dp))
+        Icon(sportIcon(kind), contentDescription = null, tint = spot.accentInk, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -524,7 +554,7 @@ internal fun WorkoutCard(
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        WorkoutTile()
+        WorkoutTile(summary.workout.sportKind)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(summary.workout.sportName, style = SpotType.strong.copy(fontSize = 15.sp), color = spot.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
