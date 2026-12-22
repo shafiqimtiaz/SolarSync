@@ -146,9 +146,8 @@ class DashboardViewModel @Inject constructor(
         .flatMapLatest { repository.observeWorkoutsBetween(it.startMillis(), it.endMillis()) }
         .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
 
-    /** Days in a row at the step goal, counting today once it is met. */
-    /** Today's well-being and the average of the 7 days before. */
-    val wellbeing: StateFlow<Pair<Wellbeing?, Int?>> = combine(
+    /** Well-being of the last 7 days up to today, oldest first, without the days that have no data; null until read. */
+    val wellbeing: StateFlow<List<Pair<LocalDate, Wellbeing>>?> = combine(
         combine(repository.getDailySummaries(WELLBEING_DAYS), repository.todaySteps, today) { s, live, t -> Triple(s, live, t) },
         nights,
         stepGoal,
@@ -156,15 +155,19 @@ class DashboardViewModel @Inject constructor(
     ) { (summaries, live, t), n, goal, sleepGoal ->
         val steps = stepsByDate(summaries, t, live)
         val resting = summaries.mapNotNull { s -> s.date.toLocalDateOrNull()?.let { it to s.restingHeartRate } }.toMap()
-        fun on(day: LocalDate, stepGoal: Int = goal) = wellbeing(day, n, steps, resting, sleepGoal, stepGoal)
-        val week = (1..7L).mapNotNull { on(t.minusDays(it))?.score }
+        fun on(day: LocalDate, stepGoal: Int) = wellbeing(day, n, steps, resting, sleepGoal, stepGoal)
         // shortcut: today's steps are paced against the share of the day gone, as if steps came evenly; good enough for a running score.
         val dayShare = (java.time.LocalTime.now().toSecondOfDay() / 86_400f).coerceAtLeast(0.1f)
-        on(t, (goal * dayShare).roundToInt().coerceAtLeast(1)) to week.takeIf { it.isNotEmpty() }?.average()?.roundToInt()
+        val pacedGoal = (goal * dayShare).roundToInt().coerceAtLeast(1)
+        (6L downTo 0L).mapNotNull { ago ->
+            val day = t.minusDays(ago)
+            on(day, if (ago == 0L) pacedGoal else goal)?.let { day to it }
+        }
     }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, WhileUiSubscribed, null to null)
+        .stateIn(viewModelScope, WhileUiSubscribed, null)
 
+    /** Days in a row at the step goal, counting today once it is met. */
     val stepStreak: StateFlow<Int> =
         combine(repository.getDailySummaries(STREAK_DAYS), repository.todaySteps, stepGoal, today) { summaries, live, goal, t ->
             goalStreak(stepsByDate(summaries, t, live), goal, t)

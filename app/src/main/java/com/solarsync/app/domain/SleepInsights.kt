@@ -194,3 +194,21 @@ fun wellbeing(
     val parts = listOfNotNull(sleep, steps, heart).ifEmpty { return null }
     return Wellbeing(parts.average().roundToInt(), sleep, steps, heart)
 }
+
+/** Which parts lift the score and which hold it back, such as "Pulled up by sleep, down by steps". */
+fun wellbeingReason(w: Wellbeing): String {
+    val parts = listOf("sleep" to w.sleep, "steps" to w.steps, "resting heart rate" to w.heart)
+        .mapNotNull { (name, part) -> part?.let { name to it - w.score } }
+    if (parts.size == 1) return "Only ${parts[0].first} so far"
+    val up = parts.filter { it.second >= PULL_POINTS }.joinToString(" and ") { it.first }
+    val down = parts.filter { it.second <= -PULL_POINTS }.joinToString(" and ") { it.first }
+    return when {
+        up.isEmpty() && down.isEmpty() -> "All parts about even"
+        down.isEmpty() -> "Pulled up by $up"
+        up.isEmpty() -> "Pulled down by $down"
+        else -> "Pulled up by $up, down by $down"
+    }
+}
+
+/** Points a part must be away from the score to count as pulling it. */
+private const val PULL_POINTS = 5

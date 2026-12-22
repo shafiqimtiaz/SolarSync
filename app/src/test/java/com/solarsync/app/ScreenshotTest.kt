@@ -592,16 +592,27 @@ class ScreenshotTest {
     }
 
     @Composable
-    private fun Health() = HealthContent(
+    private fun Health(week: List<com.solarsync.app.domain.Wellbeing> = wellbeingWeek) = HealthContent(
         stats = stats,
         restingHeartRate = 58,
         stepGoal = 8000,
         lastNightAsleepMin = null,
         workouts = emptyList(),
         onOpenHeart = {}, onOpenSteps = {}, onOpenSleep = {}, onOpenWorkouts = {},
-        wellbeing = com.solarsync.app.domain.Wellbeing(score = 78, sleep = 81, steps = 74, heart = null),
-        weekWellbeing = 72
+        wellbeing = week.mapIndexed { i, w -> today.minusDays(week.lastIndex - i.toLong()) to w },
+        today = today
     )
+
+    private val wellbeingWeek = listOf(64, 71, 58, 80, 75, 69).map { com.solarsync.app.domain.Wellbeing(it, it, it, it) } +
+        com.solarsync.app.domain.Wellbeing(score = 78, sleep = 91, steps = 63, heart = 80)
+
+    @Test
+    fun healthTabLight() = capture("health_light", themeMode = ThemeMode.LIGHT, accent = Accent.MINT) {
+        Framed(Routes.HEALTH) { Health() }
+    }
+
+    @Test
+    fun healthTabEmpty() = capture("health_empty") { Framed(Routes.HEALTH) { Health(emptyList()) } }
 
     @Test
     fun healthTab() = capture("health") {
