@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.solarsync.app.data.entity.WorkoutEntity
 import com.solarsync.app.domain.DAY_MS
+import com.solarsync.app.domain.TrackPoint
 import com.solarsync.app.domain.WALK_SPORT_KIND
 import com.solarsync.app.domain.WalkCandidate
 import com.solarsync.app.domain.WorkoutSummary
@@ -41,6 +42,9 @@ class WorkoutsViewModel @Inject constructor(
     ) { hours, workouts, dismissed -> walkCandidates(hours, workouts, dismissed).take(MAX_WALKS) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, WhileUiSubscribed, emptyList())
+
+    /** The GPS points of a workout; empty for one the watch recorded. */
+    suspend fun trackFor(workoutId: Long): List<TrackPoint> = tracks.pointsFor(workoutId)
 
     fun saveWalk(startMs: Long) {
         viewModelScope.launch { repository.saveWalk(startMs) }

@@ -24,15 +24,18 @@ fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Dou
     return EARTH_RADIUS_M * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
-/** Total length of a track in metres. Points closer than [minSegmentM] are treated as jitter. */
-fun trackDistanceMeters(points: List<TrackPoint>, minSegmentM: Double = 1.0): Double {
+/** Points closer than this are treated as jitter. */
+internal const val MIN_SEGMENT_M = 1.0
+
+/** Total length of a track in metres. */
+fun trackDistanceMeters(points: List<TrackPoint>): Double {
     if (points.size < 2) return 0.0
     var total = 0.0
     for (i in 1 until points.size) {
         val a = points[i - 1]
         val b = points[i]
         val d = haversineMeters(a.lat, a.lon, b.lat, b.lon)
-        if (d >= minSegmentM) total += d
+        if (d >= MIN_SEGMENT_M) total += d
     }
     return total
 }

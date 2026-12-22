@@ -506,11 +506,36 @@ class ScreenshotTest {
         Framed(Routes.WORKOUTS) { WorkoutsContent(workouts = emptyList(), onBack = {}, today = today, onStartLive = {}) }
     }
 
-    @Test
-    fun workoutDetail() = capture("workout_detail") {
-        Box(modifier = Modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.surface).padding(20.dp)) {
-            WorkoutDetailContent(fakeWorkouts().first(), today, onDelete = {}, onRename = {})
+    /** A loop of about 5.4 km through a wiggly park path, one fix every 6 s, faster in the middle. */
+    private fun fakeTrack(w: WorkoutEntity): List<com.solarsync.app.domain.TrackPoint> = (0..400).map { i ->
+        val a = (i + 14 * sin(i / 60.0)) / 400.0 * 5.9
+        val r = 0.0075 + 0.0012 * sin(a * 5) + 0.0006 * sin(a * 11)
+        com.solarsync.app.domain.TrackPoint(w.startTime + i * 6_000L, 38.72 + r * sin(a), -9.14 + 1.5 * r * kotlin.math.cos(a))
+    }
+
+    @Composable
+    private fun Detail(summary: WorkoutSummary, track: List<com.solarsync.app.domain.TrackPoint> = emptyList()) =
+        Box(modifier = Modifier.background(MaterialTheme.colorScheme.surface).padding(20.dp)) {
+            WorkoutDetailContent(summary, today, track = track, onShareGpx = {}, onDelete = {}, onRename = {})
         }
+
+    @Test
+    fun workoutDetail() = capture("workout_detail") { Detail(fakeWorkouts().first()) }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun workoutDetailRoute() = capture("workout_detail_route") { fakeWorkouts().first().let { Detail(it, fakeTrack(it.workout)) } }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun workoutDetailRouteLight() = capture("workout_detail_route_light", themeMode = ThemeMode.LIGHT, accent = Accent.GRAPE) {
+        fakeWorkouts().first().let { Detail(it, fakeTrack(it.workout)) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1450dp-xxhdpi")
+    fun workoutDetailFontScale15() = capture("workout_detail_font_1_5", fontScale = 1.5f) {
+        fakeWorkouts().first().let { Detail(it, fakeTrack(it.workout)) }
     }
 
     @Test
