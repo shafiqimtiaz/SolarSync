@@ -13,41 +13,33 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.PedalBike
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Rowing
 import androidx.compose.material.icons.rounded.SelfImprovement
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SportsBasketball
 import androidx.compose.material.icons.rounded.SportsGymnastics
 import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.Terrain
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
@@ -74,19 +66,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import com.solarsync.app.data.entity.WorkoutEntity
 import com.solarsync.app.export.GpxExporter
-import com.solarsync.app.domain.MAX_VALID_BPM
-import com.solarsync.app.domain.MIN_VALID_BPM
-import com.solarsync.app.domain.lineChartDescription
+import com.solarsync.app.domain.TrackPoint
 import com.solarsync.app.domain.WorkoutSummary
 import com.solarsync.app.domain.durationText
 import com.solarsync.app.domain.OUTDOOR_SPORT_KIND
 import com.solarsync.app.domain.WALK_SPORT_KIND
 import com.solarsync.app.domain.WalkCandidate
 import com.solarsync.app.domain.formatCount
+import com.solarsync.app.domain.paceText
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.service.hasPreciseLocation
 import com.solarsync.app.ui.theme.LocalSpotlight
-import com.solarsync.app.ui.theme.HeartColor
 import com.solarsync.app.viewmodel.WorkoutLiveViewModel
 import com.solarsync.app.viewmodel.WorkoutsViewModel
 import kotlinx.coroutines.delay
@@ -152,6 +142,7 @@ fun WorkoutsScreen(
             )
         },
         onStopLive = { liveModel.stop(context) },
+        loadTrack = viewModel::trackFor,
         onShareGpx = { workout ->
             scope.launch {
                 val gpx = liveModel.gpxFor(workout)
@@ -184,6 +175,7 @@ fun WorkoutsContent(
     onStartLive: (() -> Unit)? = null,
     onStopLive: (() -> Unit)? = null,
     onShareGpx: ((WorkoutEntity) -> Unit)? = null,
+    loadTrack: suspend (Long) -> List<TrackPoint> = { emptyList() },
     walks: List<WalkCandidate> = emptyList(),
     onSaveWalk: (Long) -> Unit = {},
     onDismissWalk: (Long) -> Unit = {},
@@ -195,8 +187,11 @@ fun WorkoutsContent(
     // The id survives rotation and process death; the summary itself is looked up again from the list.
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     val selected = selectedId?.let { id -> workouts?.firstOrNull { it.workout.id == id } }
+    // The sheet opens once the track is read, so it doesn't change height while it slides in.
+    var track by remember { mutableStateOf<Pair<Long, List<TrackPoint>>?>(null) }
+    LaunchedEffect(selectedId) { track = selectedId?.let { it to loadTrack(it) } }
 
-    selected?.let { summary ->
+    selected?.takeIf { it.workout.id == track?.first }?.let { summary ->
         ModalBottomSheet(
             onDismissRequest = { selectedId = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -204,7 +199,8 @@ fun WorkoutsContent(
         ) {
             WorkoutDetailContent(
                 summary, today,
-                modifier = Modifier.padding(horizontal = ScreenGutter).padding(bottom = 32.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = ScreenGutter).padding(bottom = 32.dp),
+                track = track?.second.orEmpty(),
                 onShareGpx = onShareGpx?.let { share -> { share(summary.workout) } },
                 onDelete = onDeleteWorkout?.let { delete -> { selectedId = null; delete(summary.workout) } },
                 onRename = onRenameWorkout?.let { rename -> { name: String -> rename(summary.workout.id, name) } }
@@ -338,14 +334,6 @@ private fun LiveWorkoutCard(startMs: Long, distanceMeters: Double, heartRate: In
             }
         }
     }
-}
-
-/** Minutes per kilometre once there is enough distance to mean something. */
-internal fun paceText(elapsedSec: Long, distanceMeters: Double): String {
-    if (distanceMeters < 50.0 || elapsedSec <= 0) return "--"
-    val secPerKm = (elapsedSec / (distanceMeters / 1000.0)).toLong()
-    if (secPerKm >= 60 * 60) return "--"
-    return String.format(Locale.ENGLISH, "%d:%02d /km", secPerKm / 60, secPerKm % 60)
 }
 
 /** As Today's workout card: icon tile, what it does, and a Start pill in the accent. */
@@ -570,119 +558,3 @@ internal fun WorkoutCard(
         )
     }
 }
-
-/** Equal-width columns of a small label over a value. */
-@Composable
-internal fun MetricRow(items: List<Pair<String, String>>, modifier: Modifier = Modifier) {
-    Row(modifier = modifier.fillMaxWidth()) {
-        items.forEach { (label, value) ->
-            Column(modifier = Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
-fun WorkoutDetailContent(
-    summary: WorkoutSummary,
-    today: LocalDate,
-    modifier: Modifier = Modifier,
-    onShareGpx: (() -> Unit)? = null,
-    onDelete: (() -> Unit)? = null,
-    onRename: ((String) -> Unit)? = null
-) {
-    var renaming by rememberSaveable { mutableStateOf(false) }
-    if (renaming && onRename != null) {
-        var name by rememberSaveable { mutableStateOf(summary.workout.sportName) }
-        AlertDialog(
-            onDismissRequest = { renaming = false },
-            title = { Text("Rename workout") },
-            text = { OutlinedTextField(name, { name = it.take(MAX_NAME_LENGTH) }, singleLine = true) },
-            confirmButton = {
-                TextButton(onClick = { renaming = false; onRename(name) }, enabled = name.isNotBlank()) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } }
-        )
-    }
-    val stats = summary.stats
-    val hr = remember(summary.heartRates) { summary.heartRates.filter { it.bpm in MIN_VALID_BPM..MAX_VALID_BPM } }
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(summary.workout.sportName, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    workoutWhen(summary.workout.startTime, today, clockFormat()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (onRename != null || onDelete != null) {
-                var menuOpen by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = "Workout options", tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        if (onRename != null) {
-                            DropdownMenuItem(
-                                text = { Text("Rename") },
-                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                                onClick = { menuOpen = false; renaming = true }
-                            )
-                        }
-                        if (onDelete != null) {
-                            DropdownMenuItem(
-                                text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                onClick = { menuOpen = false; onDelete() }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        MetricRow(
-            listOf(
-                "Duration" to if (stats.inProgress) "In progress" else durationText(stats.durationMin),
-                "Steps" to formatCount(stats.steps)
-            )
-        )
-        MetricRow(
-            listOf(
-                "Average HR" to (stats.avgHr?.let { "$it bpm" } ?: "--"),
-                "Max HR" to (stats.maxHr?.let { "$it bpm" } ?: "--")
-            )
-        )
-        if (hr.size >= 2) {
-            val end = summary.workout.endTime ?: hr.last().timestamp
-            val values = remember(hr) { hr.map { it.bpm.toFloat() } }
-            LineAreaChart(
-                data = values,
-                description = lineChartDescription("Heart rate during workout", values, "bpm"),
-                color = HeartColor,
-                height = 160.dp,
-                xLabels = listOf(
-                    formatTime(hr.first().timestamp, clockFormat()),
-                    formatTime(end, clockFormat())
-                )
-            )
-        } else {
-            Text(
-                "No heart rate saved",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (onShareGpx != null && summary.workout.endTime != null) {
-            OutlinedButton(onClick = onShareGpx, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.Share, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Export GPX")
-            }
-        }
-    }
-}
-
-private const val MAX_NAME_LENGTH = 40
