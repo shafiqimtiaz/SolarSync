@@ -9,20 +9,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -30,8 +24,6 @@ import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.domain.*
 import com.solarsync.app.repository.SensorRepository.AllTimeStats
 import com.solarsync.app.ui.components.*
-import com.solarsync.app.ui.theme.ActiveColor
-import com.solarsync.app.ui.theme.HeartColor
 import com.solarsync.app.ui.theme.SleepColor
 import com.solarsync.app.ui.theme.StepsColor
 import com.solarsync.app.ui.theme.LocalSpotlight
@@ -143,8 +135,7 @@ fun TrendsContent(
                         )
                     )
                 }
-                item(key = "story", contentType = "card") { WeeklyStoryCard(stepsByDate, nights, today, goal, sleepGoalMin) }
-                item(key = "weekly", contentType = "card") { WeeklyReport(comparison) }
+                item(key = "story", contentType = "card") { WeekCard(comparison, stepsByDate, nights, today, goal, sleepGoalMin) }
                 item(key = "off-pattern", contentType = "card") { OffPatternCard(stepsByDate, nights, today, onDayClick) }
                 heatmap?.let { map -> item(key = "move", contentType = "card") { ActivityHeatmapCard(map) } }
                 if (rhythm.count { it.steps != null } >= 3) {
@@ -208,82 +199,6 @@ fun TrendsContent(
 }
 
 @Composable
-private fun WeeklyReport(comparison: WeekComparison) {
-    // Without a week before there is nothing to compare: say so once instead of on every row.
-    val canCompare = comparison.lastWeek.daysWithData > 0
-    SolarCard(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle("Weekly report", trailing = "Last 7 days")
-        if (!canCompare) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Needs 2 weeks of data",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        ReportRow(
-            icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
-            color = StepsColor,
-            label = "Steps",
-            value = formatCount(comparison.thisWeek.steps),
-            sentence = if (canCompare) stepsSentence(comparison) else null
-        )
-        ReportDivider()
-        ReportRow(
-            icon = Icons.Rounded.Bolt,
-            color = ActiveColor,
-            label = "Active minutes",
-            value = "${comparison.thisWeek.activeMinutes} min",
-            sentence = if (canCompare) activeSentence(comparison) else null
-        )
-        ReportDivider()
-        ReportRow(
-            icon = Icons.Rounded.Favorite,
-            color = HeartColor,
-            label = "Resting heart rate",
-            value = comparison.thisWeek.avgResting?.let { "$it bpm" } ?: "--",
-            sentence = when {
-                comparison.thisWeek.avgResting == null -> "No resting heart rate this week"
-                canCompare -> restingSentence(comparison)
-                else -> null
-            }
-        )
-    }
-}
-
-@Composable
-private fun ReportDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(vertical = 12.dp),
-        color = MaterialTheme.colorScheme.outlineVariant
-    )
-}
-
-@Composable
-private fun ReportRow(icon: ImageVector, color: Color, label: String, value: String, sentence: String?) {
-    Row(verticalAlignment = if (sentence == null) Alignment.CenterVertically else Alignment.Top) {
-        IconChip(icon, color = color)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End)
-            }
-            if (sentence != null) {
-                Spacer(Modifier.height(2.dp))
-                Text(sentence, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-            }
-        }
-    }
-}
-
-@Composable
 private fun MonthCard(
     month: YearMonth,
     summaries: List<DailySummaryEntity>,
@@ -316,9 +231,9 @@ private fun dayLabel(date: String): String = date.toLocalDateOrNull()?.dayOfMont
 private fun longDate(date: String): String =
     date.toLocalDateOrNull()?.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)) ?: date
 
-/** The week in a few plain sentences: a lead line, then the rest as short bullets. */
+/** The week in one card: a lead line on steps, active minutes and resting heart rate as figures, the rest as short bullets. */
 @Composable
-private fun WeeklyStoryCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>, today: LocalDate, goal: Int, sleepGoalMin: Int) {
+private fun WeekCard(comparison: WeekComparison, steps: Map<LocalDate, Int>, nights: List<SleepNight>, today: LocalDate, goal: Int, sleepGoalMin: Int) {
     val spot = LocalSpotlight.current
     val story = remember(steps, nights, today, goal, sleepGoalMin) { weeklyStory(steps, nights, today, goal, sleepGoalMin = sleepGoalMin) }
     val from = today.minusDays(6)
@@ -332,6 +247,17 @@ private fun WeeklyStoryCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>
         story.firstOrNull()?.let {
             Text(it, style = SpotType.value.copy(fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = 0.sp), color = spot.text)
         }
+        val (now, before) = comparison
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            WeekFigure(
+                "Active time", "${formatCount(now.activeMinutes)} min",
+                weekChangeText(now.activeMinutes, before.activeMinutes.takeIf { before.daysWithData > 0 }), Modifier.weight(1f)
+            )
+            WeekFigure(
+                "Resting heart rate", now.avgResting?.let { "$it bpm" } ?: "--",
+                weekChangeText(now.avgResting, before.avgResting), Modifier.weight(1f)
+            )
+        }
         story.drop(1).forEach { line ->
             Spacer(Modifier.height(10.dp))
             Row {
@@ -340,6 +266,16 @@ private fun WeeklyStoryCard(steps: Map<LocalDate, Int>, nights: List<SleepNight>
                 Text(line, style = MaterialTheme.typography.bodyMedium, color = spot.muted)
             }
         }
+    }
+}
+
+@Composable
+private fun WeekFigure(label: String, value: String, change: String?, modifier: Modifier) {
+    val spot = LocalSpotlight.current
+    Column(modifier.semantics(mergeDescendants = true) {}) {
+        Text(label, style = SpotType.foot, color = spot.muted)
+        FitText(value, style = SpotType.value.copy(fontSize = 22.sp, lineHeight = 28.sp), color = spot.text)
+        if (change != null) Text(change, style = SpotType.foot, color = spot.muted)
     }
 }
 

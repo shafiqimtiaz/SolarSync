@@ -673,24 +673,30 @@ class ScreenshotTest {
         }
     }
 
+    @Composable
+    private fun Trends() = TrendsContent(
+        dailySummaries = fakeSummaries(),
+        allTimeStats = AllTimeStats(totalSteps = 336_430, daysTracked = 45),
+        month = YearMonth.of(2026, 12),
+        goal = 8000,
+        onMonthChange = {}, onDayClick = {},
+        onBack = null,
+        today = today,
+        insights = insightsState(),
+        nights = sleepWeek(),
+        hourly = fakeHourlyMonth()
+    )
+
     @Test
     @Config(qualifiers = "w411dp-h4600dp-xxhdpi")
-    fun trends() = capture("trends") {
-        Framed(Routes.TRENDS) {
-            TrendsContent(
-                dailySummaries = fakeSummaries(),
-                allTimeStats = AllTimeStats(totalSteps = 336_430, daysTracked = 45),
-                month = YearMonth.of(2026, 12),
-                goal = 8000,
-                onMonthChange = {}, onDayClick = {},
-                onBack = null,
-                today = today,
-                insights = insightsState(),
-                nights = sleepWeek(),
-                hourly = fakeHourlyMonth()
-            )
-        }
-    }
+    fun trends() = capture("trends") { Framed(Routes.TRENDS) { Trends() } }
+
+    @Test
+    fun trendsLight() = capture("trends_light", themeMode = ThemeMode.LIGHT) { Framed(Routes.TRENDS) { Trends() } }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun trendsFontScale15() = capture("trends_font_1_5", fontScale = 1.5f) { Framed(Routes.TRENDS) { Trends() } }
 
     private val fakeApps = listOf("Calendar", "Chrome", "Gmail", "Maps", "Messages", "Phone", "Signal", "Telegram", "WhatsApp")
         .map { AppEntry("com.example.${it.lowercase()}", it) }
