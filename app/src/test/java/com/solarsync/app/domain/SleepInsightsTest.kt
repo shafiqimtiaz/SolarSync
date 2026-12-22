@@ -136,6 +136,13 @@ class SleepInsightsTest {
         assertEquals(Wellbeing(score = 85, sleep = 75, steps = 100, heart = 80), w)
     }
 
+    @Test fun wellbeingReasonNamesWhatPulled() {
+        assertEquals("Pulled up by steps, down by sleep", wellbeingReason(Wellbeing(85, sleep = 75, steps = 100, heart = 82)))
+        assertEquals("Pulled up by sleep and steps, down by resting heart rate", wellbeingReason(Wellbeing(80, 95, 95, 50)))
+        assertEquals("All parts about even", wellbeingReason(Wellbeing(80, 81, 79, null)))
+        assertEquals("Only steps so far", wellbeingReason(Wellbeing(50, null, 50, null)))
+    }
+
     @Test fun wellbeingSkipsPartsWithoutData() {
         val resting = mapOf(today to 55, today.minusDays(1) to 60) // too few earlier readings
         assertEquals(Wellbeing(50, null, 50, null), wellbeing(today, emptyList(), mapOf(today to 4_000), resting, 480, 8_000))
