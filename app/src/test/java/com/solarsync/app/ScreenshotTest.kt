@@ -12,7 +12,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.FaceFile
@@ -27,6 +29,8 @@ import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.StepEntity
 import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.RuleActionKind
+import com.solarsync.app.domain.RuleConditionKind
 import com.solarsync.app.domain.SleepDecoder
 import com.solarsync.app.domain.SleepNight
 import com.solarsync.app.domain.SleepStage
@@ -927,16 +931,16 @@ class ScreenshotTest {
             rules = listOf(
                 com.solarsync.app.domain.Rule(
                     id = 1, name = "High heart rate",
-                    condition = com.solarsync.app.domain.RuleConditionKind.HR_ABOVE,
+                    condition = RuleConditionKind.HR_ABOVE,
                     threshold = 120, durationSec = 30,
-                    action = com.solarsync.app.domain.RuleActionKind.WATCH_ALERT,
+                    action = RuleActionKind.WATCH_ALERT,
                     actionText = "Easy there", cooldownMin = 15
                 ),
                 com.solarsync.app.domain.Rule(
                     id = 2, name = "Desk reminder",
-                    condition = com.solarsync.app.domain.RuleConditionKind.NO_STEPS,
+                    condition = RuleConditionKind.NO_STEPS,
                     threshold = 45, durationSec = 0,
-                    action = com.solarsync.app.domain.RuleActionKind.RING_PHONE,
+                    action = RuleActionKind.RING_PHONE,
                     cooldownMin = 60
                 )
             ),
@@ -952,6 +956,40 @@ class ScreenshotTest {
             macroPrevious = "NONE"
         )
     }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    fun automationTriggersLight() {
+        fun rule(id: Long, name: String, on: RuleConditionKind, action: RuleActionKind, cooldown: Int = 15) =
+            com.solarsync.app.domain.Rule(id, name, condition = on, threshold = 20, durationSec = 30, action = action, cooldownMin = cooldown)
+        capture("automation_triggers_light", themeMode = ThemeMode.LIGHT, accent = Accent.GRAPE) {
+            AutomationContent(
+                rules = listOf(
+                    rule(1, "Goal done", RuleConditionKind.STEP_GOAL, RuleActionKind.WATCH_ALERT),
+                    rule(2, "Charge me", RuleConditionKind.BATTERY_BELOW, RuleActionKind.RING_PHONE, cooldown = 24 * 60),
+                    rule(3, "Morning", RuleConditionKind.NEW_SLEEP, RuleActionKind.DND_OFF)
+                ),
+                webhookUrl = "", headerName = "", headerValue = "", webhookStatus = null, testing = false, dndAccess = true,
+                macroEnabled = false, macroPlayPause = "NONE", macroNext = "NONE", macroPrevious = "NONE"
+            )
+        }
+        composeRule.onNodeWithText("Show example").performClick()
+        composeRule.onRoot().captureRoboImage("src/test/screenshots/automation_example_light.png")
+    }
+
+    @Composable
+    private fun Editor(kind: RuleConditionKind) = androidx.compose.material3.Surface {
+        RuleEditor(
+            com.solarsync.app.domain.Rule(1, "My rule", condition = kind, threshold = 20, durationSec = 30, action = RuleActionKind.WATCH_ALERT, cooldownMin = 24 * 60),
+            onSave = {}, onDelete = {}
+        )
+    }
+
+    @Test
+    fun ruleEditorBattery() = capture("rule_editor_battery") { Editor(RuleConditionKind.BATTERY_BELOW) }
+
+    @Test
+    fun ruleEditorStepGoalLight() = capture("rule_editor_step_goal_light", themeMode = ThemeMode.LIGHT) { Editor(RuleConditionKind.STEP_GOAL) }
 
     @Test
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
@@ -977,9 +1015,9 @@ class ScreenshotTest {
             rules = listOf(
                 com.solarsync.app.domain.Rule(
                     id = 1, name = "High heart rate during training",
-                    condition = com.solarsync.app.domain.RuleConditionKind.HR_ABOVE,
+                    condition = RuleConditionKind.HR_ABOVE,
                     threshold = 120, durationSec = 30,
-                    action = com.solarsync.app.domain.RuleActionKind.WATCH_ALERT,
+                    action = RuleActionKind.WATCH_ALERT,
                     actionText = "Easy there", cooldownMin = 15
                 )
             ),

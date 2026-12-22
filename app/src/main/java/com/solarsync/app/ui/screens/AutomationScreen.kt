@@ -27,6 +27,7 @@ import com.solarsync.app.domain.RuleActionKind
 import com.solarsync.app.domain.RuleConditionKind
 import com.solarsync.app.domain.durationSecondsText
 import com.solarsync.app.domain.ruleThresholdText
+import com.solarsync.app.domain.webhookPayload
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.WarnColor
 import com.solarsync.app.viewmodel.AutomationViewModel
@@ -131,7 +132,7 @@ fun AutomationContent(
                         icon = Icons.Rounded.Bolt,
                         color = WarnColor,
                         title = "No rules yet",
-                        message = "Act on heart rate, steps or the watch link.",
+                        message = "Act on heart rate, steps, sleep or battery.",
                         actionLabel = "New rule",
                         onAction = { creating = true }
                     )
@@ -232,7 +233,7 @@ private fun RuleCard(rule: Rule, onEdit: () -> Unit, onEnabledChange: (Boolean) 
 }
 
 internal fun conditionSummary(rule: Rule): String = when (rule.condition) {
-    RuleConditionKind.DISCONNECTED -> "Watch disconnected"
+    RuleConditionKind.DISCONNECTED, RuleConditionKind.STEP_GOAL, RuleConditionKind.NEW_SLEEP -> rule.condition.label
     else -> {
         val held = if (rule.durationSec > 0) " for ${durationSecondsText(rule.durationSec)}" else ""
         "${rule.condition.label} ${ruleThresholdText(rule)}$held"
@@ -241,7 +242,12 @@ internal fun conditionSummary(rule: Rule): String = when (rule.condition) {
 
 internal fun actionSummary(rule: Rule): String {
     val text = rule.actionText.takeIf { it.isNotBlank() }?.let { " \"$it\"" } ?: ""
-    return "${rule.action.label}$text · repeats after ${rule.cooldownMin} min"
+    val repeats = when {
+        rule.condition.onceADay -> "once a day"
+        rule.cooldownMin == DAY_MIN -> "repeats after 1 day"
+        else -> "repeats after ${rule.cooldownMin} min"
+    }
+    return "${rule.action.label}$text · $repeats"
 }
 
 @Composable
@@ -258,10 +264,9 @@ private fun WebhookCard(
 ) {
     SettingsCard(
         "Webhook",
-        note = "Rules and macros can call one HTTPS address. The body is a small JSON object:\n" +
-            "{\"event\":\"high_heart_rate\",\"hr\":118,\"timestamp\":1765300000000}\n" +
-            "Use the header for a bearer token or an ntfy topic."
+        note = "Sends the event, time and heart rate to one HTTPS address when a rule or macro runs."
     ) {
+        var showExample by rememberSaveable { mutableStateOf(false) }
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             OutlinedTextField(
                 value = url,
@@ -289,8 +294,26 @@ private fun WebhookCard(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onTest, enabled = !testing, shape = CircleShape) {
-                Text(if (testing) "Sending..." else "Send test")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onTest, enabled = !testing, shape = CircleShape) {
+                    Text(if (testing) "Sending..." else "Send test")
+                }
+                TextButton(onClick = { showExample = !showExample }) {
+                    Text(if (showExample) "Hide example" else "Show example")
+                }
+            }
+            if (showExample) {
+                Text(
+                    webhookPayload("high_heart_rate", 118, EXAMPLE_TIME_MS, "High heart rate"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "The header can carry a bearer token or an ntfy topic.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
             if (status != null) {
                 Spacer(Modifier.height(8.dp))
@@ -325,9 +348,13 @@ private fun MacroCard(
     }
 }
 
+@Composable
+private fun MacroChoice(title: String, selected: MacroAction, onSelect: (MacroAction) -> Unit) =
+    ChipChoice(title, MacroAction.entries.map { it to it.shortLabel }, selected, onSelect)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MacroChoice(title: String, selected: MacroAction, onSelect: (MacroAction) -> Unit) {
+private fun <T> ChipChoice(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(
             title,
@@ -336,11 +363,11 @@ private fun MacroChoice(title: String, selected: MacroAction, onSelect: (MacroAc
         )
         Spacer(Modifier.height(6.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MacroAction.entries.forEach { action ->
+            options.forEach { (option, label) ->
                 FilterChip(
-                    selected = action == selected,
-                    onClick = { onSelect(action) },
-                    label = { Text(action.shortLabel) }
+                    selected = option == selected,
+                    onClick = { onSelect(option) },
+                    label = { Text(label) }
                 )
             }
         }
@@ -355,6 +382,13 @@ private fun RuleEditorSheet(
     onSave: (Rule) -> Unit,
     onDelete: (Long) -> Unit
 ) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        RuleEditor(initial, onSave, onDelete)
+    }
+}
+
+@Composable
+internal fun RuleEditor(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (Long) -> Unit) {
     var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name ?: "") }
     var condition by rememberSaveable(initial?.id) { mutableStateOf(initial?.condition ?: RuleConditionKind.HR_ABOVE) }
     var threshold by rememberSaveable(initial?.id) { mutableIntStateOf(initial?.threshold ?: 120) }
@@ -363,49 +397,62 @@ private fun RuleEditorSheet(
     var actionText by rememberSaveable(initial?.id) { mutableStateOf(initial?.actionText ?: "") }
     var cooldown by rememberSaveable(initial?.id) { mutableIntStateOf(initial?.cooldownMin ?: 15) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            item(key = "title") {
-                Text(
-                    if (initial == null) "New rule" else "Edit rule",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            item(key = "name") {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            item(key = "when") {
-                ChoiceRow(
-                    title = "When",
-                    options = RuleConditionKind.entries.map { it to shortCondition(it) },
-                    selected = condition,
-                    onSelect = { picked ->
-                        condition = picked
-                        threshold = if (picked == RuleConditionKind.NO_STEPS) 30 else threshold.coerceIn(40, 220)
+    LazyColumn(
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        item(key = "title") {
+            Text(
+                if (initial == null) "New rule" else "Edit rule",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        item(key = "name") {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        item(key = "when") {
+            ChipChoice(
+                title = "When",
+                options = RuleConditionKind.entries.map { it to shortCondition(it) },
+                selected = condition,
+                onSelect = { picked ->
+                    condition = picked
+                    threshold = when (picked) {
+                        RuleConditionKind.NO_STEPS -> 30
+                        RuleConditionKind.BATTERY_BELOW -> 20
+                        else -> threshold.coerceIn(40, 220)
                     }
+                    // A battery stays low until it is charged, so the usual cooldown would nag all night.
+                    cooldown = if (picked == RuleConditionKind.BATTERY_BELOW) DAY_MIN else 15
+                }
+            )
+        }
+        thresholdRange(condition)?.let { range ->
+            item(key = "threshold") {
+                StepperRow(
+                    title = when (condition) {
+                        RuleConditionKind.NO_STEPS -> "Minutes"
+                        RuleConditionKind.BATTERY_BELOW -> "Battery"
+                        else -> "Heart rate"
+                    },
+                    value = when (condition) {
+                        RuleConditionKind.NO_STEPS -> "$threshold min"
+                        RuleConditionKind.BATTERY_BELOW -> "$threshold%"
+                        else -> "$threshold bpm"
+                    },
+                    onMinus = { threshold = (threshold - 5).coerceIn(range) },
+                    onPlus = { threshold = (threshold + 5).coerceIn(range) }
                 )
             }
-            if (condition != RuleConditionKind.DISCONNECTED) {
-                item(key = "threshold") {
-                    val step = if (condition == RuleConditionKind.NO_STEPS) 5 else 5
-                    StepperRow(
-                        title = if (condition == RuleConditionKind.NO_STEPS) "Minutes" else "Heart rate",
-                        value = if (condition == RuleConditionKind.NO_STEPS) "$threshold min" else "$threshold bpm",
-                        onMinus = { threshold = (threshold - step).coerceAtLeast(if (condition == RuleConditionKind.NO_STEPS) 5 else 40) },
-                        onPlus = { threshold = (threshold + step).coerceAtMost(if (condition == RuleConditionKind.NO_STEPS) 180 else 220) }
-                    )
-                }
-            }
+        }
+        if (!condition.onceADay) {
             item(key = "duration") {
                 ChoiceRow(
                     title = "For at least",
@@ -414,63 +461,65 @@ private fun RuleEditorSheet(
                     onSelect = { duration = it }
                 )
             }
-            item(key = "action") {
-                ChoiceRow(
-                    title = "Then",
-                    options = RuleActionKind.entries.map { it to shortAction(it) },
-                    selected = action,
-                    onSelect = { action = it }
+        }
+        item(key = "action") {
+            ChipChoice(
+                title = "Then",
+                options = RuleActionKind.entries.map { it to shortAction(it) },
+                selected = action,
+                onSelect = { action = it }
+            )
+        }
+        if (action == RuleActionKind.WATCH_ALERT || action == RuleActionKind.WEBHOOK) {
+            item(key = "text") {
+                OutlinedTextField(
+                    value = actionText,
+                    onValueChange = { actionText = it },
+                    label = { Text(if (action == RuleActionKind.WATCH_ALERT) "Message on the watch" else "Event name in the JSON") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (action == RuleActionKind.WATCH_ALERT || action == RuleActionKind.WEBHOOK) {
-                item(key = "text") {
-                    OutlinedTextField(
-                        value = actionText,
-                        onValueChange = { actionText = it },
-                        label = { Text(if (action == RuleActionKind.WATCH_ALERT) "Message on the watch" else "Event name in the JSON") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+        }
+        if (!condition.onceADay) {
             item(key = "cooldown") {
                 ChoiceRow(
                     title = "Wait before it can run again",
-                    options = listOf(5 to "5 min", 15 to "15 min", 30 to "30 min", 60 to "60 min"),
+                    options = listOf(5 to "5 min", 15 to "15 min", 30 to "30 min", 60 to "60 min", DAY_MIN to "1 day"),
                     selected = cooldown,
                     onSelect = { cooldown = it }
                 )
             }
-            item(key = "buttons") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            onSave(
-                                Rule(
-                                    id = initial?.id ?: 0,
-                                    name = name.trim().ifBlank { "Rule" },
-                                    enabled = initial?.enabled ?: true,
-                                    condition = condition,
-                                    threshold = threshold,
-                                    durationSec = duration,
-                                    action = action,
-                                    actionText = actionText.trim(),
-                                    cooldownMin = cooldown,
-                                    lastFiredAt = initial?.lastFiredAt ?: 0
-                                )
+        }
+        item(key = "buttons") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Button(
+                    onClick = {
+                        onSave(
+                            Rule(
+                                id = initial?.id ?: 0,
+                                name = name.trim().ifBlank { "Rule" },
+                                enabled = initial?.enabled ?: true,
+                                condition = condition,
+                                threshold = threshold,
+                                durationSec = if (condition.onceADay) 0 else duration,
+                                action = action,
+                                actionText = actionText.trim(),
+                                cooldownMin = cooldown,
+                                lastFiredAt = initial?.takeIf { it.condition == condition }?.lastFiredAt ?: 0
                             )
-                        },
-                        shape = CircleShape
-                    ) { Text("Save") }
-                    if (initial != null) {
-                        TextButton(onClick = { onDelete(initial.id) }) {
-                            Text("Delete", color = MaterialTheme.colorScheme.error)
-                        }
+                        )
+                    },
+                    shape = CircleShape
+                ) { Text("Save") }
+                if (initial != null) {
+                    TextButton(onClick = { onDelete(initial.id) }) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -478,11 +527,25 @@ private fun RuleEditorSheet(
     }
 }
 
+private const val DAY_MIN = 24 * 60
+private const val EXAMPLE_TIME_MS = 1_765_300_000_000L
+
+/** What the threshold can be set to, or null for a condition without one. */
+private fun thresholdRange(kind: RuleConditionKind): IntRange? = when (kind) {
+    RuleConditionKind.HR_ABOVE, RuleConditionKind.HR_BELOW -> 40..220
+    RuleConditionKind.NO_STEPS -> 5..180
+    RuleConditionKind.BATTERY_BELOW -> 5..95
+    RuleConditionKind.DISCONNECTED, RuleConditionKind.STEP_GOAL, RuleConditionKind.NEW_SLEEP -> null
+}
+
 private fun shortCondition(kind: RuleConditionKind): String = when (kind) {
     RuleConditionKind.HR_ABOVE -> "HR high"
     RuleConditionKind.HR_BELOW -> "HR low"
     RuleConditionKind.NO_STEPS -> "No steps"
     RuleConditionKind.DISCONNECTED -> "Lost watch"
+    RuleConditionKind.STEP_GOAL -> "Step goal"
+    RuleConditionKind.BATTERY_BELOW -> "Low battery"
+    RuleConditionKind.NEW_SLEEP -> "New sleep"
 }
 
 private fun shortAction(kind: RuleActionKind): String = when (kind) {
