@@ -65,6 +65,10 @@ fun paceText(elapsedSec: Long, distanceMeters: Double): String {
     return String.format(Locale.ENGLISH, "%d:%02d /km", secPerKm / 60, secPerKm % 60)
 }
 
+/** What the watch shows when a kilometre is done, such as "Km 3: 5:12 /km, 142 bpm". */
+fun kmAlertText(split: Split, bpm: Int?): String =
+    "Km ${split.km}: ${paceText(split.seconds, split.meters)}" + (bpm?.let { ", $it bpm" } ?: "")
+
 fun averageBpm(readings: List<HeartRateEntity>, fromMs: Long, toMs: Long): Int? =
     readings.filter { it.timestamp in fromMs..toMs }.map { it.bpm }.ifEmpty { null }?.average()?.roundToInt()
 
@@ -77,7 +81,8 @@ fun trackBpm(points: List<TrackPoint>, readings: List<HeartRateEntity>): List<In
     }
 }
 
-private const val NEAR_READING_MS = 5 * 60_000L
+/** How far a reading may be from a moment and still count as the heart rate then. */
+const val NEAR_READING_MS = 5 * 60_000L
 
 /** The track as flat metres (x to the east, y to the south) from its first point, for drawing. */
 fun routeShape(points: List<TrackPoint>): List<Pair<Float, Float>> {

@@ -98,6 +98,7 @@ fun WorkoutsScreen(
     val active by liveModel.workout.collectAsStateWithLifecycle()
     val distance by liveModel.distanceMeters.collectAsStateWithLifecycle()
     val heartRate by liveModel.heartRate.collectAsStateWithLifecycle()
+    val kmAlert by liveModel.kmAlert.collectAsStateWithLifecycle()
     val walks by viewModel.walks.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
@@ -123,6 +124,8 @@ fun WorkoutsScreen(
         activeDistanceMeters = distance,
         activeHeartRate = heartRate,
         permissionDenied = permissionDenied,
+        kmAlert = kmAlert,
+        onKmAlert = liveModel::setKmAlert,
         walks = walks,
         onSaveWalk = viewModel::saveWalk,
         onDismissWalk = viewModel::dismissWalk,
@@ -172,6 +175,8 @@ fun WorkoutsContent(
     activeDistanceMeters: Double = 0.0,
     activeHeartRate: Int? = null,
     permissionDenied: Boolean = false,
+    kmAlert: Boolean = true,
+    onKmAlert: (Boolean) -> Unit = {},
     onStartLive: (() -> Unit)? = null,
     onStopLive: (() -> Unit)? = null,
     onShareGpx: ((WorkoutEntity) -> Unit)? = null,
@@ -229,6 +234,13 @@ fun WorkoutsContent(
                         )
                     } else if (onStartLive != null) {
                         StartWorkoutCard(onStart = onStartLive, permissionDenied = permissionDenied, empty = workouts?.isEmpty() == true)
+                    }
+                }
+                if (onStartLive != null) {
+                    item(key = "km-alert", contentType = "switch") {
+                        SolarCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
+                            SwitchRow("Buzz every km", kmAlert, onKmAlert, subtitle = "Split pace and heart rate on the watch")
+                        }
                     }
                 }
                 items(walks, key = { "walk-${it.startMs}" }, contentType = { "walk" }) { walk ->

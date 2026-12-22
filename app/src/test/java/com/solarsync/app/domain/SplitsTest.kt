@@ -27,6 +27,12 @@ class SplitsTest {
         assertEquals(500.0, splitter.rest()!!.meters, 0.1)
     }
 
+    @Test fun theBuzzLeavesOutAMissingHeartRate() {
+        val split = Split(3, 1000.0, 0, 312_000)
+        assertEquals("Km 3: 5:12 /km, 142 bpm", kmAlertText(split, 142))
+        assertEquals("Km 3: 5:12 /km", kmAlertText(split, null))
+    }
+
     @Test fun aFewLeftoverMetresAreNotASplit() {
         assertEquals(1, trackSplits(listOf(at(0.0, 0), at(1020.0, 300))).size)
         assertTrue(trackSplits(emptyList()).isEmpty())

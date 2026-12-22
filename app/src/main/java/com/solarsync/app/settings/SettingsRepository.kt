@@ -166,6 +166,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     val chargeReminder: StateFlow<Boolean> = _chargeReminder.asStateFlow()
     fun setChargeReminder(v: Boolean) = put(_chargeReminder, v) { putBoolean(CHARGE_REMINDER, v) }
 
+    /** During a GPS workout the watch buzzes with pace and heart rate after every kilometre. */
+    private val _kmAlert = MutableStateFlow(prefs.getBoolean(KM_ALERT, true))
+    val kmAlert: StateFlow<Boolean> = _kmAlert.asStateFlow()
+    fun setKmAlert(v: Boolean) = put(_kmAlert, v) { putBoolean(KM_ALERT, v) }
+
     /** The day each reminder last fired (yyyy-MM-dd), so each fires at most once a day. */
     fun lastFired(kind: String): String? = prefs.getString(LAST_FIRED_PREFIX + kind, null)
     fun markFired(kind: String, day: String) = prefs.edit().putString(LAST_FIRED_PREFIX + kind, day).apply()
@@ -387,6 +392,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         const val ACCENT = "accent"
         const val LIFT_WRIST = "lift_wrist"
         const val SCREEN_TIMEOUT_SEC = "screen_timeout_sec"
+        const val KM_ALERT = "km_alert"
         const val HR_MONITORING = "hr_monitoring"
         const val HR_HIGH_ALERT = "hr_high_alert"
         const val HR_LOW_ALERT = "hr_low_alert"
