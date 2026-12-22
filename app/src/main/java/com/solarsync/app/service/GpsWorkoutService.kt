@@ -23,9 +23,16 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.solarsync.app.MainActivity
 import com.solarsync.app.R
+import com.solarsync.app.ble.Ls05NotificationType
 import com.solarsync.app.data.entity.TrackPointEntity
+import com.solarsync.app.domain.KmSplitter
+import com.solarsync.app.domain.NEAR_READING_MS
+import com.solarsync.app.domain.Split
+import com.solarsync.app.domain.TrackPoint
+import com.solarsync.app.domain.kmAlertText
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.repository.TrackRepository
+import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +51,7 @@ class GpsWorkoutService : Service() {
 
     @Inject lateinit var repository: SensorRepository
     @Inject lateinit var tracks: TrackRepository
+    @Inject lateinit var settings: SettingsRepository
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default +
@@ -54,6 +62,8 @@ class GpsWorkoutService : Service() {
         override fun onLocationResult(result: LocationResult) {
             val location = result.lastLocation ?: return
             val id = workoutId ?: return
+            // After a GPS gap several kilometres can finish at once; one buzz for the newest is enough.
+            splitter.add(TrackPoint(location.time, location.latitude, location.longitude)).lastOrNull()?.let(::buzz)
             scope.launch {
                 runCatching {
                     tracks.add(
@@ -72,6 +82,18 @@ class GpsWorkoutService : Service() {
     }
 
     @Volatile private var workoutId: Long? = null
+
+    /** Used on the main thread only. */
+    private var splitter = KmSplitter()
+
+    private fun buzz(split: Split) {
+        if (!settings.kmAlert.value) return
+        scope.launch {
+            val now = System.currentTimeMillis()
+            val bpm = repository.heartRatesBetween(now - NEAR_READING_MS, now).lastOrNull()?.bpm
+            repository.sendAlert(Ls05NotificationType.GENERIC, kmAlertText(split, bpm))
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -101,6 +123,7 @@ class GpsWorkoutService : Service() {
             stopSelf()
             return
         }
+        splitter = KmSplitter()
         scope.launch {
             val id = runCatching { repository.startOutdoorWorkout() }.getOrNull()
             if (id == null) {

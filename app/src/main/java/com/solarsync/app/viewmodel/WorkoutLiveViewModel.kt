@@ -9,6 +9,7 @@ import com.solarsync.app.domain.trackDistanceMeters
 import com.solarsync.app.repository.SensorRepository
 import com.solarsync.app.repository.TrackRepository
 import com.solarsync.app.service.GpsWorkoutService
+import com.solarsync.app.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,7 +25,8 @@ import javax.inject.Inject
 @HiltViewModel
 class WorkoutLiveViewModel @Inject constructor(
     repository: SensorRepository,
-    private val tracks: TrackRepository
+    private val tracks: TrackRepository,
+    private val settings: SettingsRepository
 ) : ViewModel() {
 
     val workout: StateFlow<WorkoutEntity?> = repository.observeOpenOutdoorWorkout()
@@ -39,6 +41,10 @@ class WorkoutLiveViewModel @Inject constructor(
         .stateIn(viewModelScope, WhileUiSubscribed, 0.0)
 
     val heartRate: StateFlow<Int?> = repository.liveHeartRate
+
+    val kmAlert: StateFlow<Boolean> = settings.kmAlert
+
+    fun setKmAlert(on: Boolean) = settings.setKmAlert(on)
 
     fun start(context: Context) = GpsWorkoutService.start(context)
 
