@@ -884,29 +884,71 @@ class ScreenshotTest {
         return listOf(night(5, 23, 412), night(4, 23, 498), night(2, 22, 365)) + fakeNight()
     }
 
+    @Composable
+    private fun Sleep(nights: List<SleepNight>, tags: Map<LocalDate, Set<String>> = emptyMap()) =
+        SleepContent(nights, tags = tags, canSync = true, isSyncing = false, onSync = {}, onBack = {}, today = today)
+
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1280dp-xxhdpi")
     fun sleepDark() = capture("sleep_dark") {
         Framed(Routes.SLEEP) {
-            SleepContent(sleepWeek(), canSync = true, isSyncing = false, onSync = {}, onBack = {}, today = today)
+            Sleep(sleepWeek())
         }
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h2600dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
     fun sleepInsights() = capture("sleep_insights") {
-        val nights = sleepWeek()
-        val tags = mapOf(today to setOf("Late coffee"), today.minusDays(2) to setOf("Late coffee", "Workout"))
+        // A fortnight with coffee on every third night, so there is something to compare.
+        val nights = (13L downTo 1L).map { ago ->
+            val start = today.minusDays(ago + 1).atTime(23, 10).atZone(zone).toInstant().toEpochMilli()
+            val minutes = if (ago % 3 == 0L) 370 else 440 + (ago % 4).toInt() * 8
+            SleepDecoder.groupNights(listOf(SleepStageSpan(start, start + minutes * 60_000L, SleepStage.LIGHT)), zone).single()
+        } + fakeNight()
+        val tags = nights.associate { night ->
+            val ago = today.toEpochDay() - night.date.toEpochDay()
+            night.date to setOfNotNull("Late coffee".takeIf { ago % 3 == 0L }, "Workout".takeIf { ago % 4 == 1L })
+        }
+        Framed(Routes.SLEEP) { Sleep(nights, tags) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1280dp-xxhdpi")
+    fun sleepLight() = capture("sleep_light", themeMode = ThemeMode.LIGHT) {
         Framed(Routes.SLEEP) {
-            SleepContent(nights, tags = tags, canSync = true, isSyncing = false, onSync = {}, onBack = {}, today = today)
+            Sleep(sleepWeek())
         }
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1280dp-xxhdpi")
     fun sleepLightGrape() = capture("sleep_light_grape", themeMode = ThemeMode.LIGHT, accent = Accent.GRAPE) {
         Framed(Routes.SLEEP) {
-            SleepContent(sleepWeek(), canSync = true, isSyncing = false, onSync = {}, onBack = {}, today = today)
+            Sleep(sleepWeek())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1570dp-xxhdpi")
+    fun sleepFontScale15() = capture("sleep_font_1_5", fontScale = 1.5f) {
+        Framed(Routes.SLEEP) {
+            Sleep(sleepWeek())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun sleepEmpty() = capture("sleep_empty") {
+        Framed(Routes.SLEEP) {
+            Sleep(emptyList())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun sleepEmptyLight() = capture("sleep_empty_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.SLEEP) {
+            Sleep(emptyList())
         }
     }
 

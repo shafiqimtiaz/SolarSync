@@ -1,5 +1,7 @@
 package com.solarsync.app.ui.screens
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -171,13 +173,11 @@ private fun Capsule(share: Float, color: Color) {
     }
 }
 
-private const val AXIS_FROM = 18 * 60
-private const val AXIS_TO = 36 * 60
 private fun fromSix(minutes: Int): Int = if (minutes < 12 * 60) minutes + 24 * 60 else minutes
 
 /**
- * When you sleep: the usual bedtime, wake time and how much they vary, one bar per night from falling asleep to
- * waking on an evening-to-noon axis over the usual window, and a bedtime that fits the goal.
+ * When you sleep: one bar per night from falling asleep to waking over the usual
+ * window with its bedtime and wake time, how much they vary, and a bedtime that fits the goal.
  */
 @Composable
 fun SleepTimingCard(nights: List<SleepNight>, today: LocalDate, goalMin: Int) {
@@ -185,6 +185,7 @@ fun SleepTimingCard(nights: List<SleepNight>, today: LocalDate, goalMin: Int) {
     val is24h = LocalIs24Hour.current
     val measurer = rememberTextMeasurer()
     val tickStyle = SpotType.foot.copy(color = spot.muted)
+    val edgeStyle = SpotType.strong.copy(color = spot.text)
     val windows = remember(nights, today) { sleepWindows(nights, today) }
     val usual = remember(nights, today, goalMin) { bodyClock(nights, today, goalMin) }
     if (windows.isEmpty()) return
@@ -192,78 +193,67 @@ fun SleepTimingCard(nights: List<SleepNight>, today: LocalDate, goalMin: Int) {
     val labelFormat = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
     val format = clockFormat()
     fun at(minutes: Int) = LocalTime.of(minutes / 60, minutes % 60).format(format)
-    SpotCard("Sleep timing", Modifier.fillMaxWidth(), trailing = { Trailing("Last 14 nights") }) {
-        if (usual == null) {
-            Text("Usual times after 3 nights", style = SpotType.label, color = spot.muted)
-        } else {
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                listOf("Bedtime" to at(usual.bedtimeMin), "Wake" to at(usual.wakeMin), "Varies" to "±${usual.driftMin}m").forEach { (label, value) ->
-                    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                        Text(label, style = SpotType.foot, color = spot.muted, maxLines = 1)
-                        FitText(value, style = SpotType.value.copy(fontSize = 22.sp, lineHeight = 28.sp), color = spot.text)
-                    }
-                }
-            }
-        }
+    SpotCard("Timing", Modifier.fillMaxWidth(), trailing = usual?.let { { Text("±${it.driftMin}m", style = SpotType.strong, color = spot.text) } }) {
         val rowH = 12.dp
-        val rowGap = 7.dp
-        val height = (rowH + rowGap) * windows.size + 22.dp
-        Spacer(Modifier.height(12.dp))
+        // Room for the day names at large font sizes.
+        val pitch = with(LocalDensity.current) { 18.sp.toDp() }.coerceAtLeast(20.dp)
+        val top = 8.dp
+        val axisH = with(LocalDensity.current) { 18.sp.toDp() } + 8.dp
+        val description = "Sleep windows for the last ${windows.size} recorded nights" + (usual?.let {
+            ", usually from ${at(it.bedtimeMin)} to ${at(it.wakeMin)}, varying by ${it.driftMin} minutes"
+        } ?: "")
+        Spacer(Modifier.height(6.dp))
         Canvas(
-            Modifier.fillMaxWidth().height(height).semantics {
-                contentDescription = "Sleep windows for the last ${windows.size} recorded nights" +
-                    (usual?.let { ", usually from ${hourLabel(it.bedtimeMin / 60, is24h)} to ${hourLabel(it.wakeMin / 60, is24h)}" } ?: "")
-            }
+            Modifier.fillMaxWidth().height(top + pitch * windows.size + axisH)
+                .semantics { contentDescription = description }
         ) {
-            val labelW = 34.dp.toPx()
+            val labels = windows.map { measurer.measure(it.date.format(labelFormat), tickStyle) }
+            val labelW = labels.maxOf { it.size.width } + 10.dp.toPx()
             val plotW = size.width - labelW
-            fun x(m: Int) = labelW + plotW * ((fromSix(m) - AXIS_FROM).toFloat() / (AXIS_TO - AXIS_FROM)).coerceIn(0f, 1f)
+            // The axis fits the recorded nights, to the whole hour with an hour to spare.
+            val from = (windows.minOf { fromSix(it.startMin) } / 60 - 1) * 60
+            val to = (windows.maxOf { fromSix(it.endMin) } / 60 + 2) * 60
+            fun x(m: Int) = labelW + plotW * ((fromSix(m) - from).toFloat() / (to - from)).coerceIn(0f, 1f)
             val h = rowH.toPx()
-            val step = h + rowGap.toPx()
+            val step = pitch.toPx()
             val r = CornerRadius(h / 2)
-            val bottom = windows.size * step
+            val bottom = top.toPx() + windows.size * step
             usual?.let {
-                val left = x(it.bedtimeMin)
-                drawRoundRect(color.copy(alpha = 0.16f), Offset(left, -3.dp.toPx()), Size(x(it.wakeMin) - left, bottom + 2.dp.toPx()), CornerRadius(6.dp.toPx()))
+                val corner = CornerRadius(10.dp.toPx())
+                val at = Offset(x(it.bedtimeMin), 0f)
+                val band = Size(x(it.wakeMin) - at.x, bottom)
+                drawRoundRect(spot.tile, at, band, corner)
+                drawRoundRect(spot.muted, at, band, corner, style = Stroke(1.dp.toPx()))
             }
             windows.forEachIndexed { i, w ->
-                val y = i * step
-                val label = measurer.measure(w.date.format(labelFormat), tickStyle)
-                drawText(label, topLeft = Offset(0f, y + (h - label.size.height) / 2))
-                drawRoundRect(spot.tile, Offset(labelW, y), Size(plotW, h), r)
+                val y = top.toPx() + i * step
+                drawText(labels[i], topLeft = Offset(0f, y + (h - labels[i].size.height) / 2))
                 val start = x(w.startMin)
                 drawRoundRect(color, Offset(start, y), Size((x(w.endMin) - start).coerceAtLeast(h), h), r)
             }
-            listOf(18, 0, 6, 12).forEach { hr ->
-                val layout = measurer.measure(hourLabel(hr, is24h), tickStyle)
-                val cx = if (hr == 12) size.width else x(hr * 60)
-                drawText(layout, topLeft = Offset((cx - layout.size.width / 2f).coerceIn(labelW, size.width - layout.size.width), bottom + 4.dp.toPx()))
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row {
-            LegendDot(color, "Asleep")
+            val axisY = bottom + 6.dp.toPx()
             if (usual != null) {
-                Spacer(Modifier.width(16.dp))
-                LegendDot(color.copy(alpha = 0.3f).compositeOver(spot.card), "Usual window")
+                // The window's own times are the axis.
+                val bed = measurer.measure(at(usual.bedtimeMin), edgeStyle)
+                val wake = measurer.measure(at(usual.wakeMin), edgeStyle)
+                val bedX = (x(usual.bedtimeMin) - bed.size.width / 2f).coerceIn(0f, size.width - bed.size.width - wake.size.width - 8.dp.toPx())
+                val wakeX = (x(usual.wakeMin) - wake.size.width / 2f).coerceIn(bedX + bed.size.width + 8.dp.toPx(), size.width - wake.size.width)
+                drawText(bed, topLeft = Offset(bedX, axisY))
+                drawText(wake, topLeft = Offset(wakeX, axisY))
+            } else {
+                val first = measurer.measure(hourLabel(from / 60 % 24, is24h), tickStyle)
+                val last = measurer.measure(hourLabel(to / 60 % 24, is24h), tickStyle)
+                drawText(first, topLeft = Offset(labelW, axisY))
+                drawText(last, topLeft = Offset(size.width - last.size.width, axisY))
             }
         }
-        if (usual != null) {
-            Spacer(Modifier.height(14.dp))
-            Text(
-                "Bed by ${at(usual.suggestedBedtimeMin)} for ${compactDuration(goalMin)} asleep",
-                style = SpotType.strong.copy(fontSize = 15.sp),
-                color = spot.text
-            )
-            val shift = usual.weekendShiftMin
-            if (shift != null && abs(shift) >= 20) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (shift > 0) "Weekends ${compactDuration(shift)} later" else "Weekends ${compactDuration(-shift)} earlier",
-                    style = SpotType.label,
-                    color = spot.muted
-                )
-            }
+        Spacer(Modifier.height(10.dp))
+        if (usual == null) {
+            Text("Usual times after 3 nights", style = SpotType.foot, color = spot.muted)
+        } else {
+            val shift = usual.weekendShiftMin?.takeIf { abs(it) >= 20 }
+            val weekends = shift?.let { " · weekends ${if (it > 0) "+" else "−"}${compactDuration(abs(it))}" }.orEmpty()
+            Text("Bed by ${at(usual.suggestedBedtimeMin)}$weekends", style = SpotType.strong, color = spot.text)
         }
     }
 }
