@@ -3,17 +3,23 @@ package com.solarsync.app.ui.screens
 import com.solarsync.app.domain.BatteryDay
 import com.solarsync.app.ui.clockSecondsFormat
 import com.solarsync.app.ui.clockFormat
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import com.solarsync.app.ui.theme.LocalSpotlight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,11 +68,7 @@ fun BatteryContent(
 ) {
     var listOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(
-            title = "Battery",
-            subtitle = "Haylou Solar LS05",
-            onBack = onBack
-        )
+        ScreenHeader(title = "Battery", onBack = onBack)
         SyncRefreshBox(isSyncing = isSyncing, enabled = canSync, onSync = onSyncClick, modifier = Modifier.weight(1f)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -74,32 +76,9 @@ fun BatteryContent(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (currentBattery == null && batteryHistory.isEmpty()) {
-                item(key = "empty", contentType = "card") {
-                    EmptyStateCard(
-                        icon = Icons.Rounded.BatteryChargingFull,
-                        color = BatteryColor,
-                        title = "No battery data yet"
-                    )
-                }
+                item(key = "empty", contentType = "hero") { EmptyBattery() }
             } else {
-                item(key = "headline", contentType = "card") {
-                    HeadlineMetricCard(
-                        label = "Charge level",
-                        value = currentBattery?.toString() ?: "--",
-                        unit = "%",
-                        chip = if ((currentBattery ?: 100) < LOW_BATTERY) "Low battery" else null,
-                        secondary = buildList {
-                            add("Drain" to (drainRate?.let { String.format(Locale.US, "%.1f %%/h", it) } ?: "--"))
-                            val hoursLeft = if (currentBattery != null && drainRate != null && drainRate > 0f) {
-                                currentBattery / drainRate
-                            } else null
-                            add("Time left" to (hoursLeft?.let { formatHours(it) } ?: "--"))
-                        },
-                        extra = {
-                            HeroMeter((currentBattery ?: 0) / 100f, "Battery ${currentBattery ?: 0}%")
-                        }
-                    )
-                }
+                item(key = "headline", contentType = "hero") { ChargeHero(currentBattery, drainRate) }
                 val ordered = batteryHistory.filter { it.percent in 0..100 }.sortedBy { it.timestamp }
                 if (ordered.size >= 2) {
                     item(key = "chart", contentType = "card") {
@@ -138,6 +117,78 @@ fun BatteryContent(
             }
         }
         }
+    }
+}
+
+/** The charge as a plain number over one thick battery, with drain and time left under it. */
+@Composable
+private fun ChargeHero(percent: Int?, drainRate: Float?) {
+    val spot = LocalSpotlight.current
+    val low = percent != null && percent < LOW_BATTERY
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp)) {
+        if (percent == null) {
+            Text("Charge not read yet", style = SpotType.headline, color = spot.text)
+        } else {
+            Row(Modifier.semantics(mergeDescendants = true) {}) {
+                FitText("$percent", style = SpotType.display, color = spot.text, modifier = Modifier.weight(1f, fill = false).alignByBaseline())
+                Spacer(Modifier.width(4.dp))
+                Text("%", style = SpotType.big, color = spot.muted, modifier = Modifier.alignByBaseline())
+            }
+        }
+        if (low) Text("Low battery", style = SpotType.strong, color = MaterialTheme.colorScheme.error)
+        Spacer(Modifier.height(12.dp))
+        BatteryBar(percent, if (low) MaterialTheme.colorScheme.error else BatteryColor)
+        val hoursLeft = if (percent != null && drainRate != null && drainRate > 0f) percent / drainRate else null
+        if (drainRate != null) {
+            Spacer(Modifier.height(20.dp))
+            Row(Modifier.fillMaxWidth()) {
+                if (hoursLeft != null) Figure("Time left", formatHours(hoursLeft), Modifier.weight(1f))
+                Figure("Drain", String.format(Locale.US, "%.1f %%/h", drainRate), Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Figure(label: String, value: String, modifier: Modifier) {
+    val spot = LocalSpotlight.current
+    Column(modifier.semantics(mergeDescendants = true) {}) {
+        Text(label, style = SpotType.foot, color = spot.muted)
+        FitText(value, style = SpotType.value, color = spot.text)
+    }
+}
+
+/** A large battery: an outlined cell with its terminal, filled to the charge. */
+@Composable
+private fun BatteryBar(percent: Int?, color: Color) {
+    val outline = LocalSpotlight.current.muted
+    Canvas(
+        Modifier.fillMaxWidth().height(72.dp)
+            .semantics { contentDescription = percent?.let { "Battery $it%" } ?: "Battery level unknown" }
+    ) {
+        val nub = 8.dp.toPx()
+        val line = 2.dp.toPx()
+        val pad = 7.dp.toPx()
+        val body = size.width - nub - 3.dp.toPx()
+        drawRoundRect(outline, Offset(line / 2, line / 2), Size(body - line, size.height - line), CornerRadius(22.dp.toPx()), style = Stroke(line))
+        drawRoundRect(outline, Offset(size.width - nub, size.height * 0.32f), Size(nub, size.height * 0.36f), CornerRadius(4.dp.toPx()))
+        val share = (percent ?: 0).coerceIn(0, 100) / 100f
+        if (share > 0f) {
+            val width = ((body - 2 * pad) * share).coerceAtLeast(12.dp.toPx())
+            drawRoundRect(color, Offset(pad, pad), Size(width, size.height - 2 * pad), CornerRadius(16.dp.toPx()))
+        }
+    }
+}
+
+@Composable
+private fun EmptyBattery() {
+    val spot = LocalSpotlight.current
+    Column(Modifier.fillMaxWidth().padding(top = 48.dp)) {
+        BatteryBar(null, spot.muted)
+        Spacer(Modifier.height(32.dp))
+        Text("No battery data yet", style = SpotType.headline, color = spot.text, modifier = Modifier.semantics { heading() })
+        Spacer(Modifier.height(4.dp))
+        Text("Sync your watch to start.", style = SpotType.label, color = spot.muted)
     }
 }
 

@@ -131,7 +131,8 @@ private fun DayRing(
     modifier: Modifier = Modifier
 ) {
     val ring = StepsColor
-    val track = ring.copy(alpha = 0.16f)
+    val spot = LocalSpotlight.current
+    val track = spot.tile
     val noData = progress == null && !isFuture
     val description = if (progress == null) "Day ${date.dayOfMonth}${if (noData) ", no data" else ""}" else "Day ${date.dayOfMonth}, ${(progress.coerceAtLeast(0f) * 100).toInt()}% of step goal"
     Box(
@@ -139,6 +140,8 @@ private fun DayRing(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            // Today is a filled disc inside its ring.
+            if (isToday) drawCircle(spot.selected, radius = size.minDimension / 2 - 6.dp.toPx())
             val stroke = 4.dp.toPx()
             val inset = stroke / 2f
             val arcSize = Size(size.width - stroke, size.height - stroke)
@@ -146,7 +149,7 @@ private fun DayRing(
                 isFuture -> Unit
                 // No row for this day: a thin dashed outline, so it reads differently from a day with 0 steps.
                 noData -> drawArc(
-                    track, 0f, 360f, false, Offset(inset, inset), arcSize,
+                    spot.muted, 0f, 360f, false, Offset(inset, inset), arcSize,
                     style = Stroke(stroke / 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
                 )
                 else -> drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
@@ -161,11 +164,10 @@ private fun DayRing(
         }
         Text(
             text = date.dayOfMonth.toString(),
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium),
             color = when {
-                isToday -> ring
-                isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                noData -> MaterialTheme.colorScheme.onSurfaceVariant
+                isToday -> spot.onSelected
+                isFuture || noData -> MaterialTheme.colorScheme.onSurfaceVariant
                 else -> MaterialTheme.colorScheme.onSurface
             }
         )

@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -34,6 +35,7 @@ import com.solarsync.app.domain.compactDuration
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.domain.sleepWindows
 import com.solarsync.app.ui.LocalIs24Hour
+import com.solarsync.app.ui.components.ChartCard
 import com.solarsync.app.ui.components.FitText
 import com.solarsync.app.ui.components.SpotCard
 import com.solarsync.app.ui.components.SpotType
@@ -64,9 +66,9 @@ private fun LegendDot(color: Color, label: String, modifier: Modifier = Modifier
     }
 }
 
-/** Average steps by weekday and hour: when in the week you usually move. */
+/** Average steps by weekday and two-hour block: when in the week you usually move. Stands on the ground. */
 @Composable
-fun ActivityHeatmapCard(map: ActivityHeatmap) {
+fun ActivityHeatmapHero(map: ActivityHeatmap) {
     val spot = LocalSpotlight.current
     val is24h = LocalIs24Hour.current
     val measurer = rememberTextMeasurer()
@@ -76,46 +78,39 @@ fun ActivityHeatmapCard(map: ActivityHeatmap) {
         map.cells.forEachIndexed { d, row -> row.forEachIndexed { h, v -> if (v > map.cells[best.first][best.second]) best = d to h } }
         best
     }
-    val lead = "Busiest: ${dayName(DayOfWeek.of(peak.first + 1))}s around ${LocalTime.of(peak.second, 0).format(clockFormat())}"
-    SpotCard("When you move", Modifier.fillMaxWidth(), trailing = { Trailing("Last ${map.days} days") }) {
-        Text(lead, style = SpotType.strong, color = spot.text)
+    val blocks = remember(map) { map.cells.map { row -> row.toList().chunked(2) { it.average().toFloat() } } }
+    val at = LocalTime.of(peak.second, 0).format(clockFormat())
+    val spoken = "Busiest: ${dayName(DayOfWeek.of(peak.first + 1))}s around $at. " +
+        "Average steps by time of day for each weekday over the last ${map.days} days."
+    Column(Modifier.fillMaxWidth()) {
+        Text("When you move", style = SpotType.label, color = spot.muted, modifier = Modifier.semantics { heading() })
+        val peakDay = DayOfWeek.of(peak.first + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault())
+        Text("$peakDay, $at", style = SpotType.big, color = spot.text)
         Spacer(Modifier.height(14.dp))
-        val max = map.max.coerceAtLeast(1f)
+        val cellH = 26.dp
+        val gap = 4.dp
         Canvas(
-            Modifier.fillMaxWidth().height(186.dp)
-                .semantics { contentDescription = "$lead. Average steps by hour for each weekday over the last ${map.days} days." }
+            Modifier.fillMaxWidth().height((cellH + gap) * 7 + 20.dp).semantics { contentDescription = spoken }
         ) {
-            val labelW = 18.dp.toPx()
-            val gap = 2.5.dp.toPx()
-            val cellW = (size.width - labelW - 23 * gap) / 24
-            val cellH = 18.dp.toPx()
-            val r = CornerRadius(3.dp.toPx())
-            map.cells.forEachIndexed { d, row ->
-                val y = d * (cellH + gap * 1.6f)
+            val labelW = 20.dp.toPx()
+            val g = gap.toPx()
+            val h = cellH.toPx()
+            val cellW = (size.width - labelW - 11 * g) / 12
+            val max = blocks.maxOf { it.max() }.coerceAtLeast(1f)
+            val r = CornerRadius(7.dp.toPx())
+            blocks.forEachIndexed { d, row ->
+                val y = d * (h + g)
                 val letter = measurer.measure(dayLetter(DayOfWeek.of(d + 1)), tickStyle)
-                drawText(letter, topLeft = Offset(0f, y + (cellH - letter.size.height) / 2))
-                row.forEachIndexed { h, v ->
-                    val share = v / max
-                    val color = if (v <= 0f) spot.tile else spot.accentInk.copy(alpha = 0.18f + 0.82f * share).compositeOver(spot.tile)
-                    drawRoundRect(color, Offset(labelW + h * (cellW + gap), y), Size(cellW, cellH), r)
+                drawText(letter, topLeft = Offset(0f, y + (h - letter.size.height) / 2))
+                row.forEachIndexed { i, v ->
+                    val color = if (v <= 0f) spot.tile else spot.accentInk.copy(alpha = 0.12f + 0.88f * v / max).compositeOver(spot.tile)
+                    drawRoundRect(color, Offset(labelW + i * (cellW + g), y), Size(cellW, h), r)
                 }
             }
-            val axisY = 7 * (cellH + gap * 1.6f) + 4.dp.toPx()
-            listOf(0, 6, 12, 18).forEach { h ->
-                val layout = measurer.measure(hourLabel(h, is24h), tickStyle)
-                drawText(layout, topLeft = Offset(labelW + h * (cellW + gap), axisY))
+            listOf(0, 6, 12, 18).forEach { hour ->
+                val layout = measurer.measure(hourLabel(hour, is24h), tickStyle)
+                drawText(layout, topLeft = Offset(labelW + hour / 2 * (cellW + g), 7 * (h + g)))
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Fewer  ", style = SpotType.foot, color = spot.muted)
-            listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { s ->
-                Box(
-                    Modifier.padding(end = 3.dp).size(14.dp).clip(RoundedCornerShape(3.dp))
-                        .background(if (s == 0f) spot.tile else spot.accentInk.copy(alpha = 0.18f + 0.82f * s).compositeOver(spot.tile))
-                )
-            }
-            Text("  More steps", style = SpotType.foot, color = spot.muted)
         }
     }
 }
@@ -133,12 +128,10 @@ fun WeekdayRhythmCard(rhythm: List<WeekdayRhythm>) {
         mostSteps?.let { "Most active on ${dayName(it.day)}s" },
         mostSleep?.let { "most sleep before ${dayName(it.day)}s" }
     ).joinToString(", ").replaceFirstChar { it.uppercase() }
-    SpotCard("Your week", Modifier.fillMaxWidth(), trailing = { Trailing("Last 8 weeks") }) {
-        Text(lead, style = SpotType.strong, color = spot.text)
-        Spacer(Modifier.height(14.dp))
+    ChartCard(title = "By weekday") {
         Row(
             Modifier.fillMaxWidth().semantics {
-                contentDescription = "$lead. " + rhythm.joinToString("; ") { r ->
+                contentDescription = "$lead, last 8 weeks. " + rhythm.joinToString("; ") { r ->
                     "${dayName(r.day)}: ${r.steps?.let { "${formatCount(it)} steps" } ?: "no steps"}, ${r.sleepMin?.let { shortDuration(it) + " asleep" } ?: "no sleep"}"
                 }
             },
@@ -147,7 +140,7 @@ fun WeekdayRhythmCard(rhythm: List<WeekdayRhythm>) {
             rhythm.forEach { r ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(Modifier.height(104.dp), verticalAlignment = Alignment.Bottom) {
-                        Capsule((r.steps ?: 0).toFloat() / maxSteps, spot.accentInk)
+                        Capsule((r.steps ?: 0).toFloat() / maxSteps, spot.selected)
                         Spacer(Modifier.width(3.dp))
                         Capsule((r.sleepMin ?: 0).toFloat() / maxSleep, sleepColor)
                     }
@@ -158,9 +151,9 @@ fun WeekdayRhythmCard(rhythm: List<WeekdayRhythm>) {
         }
         Spacer(Modifier.height(12.dp))
         Row {
-            LegendDot(spot.accentInk, "Steps")
+            LegendDot(spot.selected, "Steps")
             Spacer(Modifier.width(16.dp))
-            LegendDot(sleepColor, "Sleep the night before")
+            LegendDot(sleepColor, "Sleep")
         }
     }
 }
@@ -266,14 +259,14 @@ fun BatteryDaysCard(days: List<BatteryDay>) {
     val used = days.sumOf { it.used }
     val top = days.maxOf { maxOf(it.gained, it.used) }.coerceAtLeast(1)
     val labelFormat = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
-    SpotCard("Charging and use", Modifier.fillMaxWidth(), trailing = { Trailing("Last ${days.size} days") }) {
+    ChartCard(title = "Charging and use") {
         Row(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                Text("Gained", style = SpotType.foot, color = spot.muted)
+                LegendDot(spot.selected, "Gained")
                 SpotValue("$gained", unit = "%")
             }
             Column(Modifier.weight(1f)) {
-                Text("Used", style = SpotType.foot, color = spot.muted)
+                LegendDot(spot.muted, "Used")
                 SpotValue("$used", unit = "%")
             }
         }
@@ -292,7 +285,7 @@ fun BatteryDaysCard(days: List<BatteryDay>) {
                 val cx = slot * i + slot / 2 - barW / 2
                 if (d.gained > 0) {
                     val hgt = (half * d.gained / top).coerceAtLeast(barW)
-                    drawRoundRect(spot.accentInk, Offset(cx, mid - 2.dp.toPx() - hgt), Size(barW, hgt), r)
+                    drawRoundRect(spot.selected, Offset(cx, mid - 2.dp.toPx() - hgt), Size(barW, hgt), r)
                 }
                 if (d.used > 0) {
                     val hgt = (half * d.used / top).coerceAtLeast(barW)
@@ -304,12 +297,6 @@ fun BatteryDaysCard(days: List<BatteryDay>) {
         Row(Modifier.fillMaxWidth()) {
             Text(days.first().date.format(labelFormat), style = SpotType.foot, color = spot.muted, modifier = Modifier.weight(1f))
             Text(days.last().date.format(labelFormat), style = SpotType.foot, color = spot.muted)
-        }
-        Spacer(Modifier.height(10.dp))
-        Row {
-            LegendDot(spot.accentInk, "Gained")
-            Spacer(Modifier.width(16.dp))
-            LegendDot(spot.muted, "Used")
         }
     }
 }
