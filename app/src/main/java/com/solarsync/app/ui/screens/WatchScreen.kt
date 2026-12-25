@@ -84,7 +84,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.roundToInt
 
 const val WATCHFACEBOOK_URL = "http://www.watchfacebook.com/haylou-solar-ls05/"
 const val AMAZFIT_FACES_URL = "https://amazfitwatchfaces.com/haylou/fresh?compatible=Solar_LS05"

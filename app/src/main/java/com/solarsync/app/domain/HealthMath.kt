@@ -202,13 +202,6 @@ fun restingSentence(c: WeekComparison): String? {
     }
 }
 
-/** A short "+30 vs week before", or null when either week has no value. */
-fun weekChangeText(now: Int?, before: Int?): String? = when {
-    now == null || before == null -> null
-    now == before -> "Same as week before"
-    else -> "${if (now > before) "+" else "−"}${formatCount(abs(now - before))} vs week before"
-}
-
 // ---- Calendar ----
 
 /** Weeks (Monday first) covering [month]; days outside the month are null. */

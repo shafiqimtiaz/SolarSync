@@ -11,7 +11,6 @@ import com.solarsync.app.ui.theme.bestOn
 import com.solarsync.app.ui.theme.ensureContrast
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.drawBehind
@@ -134,41 +133,6 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: String? 
                 text = trailing,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-fun StatTile(
-    label: String,
-    value: String,
-    unit: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    secondSubtitle: String? = null,
-    sparkline: List<Float> = emptyList(),
-    onClick: (() -> Unit)? = null,
-    glyph: @Composable (() -> Unit)? = null
-) {
-    // Spotlight's small card, as Today's: label on top, a bold figure, grey notes, an optional sparkline.
-    SpotCard(label = label, modifier = modifier, onClick = onClick, trailing = glyph) {
-        SpotValue(value, unit, Modifier.semantics { contentDescription = "$label, $value $unit" })
-        if (subtitle != null) {
-            Text(text = subtitle, style = SpotType.foot, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (secondSubtitle != null) {
-            Text(text = secondSubtitle, style = SpotType.foot, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.weight(1f, fill = true).defaultMinSize(minHeight = 10.dp))
-        if (sparkline.size >= 2) {
-            Sparkline(
-                data = sparkline,
-                color = color,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(30.dp)
             )
         }
     }

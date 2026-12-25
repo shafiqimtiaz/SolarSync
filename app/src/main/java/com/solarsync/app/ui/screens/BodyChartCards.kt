@@ -6,7 +6,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -36,7 +35,6 @@ import com.solarsync.app.domain.formatCount
 import com.solarsync.app.domain.sleepWindows
 import com.solarsync.app.ui.LocalIs24Hour
 import com.solarsync.app.ui.components.ChartCard
-import com.solarsync.app.ui.components.FitText
 import com.solarsync.app.ui.components.SpotCard
 import com.solarsync.app.ui.components.SpotType
 import com.solarsync.app.ui.components.SpotValue
@@ -54,9 +52,6 @@ import kotlin.math.abs
 
 private fun dayName(day: DayOfWeek) = day.getDisplayName(TextStyle.FULL, Locale.getDefault())
 private fun dayLetter(day: DayOfWeek) = day.getDisplayName(TextStyle.NARROW, Locale.getDefault())
-
-@Composable
-private fun Trailing(text: String) = Text(text, style = SpotType.foot, color = LocalSpotlight.current.muted)
 
 @Composable
 private fun LegendDot(color: Color, label: String, modifier: Modifier = Modifier) {

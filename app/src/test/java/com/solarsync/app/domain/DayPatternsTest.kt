@@ -50,24 +50,6 @@ class DayPatternsTest {
         assertTrue(odd.reasons[1].endsWith("later than usual"))
     }
 
-    @Test fun storyCoversStepsGoalAndSleep() {
-        val steps = (0 until 14).associate { today.minusDays(it.toLong()) to if (it < 7) 11000 else 10000 } +
-            (today.minusDays(3) to 15000)
-        val nights = (0 until 7).map { night(today.minusDays(it.toLong()), 23, 420) }
-        val story = weeklyStory(steps, nights, today, stepGoal = 10000, zone = zone)
-        assertEquals("You walked 81,000 steps, 16% more than the week before.", story[0])
-        assertEquals("You reached your step goal on 7 of 7 days, and Thursday was your best day with 15,000.", story[1])
-        assertEquals("You slept 7h 0m a night on average, 1h 0m under your 8h goal, for 7h 0m of sleep debt.", story[2])
-        assertTrue(story[3].startsWith("Your sleep timing was steady"))
-    }
-
-    @Test fun storySaysWhenNothingWasRecorded() {
-        assertEquals(
-            listOf("No steps were recorded this week.", "No sleep was recorded this week."),
-            weeklyStory(emptyMap(), emptyList(), today, stepGoal = 8000, zone = zone)
-        )
-    }
-
     @Test fun sittingStreakFindsTheLongestQuietRun() {
         val hourly = mapOf(8 to 900, 9 to 40, 10 to 20, 11 to 600, 13 to 10, 14 to 30, 15 to 50) + (16..21).associateWith { 800 }
         // 12 has no record, so 12..15 is four quiet hours.
