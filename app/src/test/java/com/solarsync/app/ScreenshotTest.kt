@@ -406,7 +406,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1220dp-xxhdpi")
     fun heartRate() = capture("heart_rate") {
         Framed(Routes.HEART_RATE) {
             HeartRateContent(heartState(StatsRange.DAY), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
@@ -414,7 +414,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun heartWeek() = capture("heart_week") {
         Framed(Routes.HEART_RATE) {
             HeartRateContent(heartState(StatsRange.WEEK), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
@@ -422,7 +422,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun heartMonth() = capture("heart_month") {
         Framed(Routes.HEART_RATE) {
             HeartRateContent(heartState(StatsRange.MONTH), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
@@ -434,7 +434,7 @@ class ScreenshotTest {
         // Scroll past the chart so the zones and resting cards fill the frame.
         Framed(Routes.HEART_RATE) {
             HeartRateContent(heartState(StatsRange.DAY), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {},
-                listState = rememberLazyListState(4))
+                listState = rememberLazyListState(3))
         }
     }
 
@@ -443,7 +443,7 @@ class ScreenshotTest {
         val odd = fakeSummaries().map { if (it.date == today.toString()) it.copy(restingHeartRate = 38) else it }
         Framed(Routes.HEART_RATE) {
             HeartRateContent(heartState(StatsRange.DAY, summaries = odd), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {},
-                listState = rememberLazyListState(5))
+                listState = rememberLazyListState(4))
         }
     }
 
@@ -454,6 +454,29 @@ class ScreenshotTest {
                 heartState(StatsRange.DAY).copy(dayReadings = emptyList(), summaries = emptyList()),
                 onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {}
             )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1380dp-xxhdpi")
+    fun heartFontScale15() = capture("heart_font_1_5", fontScale = 1.5f) {
+        Framed(Routes.HEART_RATE) {
+            HeartRateContent(heartState(StatsRange.DAY), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun heartWeekLight() = capture("heart_week_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.HEART_RATE) {
+            HeartRateContent(heartState(StatsRange.WEEK), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
+        }
+    }
+
+    @Test
+    fun heartEmptyLight() = capture("heart_empty_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.HEART_RATE) {
+            HeartRateContent(heartState(StatsRange.DAY).copy(dayReadings = emptyList(), summaries = emptyList()), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
         }
     }
 
@@ -472,6 +495,7 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h950dp-xxhdpi")
     fun steps() = capture("steps") {
         Framed(Routes.STEPS) {
             StepsContent(stepsState(StatsRange.DAY), onRangeChange = {}, onBack = null, onSyncClick = {}, currentHour = 14)
@@ -479,7 +503,37 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1020dp-xxhdpi")
+    fun stepsFontScale15() = capture("steps_font_1_5", fontScale = 1.5f) {
+        Framed(Routes.STEPS) {
+            StepsContent(stepsState(StatsRange.DAY), onRangeChange = {}, onBack = null, onSyncClick = {}, currentHour = 14)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h950dp-xxhdpi")
+    fun stepsLight() = capture("steps_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.STEPS) {
+            StepsContent(stepsState(StatsRange.DAY), onRangeChange = {}, onBack = null, onSyncClick = {}, currentHour = 14)
+        }
+    }
+
+    @Test
+    fun stepsEmpty() = capture("steps_empty") {
+        Framed(Routes.STEPS) {
+            StepsContent(stepsState(StatsRange.DAY).copy(hourly = emptyList(), todayTotal = 0, summaries = emptyList()), onRangeChange = {}, onBack = null, onSyncClick = {}, currentHour = 14)
+        }
+    }
+
+    @Test
+    fun stepsEmptyLight() = capture("steps_empty_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.STEPS) {
+            StepsContent(stepsState(StatsRange.DAY).copy(hourly = emptyList(), todayTotal = 0, summaries = emptyList()), onRangeChange = {}, onBack = null, onSyncClick = {}, currentHour = 14)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun stepsWeek() = capture("steps_week") {
         Framed(Routes.STEPS) {
             StepsContent(stepsState(StatsRange.WEEK), onRangeChange = {}, onBack = null, onSyncClick = {})
@@ -487,7 +541,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun stepsMonth() = capture("steps_month") {
         Framed(Routes.STEPS) {
             StepsContent(stepsState(StatsRange.MONTH), onRangeChange = {}, onBack = null, onSyncClick = {})
@@ -761,7 +815,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1220dp-xxhdpi")
     fun heartRateLight() = capture("heart_rate_light", themeMode = ThemeMode.LIGHT) {
         Framed(Routes.HEART_RATE) {
             HeartRateContent(heartState(StatsRange.DAY), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})
@@ -769,7 +823,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun stepsWeekLight() = capture("steps_week_light", themeMode = ThemeMode.LIGHT) {
         Framed(Routes.STEPS) {
             StepsContent(stepsState(StatsRange.WEEK), onRangeChange = {}, onBack = null, onSyncClick = {}, currentHour = 14)
@@ -815,7 +869,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h950dp-xxhdpi")
     fun stepsLightEmber() = capture("steps_light_ember", themeMode = ThemeMode.LIGHT, accent = Accent.EMBER) {
         Framed(Routes.STEPS) {
             StepsContent(stepsState(StatsRange.DAY), onRangeChange = {}, onBack = null, onSyncClick = {}, currentHour = 14)
@@ -857,7 +911,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1220dp-xxhdpi")
     fun heartRateDark() = capture("heart_rate_dark", themeMode = ThemeMode.DARK, accent = Accent.SKY) {
         Framed(Routes.HEART_RATE) {
             HeartRateContent(heartState(StatsRange.DAY), onRangeChange = {}, onDayChange = {}, onBack = null, onSyncClick = {})

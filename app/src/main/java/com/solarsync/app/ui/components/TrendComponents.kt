@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -32,10 +33,8 @@ import androidx.compose.ui.unit.dp
 import com.solarsync.app.domain.HrZone
 import com.solarsync.app.domain.monthGrid
 import com.solarsync.app.domain.zoneBpmRange
-import com.solarsync.app.ui.theme.ActiveColor
-import com.solarsync.app.ui.theme.BatteryColor
-import com.solarsync.app.ui.theme.HeartColor
-import com.solarsync.app.ui.theme.SolarOrange
+import com.solarsync.app.ui.theme.LocalSpotlight
+import com.solarsync.app.ui.theme.SpotlightPalette
 import com.solarsync.app.ui.theme.StepsColor
 import androidx.compose.runtime.ReadOnlyComposable
 import java.time.LocalDate
@@ -43,58 +42,53 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-@Composable
-@ReadOnlyComposable
-fun zoneColor(zone: HrZone): Color = when (zone) {
-    HrZone.LIGHT -> BatteryColor
-    HrZone.MODERATE -> ActiveColor
-    HrZone.HARD -> SolarOrange
-    HrZone.VERY_HARD -> HeartColor
-    HrZone.MAX -> Color(0xFFD946A8)
+/** Cool to hot: blue, green, amber, orange, red. Each reads 3:1 on a card in both themes. */
+fun SpotlightPalette.hrZone(zone: HrZone): Color = when (zone) {
+    HrZone.LIGHT -> if (dark) Color(0xFF4DA3FF) else Color(0xFF1D6FD0)
+    HrZone.MODERATE -> live
+    HrZone.HARD -> warn
+    HrZone.VERY_HARD -> active
+    HrZone.MAX -> heart
 }
 
-/** One horizontal bar per heart-rate zone with the minutes spent in it. */
+@Composable
+@ReadOnlyComposable
+fun zoneColor(zone: HrZone): Color = LocalSpotlight.current.hrZone(zone)
+
+/** One stacked bar with each zone's share of the time, then a row per zone. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ZoneBars(minutes: Map<HrZone, Int>, maxHr: Int, modifier: Modifier = Modifier) {
-    val longest = (minutes.values.maxOrNull() ?: 0).coerceAtLeast(1)
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val spot = LocalSpotlight.current
+    val spent = HrZone.entries.filter { (minutes[it] ?: 0) > 0 }
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val summary = if (spent.isEmpty()) "No time in any zone" else spent.joinToString { "${it.label} ${minutes[it]} minutes" }
+        Row(
+            Modifier.fillMaxWidth().height(20.dp).clip(RoundedCornerShape(10.dp)).semantics { contentDescription = summary },
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (spent.isEmpty()) Box(Modifier.fillMaxSize().background(spot.tile))
+            spent.forEach { zone ->
+                Box(Modifier.weight(minutes.getValue(zone).toFloat()).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(spot.hrZone(zone)))
+            }
+        }
         HrZone.entries.forEach { zone ->
             val value = minutes[zone] ?: 0
             val (from, to) = zoneBpmRange(zone, maxHr)
-            val color = zoneColor(zone)
+            val textColor = if (value > 0) spot.text else spot.muted
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.widthIn(min = 104.dp).padding(end = 8.dp)) {
-                    Text(zone.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Box(Modifier.size(10.dp).clip(CircleShape).background(spot.hrZone(zone)))
+                Spacer(Modifier.width(10.dp))
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(zone.label, style = SpotType.strong, color = textColor, modifier = Modifier.alignByBaseline())
                     Text(
-                        text = if (to == null) "$from+ bpm" else "$from–$to bpm",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (to == null) "$from+" else "$from–$to",
+                        style = SpotType.foot,
+                        color = spot.muted,
+                        modifier = Modifier.alignByBaseline()
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(12.dp)
-                        .clip(CircleShape)
-                        .background(color.copy(alpha = 0.14f))
-                ) {
-                    if (value > 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(value / longest.toFloat())
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(color)
-                        )
-                    }
-                }
-                Text(
-                    text = "$value min",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.widthIn(min = 64.dp).padding(start = 8.dp)
-                )
+                Text("$value min", style = SpotType.strong, color = textColor, modifier = Modifier.padding(start = 8.dp))
             }
         }
     }
