@@ -199,7 +199,9 @@ private fun softest(on: Color, fill: Color, min: Float): Color {
 /** The palette to use inside the night panel: the dark theme with the user's accent, on indigo. */
 val SpotlightPalette.nightPanel: SpotlightPalette
     get() = SpotlightPalette.Dark.copy(
-        ground = night, card = night, chip = night, tile = Color(0xFF2E2860), muted = Color(0xFFA9A5C9), night = night
+        ground = night, card = night, chip = night, tile = Color(0xFF2E2860), muted = Color(0xFFA9A5C9), night = night,
+        // Apart by hue as well as lightness: warm dawn, orchid, lavender, blue.
+        awake = Color(0xFFFFE3B0), rem = Color(0xFFEC8FDB), light = Color(0xFFB4A9FF), deep = Color(0xFF6A6CF0)
     ).withAccent(accent)
 
 /** A status banner's solid surface: the ground washed with its tone. */
