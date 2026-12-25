@@ -42,18 +42,16 @@
     <!-- Do Not Disturb rules and macros; the user grants this in system settings -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
-    <!-- Camera remote: the shutter button on the watch takes a photo while the app's camera screen is open -->
-    <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Only older Android versions need this to add the photo to the gallery -->
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
-
     <!-- Declare BLE feature -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
-    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
 
     <!-- Lets the notification app picker list launchable apps -->
     <queries>
+        <!-- Camera apps, whose shutter the watch can press -->
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
         <!-- Health Connect, for the optional sync -->
         <package android:name="com.google.android.apps.healthdata" />
         <!-- Other watch apps (Connection health warns when one is installed) -->
@@ -118,6 +116,20 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+        </service>
+
+        <!-- Optional, turned on by the user in Accessibility: the watch presses the camera app's shutter -->
+        <service
+            android:name=".service.CameraShutterService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/camera_shutter_service" />
         </service>
 
         <!-- Android binds this when the associated watch comes in range -->

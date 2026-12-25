@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">SolarSync</string>
     <string name="solar_widget_description">Today\'s steps, average heart rate and watch battery.</string>
+    <string name="camera_shutter_summary">Take photos from your watch</string>
+    <string name="camera_shutter_description">When you press Play/Pause on your watch while a camera app is open, SolarSync taps its shutter button. It looks at the screen only when you press, and only inside camera apps; in other apps it sees just which app is open. Nothing is stored or sent.</string>
 </resources>

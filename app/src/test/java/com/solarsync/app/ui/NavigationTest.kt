@@ -28,7 +28,7 @@ class NavigationTest {
             NavHost(nav, startDestination = Routes.DASHBOARD) {
                 listOf(
                     Routes.DASHBOARD, Routes.HEART_RATE, Routes.STEPS, Routes.TRENDS, Routes.HEALTH,
-                    Routes.SLEEP, Routes.WATCH, Routes.CAMERA, Routes.BATTERY
+                    Routes.SLEEP, Routes.WATCH, Routes.BATTERY
                 ).forEach { route -> composable(route) { Text(route) } }
             }
         }

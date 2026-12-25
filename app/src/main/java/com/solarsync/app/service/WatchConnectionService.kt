@@ -10,6 +10,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -25,6 +26,7 @@ import androidx.core.content.ContextCompat
 import com.solarsync.app.MainActivity
 import com.solarsync.app.R
 import com.solarsync.app.automation.MacroPad
+import com.solarsync.app.automation.PhoneAlerts
 import com.solarsync.app.automation.RuleRunner
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.SensorData.WatchAction
@@ -53,6 +55,7 @@ class WatchConnectionService : Service() {
     @Inject lateinit var ruleRunner: RuleRunner
     @Inject lateinit var healthSync: HealthSyncManager
     @Inject lateinit var reminders: PhoneReminders
+    @Inject lateinit var alerts: PhoneAlerts
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate +
@@ -64,6 +67,12 @@ class WatchConnectionService : Service() {
     private var connectedSince = 0L
     private var lastInactivityReminder = 0L
 
+    private val camerasInUse = mutableSetOf<String>()
+    private val cameraCallback = object : CameraManager.AvailabilityCallback() {
+        override fun onCameraAvailable(cameraId: String) { camerasInUse -= cameraId }
+        override fun onCameraUnavailable(cameraId: String) { camerasInUse += cameraId }
+    }
+
     private val notificationManager get() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -72,6 +81,7 @@ class WatchConnectionService : Service() {
         super.onCreate()
         createChannels()
         if (!startInForeground()) return
+        getSystemService(CameraManager::class.java).registerAvailabilityCallback(cameraCallback, null)
 
         scope.launch {
             combine(repository.connectionState, repository.batteryLevel, repository.todaySteps) { state, battery, steps ->
@@ -127,6 +137,7 @@ class WatchConnectionService : Service() {
     }
 
     override fun onDestroy() {
+        getSystemService(CameraManager::class.java).unregisterAvailabilityCallback(cameraCallback)
         stopFindPhone()
         scope.cancel()
         super.onDestroy()
@@ -215,15 +226,33 @@ class WatchConnectionService : Service() {
         when (kind) {
             WatchAction.Kind.FIND_PHONE -> startFindPhone()
             WatchAction.Kind.STOP_FIND_PHONE -> stopFindPhone()
-            WatchAction.Kind.PLAY_PAUSE -> mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            WatchAction.Kind.PLAY_PAUSE -> if (!pressShutter()) mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             WatchAction.Kind.NEXT -> mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_NEXT)
             WatchAction.Kind.PREVIOUS -> mediaOrMacro(kind, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             WatchAction.Kind.VOLUME_UP -> adjustVolume(AudioManager.ADJUST_RAISE)
             WatchAction.Kind.VOLUME_DOWN -> adjustVolume(AudioManager.ADJUST_LOWER)
-            // The camera screen collects this itself while it is open.
-            WatchAction.Kind.CAMERA_SHUTTER -> Unit
+            WatchAction.Kind.CAMERA_SHUTTER -> pressShutter()
             // Ending a call needs a dangerous permission (ANSWER_PHONE_CALLS); not supported.
             WatchAction.Kind.HANG_UP -> Log.i(TAG, "Watch asked to hang up the call (ignored)")
+        }
+    }
+
+    /** Takes a photo when a camera app is in front. Returns false when the press was not for a camera. */
+    private fun pressShutter(): Boolean {
+        val shutter = CameraShutterService.running.value
+        if (shutter == null) {
+            // Without the service the app in front is unknown, so say what to turn on and let the press go on:
+            // the camera may be in use by a call.
+            if (camerasInUse.isNotEmpty()) alerts.shutterOff()
+            return false
+        }
+        return when (shutter.press()) {
+            CameraShutterService.Press.TAPPED -> true
+            CameraShutterService.Press.NO_CAMERA_IN_FRONT -> false
+            CameraShutterService.Press.NO_SHUTTER_FOUND -> {
+                alerts.info("No photo taken", "SolarSync couldn't press the shutter in this camera app")
+                true
+            }
         }
     }
 

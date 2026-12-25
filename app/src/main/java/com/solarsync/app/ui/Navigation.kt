@@ -96,7 +96,6 @@ object Routes {
     const val WATCH = "watch"
     const val AUTOMATION = "automation"
     const val ALARMS = "alarms"
-    const val CAMERA = "camera"
 }
 
 private data class TopLevelTab(val route: String, val label: String, val icon: ImageVector)
@@ -283,7 +282,7 @@ fun SolarSyncNavGraph(navController: NavHostController) {
         currentDestination?.route?.takeIf { it in tabRoutes }?.let { currentTab = it }
     }
     val showBottomBar = currentDestination?.route != Routes.DEBUG && currentDestination?.route != Routes.SETTINGS &&
-        currentDestination?.route != Routes.CONNECTION_HEALTH && currentDestination?.route != Routes.CAMERA
+        currentDestination?.route != Routes.CONNECTION_HEALTH
 
     val motion = MaterialTheme.motionScheme
     val effects = motion.defaultEffectsSpec<Float>()
@@ -356,14 +355,12 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                 TabSwipe(Routes.WATCH, swipeTo) {
                 WatchScreen(
                     onOpenHealth = { navController.open(entry, Routes.CONNECTION_HEALTH) },
-                    onOpenCamera = { navController.open(entry, Routes.CAMERA) },
                     onOpenAutomation = { navController.open(entry, Routes.AUTOMATION) },
                     onOpenBattery = { navController.open(entry, Routes.BATTERY) },
                     onOpenSettings = { navController.open(entry, Routes.SETTINGS) }
                 )
                 }
             }
-            composable(Routes.CAMERA) { entry -> CameraRemoteScreen(onBack = { navController.back(entry) }) }
             composable(Routes.HEART_RATE) { entry -> HeartRateScreen(onBack = { navController.back(entry) }) }
             composable(Routes.STEPS) { entry -> StepsScreen(onBack = { navController.back(entry) }) }
             composable(Routes.BATTERY) { entry -> BatteryScreen(onBack = { navController.back(entry) }) }

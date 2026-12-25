@@ -1174,21 +1174,22 @@ class ScreenshotTest {
         )
     }
 
-    @Test
-    @Config(qualifiers = "w411dp-h800dp-xxhdpi")
-    fun cameraRemoteNeedsPermission() = capture("camera_remote_permission") {
-        CameraRemoteContent(granted = false, message = null, capturing = false, onTakePhoto = {}, onBack = {})
+    @Composable
+    private fun CameraSetup() = Box(Modifier.background(MaterialTheme.colorScheme.surface).padding(top = 24.dp)) {
+        CameraShutterSetup(restricted = true, onTurnOn = {}, onAppInfo = {}, onSkip = {})
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h500dp-xxhdpi")
+    fun cameraShutterSetup() = capture("camera_shutter_setup") { CameraSetup() }
+
+    @Test
+    @Config(qualifiers = "w411dp-h500dp-xxhdpi")
+    fun cameraShutterSetupLight() = capture("camera_shutter_setup_light", themeMode = ThemeMode.LIGHT) { CameraSetup() }
+
+    @Test
     @Config(qualifiers = "w411dp-h800dp-xxhdpi")
-    fun cameraRemoteReady() = capture("camera_remote_ready") {
-        CameraRemoteContent(
-            granted = true, message = "Photo saved in Pictures/SolarSync.", capturing = false,
-            onTakePhoto = {}, onBack = {},
-            preview = { Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) }
-        )
-    }
+    fun cameraShutterSetupFontScale15() = capture("camera_shutter_setup_font_1_5", fontScale = 1.5f) { CameraSetup() }
 
     @Test
     @Config(qualifiers = "w411dp-h700dp-xxhdpi")
