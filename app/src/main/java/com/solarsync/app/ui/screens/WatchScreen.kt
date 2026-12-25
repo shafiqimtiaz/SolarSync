@@ -8,27 +8,55 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -44,7 +72,10 @@ import com.solarsync.app.domain.nextAlarmText
 import com.solarsync.app.domain.relativeTimeText
 import com.solarsync.app.ui.clockFormat
 import com.solarsync.app.ui.components.*
+import com.solarsync.app.ui.theme.LocalSpotlight
+import com.solarsync.app.ui.theme.SpotlightPalette
 import com.solarsync.app.ui.theme.WarnColor
+import com.solarsync.app.ui.theme.bestOn
 import com.solarsync.app.viewmodel.WatchUiState
 import com.solarsync.app.viewmodel.WatchViewModel
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +83,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -127,14 +159,20 @@ fun WatchContent(
     onOpenSettings: () -> Unit = {},
     nowProvider: () -> Long = System::currentTimeMillis
 ) {
+    val spot = LocalSpotlight.current
     val connected = state.connection is ConnectionState.Connected || state.connection is ConnectionState.ConnectedUnknownProtocol
     var faceOpen by rememberSaveable { mutableStateOf(false) }
-    var uploadOpen by rememberSaveable { mutableStateOf(false) }
+    var detailsOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Watch",
-            subtitle = state.device?.name ?: "Haylou Solar LS05",
-            onBack = onBack
+            subtitle = state.device?.let { it.name ?: it.address },
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = onOpenSettings, modifier = Modifier.clip(CircleShape).background(spot.tile)) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                }
+            }
         )
         SyncRefreshBox(
             isSyncing = state.isSyncing,
@@ -147,92 +185,54 @@ fun WatchContent(
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item(key = "battery", contentType = "card") {
-                HeadlineMetricCard(
-                    label = "Watch charge",
-                    value = state.battery?.toString() ?: "--",
-                    unit = "%",
-                    chip = if ((state.battery ?: 100) < LOW_BATTERY) "Low battery" else null,
-                    sub = batteryEstimateText(state.timeLeft, state.drainPerHour),
-                    secondary = listOf(
-                        "Charged today" to "+${state.gainedToday}%",
-                        "Last reading" to (state.batteryAt?.let { relativeTimeText(nowProvider(), it) } ?: "--")
-                    ),
-                    extra = {
-                        HeroMeter((state.battery ?: 0) / 100f, "Battery ${state.battery ?: 0}%")
-                    }
-                )
+            item(key = "hero", contentType = "hero") {
+                WatchHero(state, nowProvider())
             }
-            item(key = "watch-app", contentType = "card") {
-                SettingsCard("Watch and app") {
-                    ActionRow("Battery history", onClick = onOpenBattery)
-                    SettingsDivider()
-                    ActionRow("Automation", onClick = onOpenAutomation)
-                    SettingsDivider()
-                    ActionRow("Settings", onClick = onOpenSettings)
+            item(key = "actions", contentType = "tiles") {
+                val actions = buildList {
+                    if (state.canFindWatch) {
+                        if (state.ringing) {
+                            add(QuickAction("Stop ringing", Icons.Rounded.NotificationsOff, onStopFindWatch, alert = true))
+                        } else {
+                            add(QuickAction("Find watch", Icons.Rounded.NotificationsActive, onFindWatch))
+                        }
+                        add(QuickAction("Camera", Icons.Rounded.PhotoCamera, onOpenCamera))
+                    }
+                    add(QuickAction("Automation", Icons.Rounded.Bolt, onOpenAutomation))
+                    add(QuickAction("History", Icons.Rounded.BatteryChargingFull, onOpenBattery, "Battery history"))
                 }
+                QuickActions(actions, Modifier.padding(vertical = 8.dp))
             }
             item(key = "connection", contentType = "card") {
-                SettingsCard("Connection") {
-                    InfoRow("Status", state.connection.describe())
+                SettingsGroup {
+                    ConnectionRow(state, connected, onConnect, onDisconnect)
                     SettingsDivider()
-                    InfoRow("Saved watch", state.device?.name ?: state.device?.address ?: "None")
-                    SettingsDivider()
-                    ActionRow("Connection health", onClick = onOpenHealth)
-                    SettingsDivider()
-                    if (connected) {
-                        ActionRow("Disconnect", onClick = onDisconnect, showChevron = false)
-                    } else {
-                        ActionRow("Connect", onClick = onConnect, showChevron = false)
-                    }
-                }
-            }
-            if (state.canFindWatch) {
-                item(key = "find", contentType = "card") {
-                    SettingsCard("Find my watch") {
-                        if (state.ringing) {
-                            ActionRow("Ringing… Stop", onClick = onStopFindWatch, showChevron = false, titleColor = WarnColor)
-                        } else {
-                            ActionRow(
-                                "Find watch", onClick = onFindWatch,
-                                showChevron = false
-                            )
-                        }
-                    }
-                }
-            }
-            if (state.canFindWatch) {
-                item(key = "camera", contentType = "card") {
-                    SettingsCard("Camera remote") {
-                        ActionRow(
-                            "Open camera", onClick = onOpenCamera,
-                            showChevron = false
-                        )
-                    }
-                }
-            }
-            item(key = "details", contentType = "card") {
-                SettingsCard("Watch details") {
-                    InfoRow("Firmware", state.firmware ?: "Not read yet")
+                    ActionRow("Connection health", onClick = onOpenHealth, icon = Icons.Rounded.HealthAndSafety)
                     SettingsDivider()
                     InfoRow(
                         "Last sync",
-                        if (state.lastSyncMs > 0) relativeTimeText(nowProvider(), state.lastSyncMs) else "Never"
+                        if (state.lastSyncMs > 0) relativeTimeText(nowProvider(), state.lastSyncMs) else "Never",
+                        icon = Icons.Rounded.Sync
                     )
                     val next = nextAlarm(state.alarms, Instant.ofEpochMilli(nowProvider()).atZone(ZoneId.systemDefault()).toLocalDateTime())
                     if (next != null) {
                         SettingsDivider()
-                        InfoRow("Next alarm", nextAlarmText(next, clockFormat()))
+                        InfoRow("Next alarm", nextAlarmText(next, clockFormat()), icon = Icons.Rounded.Alarm)
                     }
                 }
             }
             item(key = "face", contentType = "card") {
-                val face = state.watchFace
-                SettingsCard(
-                    "Watch face",
-                    expanded = faceOpen,
-                    onToggle = { faceOpen = !faceOpen }
-                ) {
+                FaceUploadCard(
+                    state = state, connected = connected,
+                    onChooseFile = onChooseFile, onSend = onSendFace, onFindFaces = onFindFaces, onCancel = onCancelUpload,
+                    expanded = faceOpen, onToggle = { faceOpen = !faceOpen }
+                )
+            }
+            item(key = "details", contentType = "card") {
+                SettingsCard("Details", expanded = detailsOpen, onToggle = { detailsOpen = !detailsOpen }, icon = Icons.Rounded.Info) {
+                    InfoRow("Firmware", state.firmware ?: "Not read yet")
+                    SettingsDivider()
+                    val face = state.watchFace
                     if (face != null) {
                         InfoRow("Face ID", face.plateId.toString())
                         SettingsDivider()
@@ -242,25 +242,29 @@ fun WatchContent(
                         SettingsDivider()
                         InfoRow("Largest face file", formatBytes(face.maxSizeBytes))
                     } else {
-                        InfoRow("Status", if (connected) "Waiting for the watch" else "Connect to read it")
+                        InfoRow("Face", if (connected) "Waiting for the watch" else "Connect to read it")
+                    }
+                    if (state.uploadFrames.isNotEmpty()) {
+                        SettingsDivider()
+                        Text(
+                            "Last frames from the watch:\n" + state.uploadFrames.joinToString("\n"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                        )
                     }
                 }
             }
-            item(key = "upload", contentType = "card") {
-                FaceUploadCard(
-                    state = state, connected = connected,
-                    onChooseFile = onChooseFile, onSend = onSendFace, onFindFaces = onFindFaces, onCancel = onCancelUpload,
-                    expanded = uploadOpen, onToggle = { uploadOpen = !uploadOpen }
-                )
-            }
             if (state.device != null) {
                 item(key = "forget", contentType = "card") {
-                    SettingsCard("Remove") {
+                    SettingsGroup {
                         ActionRow(
                             "Forget watch", onClick = onForget,
-                            subtitle = "Removes this watch",
+                            subtitle = "Removes it from this app",
                             titleColor = MaterialTheme.colorScheme.error,
-                            showChevron = false
+                            showChevron = false,
+                            icon = Icons.Rounded.DeleteOutline,
+                            iconTint = MaterialTheme.colorScheme.error
                         )
                     }
                 }
@@ -270,15 +274,200 @@ fun WatchContent(
     }
 }
 
-/**
- * "About 14 days left, using about 6% a day…". The rate is per day so it matches the days-left figure
- * (0.25%/h rounds to "0.3% per hour", which made 85% look like 12 days).
- */
-internal fun batteryEstimateText(timeLeft: String?, drainPerHour: Float?): String {
-    if (timeLeft == null || drainPerHour == null) return "Not enough readings yet"
-    val perDay = drainPerHour * 24f
-    val rate = if (perDay < 1f) String.format(Locale.US, "%.1f", perDay) else perDay.roundToInt().toString()
-    return "$timeLeft, using about $rate% a day over the last 14 days. That is after solar charging."
+/** An untitled group of rows. */
+@Composable
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(vertical = 4.dp), content = content)
+    }
+}
+
+/** The watch with its charge as a ring around it, the number under it. */
+@Composable
+private fun WatchHero(state: WatchUiState, now: Long) {
+    val spot = LocalSpotlight.current
+    val battery = state.battery.takeIf { state.device != null }
+    val low = battery != null && battery < LOW_BATTERY
+    val entered = rememberEntered()
+    val sweep = animateFloatAsState(
+        if (entered) (battery ?: 0) / 100f else 0f, tween(ENTRY_MS, easing = FastOutSlowInEasing), label = "charge"
+    )
+    // The ring sits on graphite in both themes, so the dark theme's red reads on it.
+    val arc = if (low) SpotlightPalette.Dark.heart else spot.navAccent
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(272.dp)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = if (battery != null) "Battery $battery%" else "Battery unknown"
+                }
+                .drawBehind {
+                    val width = 18.dp.toPx()
+                    val topLeft = Offset(width / 2, width / 2)
+                    val bounds = Size(size.width - width, size.height - width)
+                    // With nothing to show the graphite ring would be the heaviest thing on a white screen.
+                    drawArc(if (battery != null) spot.navBar else spot.tile, 0f, 360f, false, topLeft, bounds, style = Stroke(width))
+                    drawArc(arc, -90f, 360f * sweep.value, false, topLeft, bounds, style = Stroke(width * 0.6f, cap = StrokeCap.Round))
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            WatchDrawing(now)
+        }
+        Spacer(Modifier.height(12.dp))
+        if (battery != null) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("${countUp(battery)}", style = SpotType.hero, color = spot.text, modifier = Modifier.alignByBaseline())
+                Text("%", style = SpotType.value, color = spot.muted, modifier = Modifier.alignByBaseline().padding(start = 2.dp))
+            }
+            if (low) {
+                Text("Low battery", style = MaterialTheme.typography.titleMedium, color = spot.heart)
+            }
+            state.timeLeft?.let {
+                Text(it, style = MaterialTheme.typography.titleMedium, color = spot.muted, textAlign = TextAlign.Center)
+            }
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                HeroFact(Icons.Rounded.WbSunny, "+${state.gainedToday}% today", "Charged today ${state.gainedToday}%")
+                state.batteryAt?.let {
+                    val ago = relativeTimeText(now, it)
+                    HeroFact(Icons.Rounded.Schedule, ago, "Last reading $ago")
+                }
+            }
+        } else {
+            val none = state.device == null
+            Text(
+                if (none) "No watch yet" else "No reading yet",
+                style = SpotType.headline, color = spot.text, textAlign = TextAlign.Center
+            )
+            Text(
+                if (none) "Add one from Today" else "Connect to read the charge",
+                style = MaterialTheme.typography.bodyLarge, color = spot.muted, textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroFact(icon: ImageVector, text: String, description: String) {
+    val spot = LocalSpotlight.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.clearAndSetSemantics { contentDescription = description }
+    ) {
+        Icon(icon, contentDescription = null, tint = spot.accentInk, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = SpotType.label, color = spot.text)
+    }
+}
+
+/** The LS05: a round graphite watch showing the time. A picture, so it ignores the font size and screen readers. */
+@Composable
+private fun WatchDrawing(now: Long) {
+    val accent = LocalSpotlight.current.accent
+    val face = remember(accent) { SpotlightPalette.Dark.withAccent(accent) }
+    val time = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
+    val density = LocalDensity.current
+    Box(Modifier.size(216.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val strap = Size(84.dp.toPx(), size.height)
+            drawRoundRect(face.tile, Offset(center.x - strap.width / 2, 0f), strap, CornerRadius(22.dp.toPx()))
+            listOf(14.dp, 24.dp).forEach { inset ->
+                listOf(inset.toPx(), size.height - inset.toPx()).forEach { y ->
+                    drawLine(
+                        face.navBar, Offset(center.x - 30.dp.toPx(), y), Offset(center.x + 30.dp.toPx(), y),
+                        2.dp.toPx(), StrokeCap.Round
+                    )
+                }
+            }
+            val case = 82.dp.toPx()
+            listOf(-28.dp, 28.dp).forEach { y ->
+                drawRoundRect(
+                    face.navMuted, Offset(center.x + case - 10.dp.toPx(), center.y + y.toPx() - 10.dp.toPx()),
+                    Size(16.dp.toPx(), 20.dp.toPx()), CornerRadius(5.dp.toPx())
+                )
+            }
+            drawCircle(Brush.linearGradient(listOf(face.navMuted, face.tile, face.navMuted)), case)
+            drawCircle(face.navBar, case - 4.dp.toPx())
+            drawCircle(face.ground, case - 11.dp.toPx())
+        }
+        CompositionLocalProvider(LocalDensity provides Density(density.density, 1f)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(DAY.format(time).uppercase(), style = SpotType.foot.copy(letterSpacing = 1.sp), color = face.accentInk)
+                Text(clockFormat().format(time).substringBefore(' '), style = SpotType.big, color = face.text, maxLines = 1)
+                Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = face.accentInk, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+private val DAY = DateTimeFormatter.ofPattern("EEE d")
+
+private data class QuickAction(
+    val label: String,
+    val icon: ImageVector,
+    val onClick: () -> Unit,
+    val description: String = label,
+    val alert: Boolean = false
+)
+
+/** Big buttons in one row, or two by two with large text. */
+@Composable
+private fun QuickActions(actions: List<QuickAction>, modifier: Modifier = Modifier) {
+    val spot = LocalSpotlight.current
+    val perRow = if (LocalDensity.current.fontScale > 1.3f) 2 else actions.size
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        actions.chunked(perRow).forEach { row ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { action ->
+                    val ink = if (action.alert) bestOn(spot.warn) else spot.text
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(if (action.alert) spot.warn else spot.card)
+                            .clickable(role = Role.Button, onClick = action.onClick)
+                            .semantics(mergeDescendants = true) { contentDescription = action.description }
+                            .heightIn(min = 84.dp)
+                            .padding(horizontal = 4.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(action.icon, contentDescription = null, tint = if (action.alert) ink else spot.accentInk)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            action.label, style = SpotType.foot, color = ink, textAlign = TextAlign.Center,
+                            modifier = Modifier.clearAndSetSemantics {}
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionRow(state: WatchUiState, connected: Boolean, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+    val spot = LocalSpotlight.current
+    val dot = when (state.connection) {
+        is ConnectionState.Connected, is ConnectionState.ConnectedUnknownProtocol -> spot.live
+        is ConnectionState.Disconnected -> spot.muted
+        else -> spot.warn
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(12.dp).clip(CircleShape).background(dot))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(state.connection.describe(), style = MaterialTheme.typography.bodyLarge, color = spot.text, modifier = Modifier.weight(1f))
+        if (connected) {
+            TextButton(onClick = onDisconnect) { Text("Disconnect") }
+        } else if (state.device != null) {
+            TextButton(onClick = onConnect) { Text("Connect") }
+        }
+    }
 }
 
 private fun formatDuration(ms: Long): String {
@@ -292,7 +481,6 @@ private fun formatBytes(bytes: Long): String = when {
     else -> "$bytes bytes"
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FaceUploadCard(
     state: WatchUiState,
@@ -309,7 +497,7 @@ private fun FaceUploadCard(
     var confirming by remember { mutableStateOf(false) }
     val busy = upload is WatchFaceUploadState.Starting || upload is WatchFaceUploadState.Sending ||
         upload is WatchFaceUploadState.Finishing
-    val caution = "A wrong file can break the face. The Haylou app can restore it."
+    val caution = "A wrong file can break the face; the Haylou app can restore it."
 
     val view = LocalView.current
     DisposableEffect(busy) {
@@ -328,109 +516,94 @@ private fun FaceUploadCard(
     }
 
     // An upload in progress or just finished stays in view even if the card was closed.
-    val inProgress = state.upload !is WatchFaceUploadState.Idle
+    val inProgress = upload !is WatchFaceUploadState.Idle
     SettingsCard(
-        "Upload a face",
+        "Watch face",
         note = caution,
         expanded = expanded || inProgress,
-        onToggle = if (inProgress) null else onToggle
+        onToggle = if (inProgress) null else onToggle,
+        icon = Icons.Rounded.Watch
     ) {
         if (chosen != null && !busy) {
-            InfoRow("File", chosen.name)
-            SettingsDivider()
-            InfoRow("Size", formatBytes(chosen.sizeBytes))
-            SettingsDivider()
-            InfoRow("Estimated time", formatDuration(Ls05Protocol.estimateWatchFaceUploadMs(chosen.sizeBytes, state.mtu)))
-            if (!chosen.name.endsWith(".bin", ignoreCase = true)) {
-                Text(
-                    "This is not a .bin file. The watch may reject it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WarnColor,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                )
+            val done = upload is WatchFaceUploadState.Done
+            InfoRow(
+                chosen.name,
+                "${formatBytes(chosen.sizeBytes)} · ${formatDuration(Ls05Protocol.estimateWatchFaceUploadMs(chosen.sizeBytes, state.mtu))}",
+                icon = Icons.Rounded.InsertDriveFile
+            )
+            // Once installed the watch has accepted it, so doubts about the file are moot.
+            if (!done && !chosen.name.endsWith(".bin", ignoreCase = true)) {
+                FaceNote("Not a .bin file. The watch may reject it.", WarnColor)
             }
-            if (!chosen.looksLikeFace) {
-                Text(
-                    "Doesn't look like an LS05 face.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WarnColor,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                )
+            if (!done && !chosen.looksLikeFace) {
+                FaceNote("Doesn't look like an LS05 face.", WarnColor)
             }
             SettingsDivider()
         }
         if (busy) {
             val progress = (upload as? WatchFaceUploadState.Sending)
                 ?.let { it.sentChunks / it.totalChunks.toFloat() }
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                 Text(
                     when (upload) {
-                        is WatchFaceUploadState.Sending -> "Sending… ${upload.sentChunks + 1} of ${upload.totalChunks} packets"
-                        is WatchFaceUploadState.Finishing -> "Waiting for the watch to finish"
-                        else -> "Waiting for the watch to accept the start"
+                        is WatchFaceUploadState.Sending -> "Sending ${upload.sentChunks + 1} of ${upload.totalChunks}"
+                        is WatchFaceUploadState.Finishing -> "Finishing"
+                        else -> "Waiting for the watch"
                     },
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(8.dp))
                 if (progress != null) {
-                    LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 } else {
-                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
             if (upload is WatchFaceUploadState.Sending) {
                 SettingsDivider()
-                ActionRow("Cancel", onClick = onCancel, showChevron = false)
+                ActionRow("Cancel", onClick = onCancel, showChevron = false, icon = Icons.Rounded.Close)
             }
         } else {
             when (upload) {
-                is WatchFaceUploadState.Done -> Text(
-                    "Watch face installed.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                )
-                is WatchFaceUploadState.Failed -> Text(
-                    "Not sent. ${upload.reason}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                )
+                is WatchFaceUploadState.Done -> {
+                    FaceNote("Watch face installed.", LocalSpotlight.current.text)
+                    SettingsDivider()
+                }
+                is WatchFaceUploadState.Failed -> {
+                    FaceNote("Not sent. ${upload.reason}", MaterialTheme.colorScheme.error)
+                    SettingsDivider()
+                }
                 else -> Unit
             }
-            if (upload is WatchFaceUploadState.Done || upload is WatchFaceUploadState.Failed) SettingsDivider()
-            ActionRow(
-                "Find faces on Amazfit Watch Faces", onClick = { onFindFaces(AMAZFIT_FACES_URL) },
-                subtitle = "amazfitwatchfaces.com, filtered to the Solar LS05"
-            )
-            SettingsDivider()
-            ActionRow(
-                "Find faces on WatchFaceBook", onClick = { onFindFaces(WATCHFACEBOOK_URL) },
-                subtitle = "watchfacebook.com"
-            )
-            SettingsDivider()
-            ActionRow("Choose file", onClick = onChooseFile, showChevron = false)
             if (chosen != null) {
-                SettingsDivider()
                 if (connected) {
                     val sentBefore = upload is WatchFaceUploadState.Done || upload is WatchFaceUploadState.Failed
                     ActionRow(
                         if (sentBefore) "Send again" else "Send to the watch",
-                        onClick = { confirming = true }, showChevron = false
+                        onClick = { confirming = true }, showChevron = false, icon = Icons.Rounded.Upload
                     )
                 } else {
-                    InfoRow("Status", "Connect to the watch to send")
+                    FaceNote("Connect to send", LocalSpotlight.current.muted)
                 }
+                SettingsDivider()
             }
-        }
-        if (state.uploadFrames.isNotEmpty()) {
+            ActionRow("Choose file", onClick = onChooseFile, showChevron = false, icon = Icons.Rounded.FolderOpen)
             SettingsDivider()
-            Text(
-                "Last frames from the watch:\n" + state.uploadFrames.joinToString("\n"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-            )
+            ActionRow("Faces on Amazfit", onClick = { onFindFaces(AMAZFIT_FACES_URL) }, icon = Icons.Rounded.Language)
+            SettingsDivider()
+            ActionRow("Faces on WatchFaceBook", onClick = { onFindFaces(WATCHFACEBOOK_URL) }, icon = Icons.Rounded.Language)
         }
     }
+}
+
+@Composable
+private fun FaceNote(text: String, color: Color) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = color,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+    )
 }
 
 private fun readFile(context: Context, uri: Uri): Pair<String, ByteArray> {
@@ -445,5 +618,5 @@ private fun readFile(context: Context, uri: Uri): Pair<String, ByteArray> {
     return name to bytes
 }
 
-/** Below this the hero says the battery is low. */
+/** Below this the ring turns red and the hero says the battery is low. */
 private const val LOW_BATTERY = 20

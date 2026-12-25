@@ -54,6 +54,8 @@ fun SettingsCard(
     expanded: Boolean = true,
     onToggle: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /** Leading icon of a collapsible group's title row. */
+    icon: ImageVector? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val noteText: @Composable (Modifier) -> Unit = { at ->
@@ -89,6 +91,7 @@ fun SettingsCard(
                             .padding(start = 20.dp, end = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        RowIcon(icon)
                         SectionTitle(title, modifier = Modifier.weight(1f))
                         Icon(
                             Icons.Rounded.KeyboardArrowDown,
@@ -133,9 +136,9 @@ fun SettingsDivider() {
 }
 
 @Composable
-private fun RowIcon(icon: ImageVector?) {
+private fun RowIcon(icon: ImageVector?, tint: Color = LocalSpotlight.current.accentInk) {
     if (icon == null) return
-    IconChip(icon, color = LocalSpotlight.current.accentInk)
+    IconChip(icon, color = tint)
     Spacer(Modifier.width(12.dp))
 }
 
@@ -257,7 +260,8 @@ fun ActionRow(
     subtitle: String? = null,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
     showChevron: Boolean = true,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    iconTint: Color = LocalSpotlight.current.accentInk
 ) {
     Row(
         modifier = modifier
@@ -267,7 +271,7 @@ fun ActionRow(
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RowIcon(icon)
+        RowIcon(icon, iconTint)
         RowTexts(title, subtitle, Modifier.weight(1f), titleColor)
         if (showChevron) {
             Icon(
