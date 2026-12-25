@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
@@ -29,12 +28,9 @@ fun WatchIllustration(modifier: Modifier = Modifier, size: Dp = 180.dp) {
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
             val unit = this.size.minDimension
-            fun block(color: Color, x: Float, y: Float, w: Float, h: Float, r: Float) =
-                drawRoundRect(color, Offset(unit * x, unit * y), Size(unit * w, unit * h), CornerRadius(unit * r))
-
             drawCircle(spot.card, radius = unit / 2)
-            block(spot.tile, 0.36f, 0.05f, 0.28f, 0.90f, 0.09f)
-            listOf(0.35f, 0.57f).forEach { y -> block(face.navMuted, 0.76f, y, 0.06f, 0.08f, 0.02f) }
+            drawRoundRect(spot.tile, Offset(unit * 0.36f, unit * 0.05f), Size(unit * 0.28f, unit * 0.9f), CornerRadius(unit * 0.09f))
+            drawCircle(face.navMuted, radius = unit * 0.036f, center = Offset(unit * 0.772f, unit / 2))
             drawCircle(face.tile, radius = unit * 0.29f)
             drawCircle(spot.navBar, radius = unit * 0.28f)
             drawCircle(face.ground, radius = unit * 0.245f)

@@ -369,12 +369,7 @@ private fun WatchDrawing(now: Long) {
                 }
             }
             val case = 82.dp.toPx()
-            listOf(-28.dp, 28.dp).forEach { y ->
-                drawRoundRect(
-                    face.navMuted, Offset(center.x + case - 10.dp.toPx(), center.y + y.toPx() - 10.dp.toPx()),
-                    Size(16.dp.toPx(), 20.dp.toPx()), CornerRadius(5.dp.toPx())
-                )
-            }
+            drawCircle(face.navMuted, 10.dp.toPx(), Offset(center.x + case - 5.dp.toPx(), center.y))
             drawCircle(Brush.linearGradient(listOf(face.navMuted, face.tile, face.navMuted)), case)
             drawCircle(face.navBar, case - 4.dp.toPx())
             drawCircle(face.ground, case - 11.dp.toPx())
