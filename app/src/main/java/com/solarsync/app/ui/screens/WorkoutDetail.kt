@@ -14,7 +14,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +37,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.domain.MAX_VALID_BPM
@@ -46,7 +52,7 @@ import com.solarsync.app.domain.Split
 import com.solarsync.app.domain.TrackPoint
 import com.solarsync.app.domain.WorkoutSummary
 import com.solarsync.app.domain.averageBpm
-import com.solarsync.app.domain.compactDuration
+import com.solarsync.app.domain.durationText
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.domain.lineChartDescription
 import com.solarsync.app.domain.paceText
@@ -56,7 +62,7 @@ import com.solarsync.app.domain.trackDistanceMeters
 import com.solarsync.app.domain.trackSplits
 import com.solarsync.app.ui.clockFormat
 import com.solarsync.app.ui.components.*
-import com.solarsync.app.ui.theme.HeartColor
+import com.solarsync.app.ui.theme.dimmedBar
 import com.solarsync.app.ui.theme.LocalSpotlight
 import java.time.LocalDate
 import java.util.Locale
@@ -74,57 +80,117 @@ fun WorkoutDetailContent(
     onDelete: (() -> Unit)? = null,
     onRename: ((String) -> Unit)? = null
 ) {
+    val spot = LocalSpotlight.current
     val stats = summary.stats
     val hr = remember(summary.heartRates) { summary.heartRates.filter { it.bpm in MIN_VALID_BPM..MAX_VALID_BPM } }
     val meters = remember(track) { trackDistanceMeters(track) }
     val splits = remember(track) { trackSplits(track) }
-    val duration = if (stats.inProgress) "Live" else compactDuration(stats.durationMin)
-    val avgHr = stats.avgHr?.let { "$it bpm" } ?: "--"
-    val maxHr = stats.maxHr?.let { "$it bpm" } ?: "--"
+    val duration = if (stats.inProgress) "Live" else durationText(stats.durationMin)
+    // GPS time, like the splits: waiting before the first fix or after the last one doesn't count.
+    val pace = if (meters > 0) paceText((track.last().timestamp - track.first().timestamp) / 1000, meters) else "--"
+    val figures = listOfNotNull(
+        // Without a route the time is the hero's figure.
+        if (meters > 0) "Time" to duration else null,
+        if (pace != "--") "Pace" to pace else null,
+        stats.avgHr?.let { "Avg bpm" to "$it" },
+        stats.maxHr?.let { "Max bpm" to "$it" },
+        if (stats.steps > 0) "Steps" to formatCount(stats.steps) else null
+    )
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         DetailHeader(summary, today, onDelete, onRename)
         if (meters > 0) {
-            SpotHero(label = "Distance", value = String.format(Locale.ENGLISH, "%.2f", meters / 1000), unit = "km") {
-                HeroFigures(
-                    listOf(
-                        "Time" to duration,
-                        // GPS time, like the splits: waiting before the first fix or after the last one doesn't count.
-                        "Avg pace" to paceText((track.last().timestamp - track.first().timestamp) / 1000, meters),
-                        "Avg HR" to avgHr
-                    )
+            RoutePanel(track, hr, meters)
+            Row(Modifier.padding(start = 4.dp).semantics(mergeDescendants = true) {}) {
+                FitText(
+                    String.format(Locale.ENGLISH, "%.2f", meters / 1000),
+                    style = SpotType.display,
+                    color = spot.text,
+                    modifier = Modifier.weight(1f, fill = false).alignByBaseline()
                 )
+                Spacer(Modifier.width(6.dp))
+                Text("km", style = SpotType.value, color = spot.muted, modifier = Modifier.alignByBaseline())
             }
-            SpotStats(listOf("Max HR" to maxHr, "Steps" to formatCount(stats.steps)))
-            RouteCard(track, hr, meters)
         } else {
-            SpotHero(label = "Time", value = duration) {
-                HeroFigures(listOf("Avg HR" to avgHr, "Max HR" to maxHr, "Steps" to formatCount(stats.steps)))
-            }
+            HeartPanel(summary, hr, duration)
         }
+        FigureTable(figures)
         if (splits.isNotEmpty()) SplitsCard(splits, hr)
-        SpotCard("Heart rate", Modifier.fillMaxWidth()) {
-            if (hr.size >= 2) {
-                val end = summary.workout.endTime ?: hr.last().timestamp
-                val values = remember(hr) { hr.map { it.bpm.toFloat() } }
-                LineAreaChart(
-                    data = values,
-                    description = lineChartDescription("Heart rate during workout", values, "bpm"),
-                    color = HeartColor,
-                    height = 160.dp,
-                    xLabels = listOf(
-                        formatTime(hr.first().timestamp, clockFormat()),
-                        formatTime(end, clockFormat())
-                    )
-                )
-            } else {
-                Text("No heart rate saved", style = SpotType.label, color = LocalSpotlight.current.muted)
-            }
+        // Without a route the curve is already the hero.
+        if (meters > 0) {
+            SpotCard("Heart rate", Modifier.fillMaxWidth()) { HeartCurve(summary, hr, 160.dp) }
         }
         if (onShareGpx != null && track.isNotEmpty() && summary.workout.endTime != null) {
-            OutlinedButton(onClick = onShareGpx, modifier = Modifier.fillMaxWidth()) {
+            FilledTonalButton(
+                onClick = onShareGpx,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = spot.tile, contentColor = spot.text)
+            ) {
                 Icon(Icons.Rounded.Share, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Export GPX")
+                Text("Export GPX", style = SpotType.strong.copy(fontSize = 15.sp))
+            }
+        }
+    }
+}
+
+private val PanelShape = RoundedCornerShape(32.dp)
+
+@Composable
+private fun HeartCurve(summary: WorkoutSummary, hr: List<HeartRateEntity>, height: Dp) {
+    val spot = LocalSpotlight.current
+    if (hr.size < 2) {
+        Text("No heart rate saved", style = SpotType.label, color = spot.muted)
+        return
+    }
+    val end = summary.workout.endTime ?: hr.last().timestamp
+    val values = remember(hr) { hr.map { it.bpm.toFloat() } }
+    LineAreaChart(
+        data = values,
+        description = lineChartDescription("Heart rate during workout", values, "bpm"),
+        color = spot.heart,
+        height = height,
+        xLabels = listOf(formatTime(hr.first().timestamp, clockFormat()), formatTime(end, clockFormat()))
+    )
+}
+
+/** The hero of a workout without a route: how long it took over how the heart did. */
+@Composable
+private fun HeartPanel(summary: WorkoutSummary, hr: List<HeartRateEntity>, duration: String) {
+    val spot = LocalSpotlight.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(PanelShape)
+            .background(if (hr.size >= 2) spot.heartCard else spot.card)
+            .padding(start = 22.dp, end = 18.dp, top = 20.dp, bottom = 18.dp)
+    ) {
+        FitText(
+            duration,
+            style = SpotType.display.copy(fontSize = 80.sp, lineHeight = 88.sp),
+            color = spot.text,
+            modifier = Modifier.semantics { contentDescription = "Time $duration" }
+        )
+        Spacer(Modifier.height(14.dp))
+        HeartCurve(summary, hr, 190.dp)
+    }
+}
+
+/** Plain figures on the ground, ruled into rows. */
+@Composable
+private fun FigureTable(figures: List<Pair<String, String>>) {
+    val spot = LocalSpotlight.current
+    val columns = if (LocalDensity.current.fontScale > 1.3f) 2 else 3
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        figures.chunked(columns).forEach { row ->
+            HorizontalDivider(color = spot.tile)
+            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                row.forEach { (label, value) ->
+                    Column(Modifier.weight(1f).padding(end = 8.dp).semantics(mergeDescendants = true) {}) {
+                        Text(label, style = SpotType.foot, color = spot.muted)
+                        FitText(value, style = SpotType.value.copy(fontSize = 22.sp, lineHeight = 28.sp), color = spot.text)
+                    }
+                }
+                if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
             }
         }
     }
@@ -191,9 +257,9 @@ private fun DetailHeader(summary: WorkoutSummary, today: LocalDate, onDelete: ((
 /** Steps between the coolest and the hottest route colour. */
 private const val ROUTE_SHADES = 8
 
-/** The GPS track as a line, north up: violet at the lowest heart rate, red at the highest. */
+/** The GPS track as a line, north up: violet at the lowest heart rate, red at the highest. Green starts, the ring ends. */
 @Composable
-private fun RouteCard(track: List<TrackPoint>, hr: List<HeartRateEntity>, meters: Double) {
+private fun RoutePanel(track: List<TrackPoint>, hr: List<HeartRateEntity>, meters: Double) {
     val spot = LocalSpotlight.current
     val shape = remember(track) { routeShape(track) }
     val bpm = remember(track, hr) { trackBpm(track, hr) }
@@ -201,21 +267,22 @@ private fun RouteCard(track: List<TrackPoint>, hr: List<HeartRateEntity>, meters
     val high = bpm.filterNotNull().maxOrNull()
     val km = String.format(Locale.ENGLISH, "%.2f km", meters / 1000)
     val byHeart = if (low != null && high != null && low < high) ", coloured by heart rate from $low to $high bpm" else ""
-    SpotCard("Route", Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().clip(PanelShape).background(spot.card)) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(220.dp)
+                .height(312.dp)
                 .semantics { contentDescription = "Route of $km$byHeart" }
                 .drawWithCache {
-                    val inset = 10.dp.toPx()
+                    val inset = 30.dp.toPx()
+                    val foot = 24.dp.toPx() // room for the heart-rate scale
                     val left = shape.minOf { it.first }
                     val top = shape.minOf { it.second }
                     val wide = shape.maxOf { it.first } - left
                     val tall = shape.maxOf { it.second } - top
-                    val scale = min((size.width - 2 * inset) / max(wide, 1f), (size.height - 2 * inset) / max(tall, 1f))
+                    val scale = min((size.width - 2 * inset) / max(wide, 1f), (size.height - 2 * inset - foot) / max(tall, 1f))
                     val at = shape.map { (x, y) ->
-                        Offset(size.width / 2 + (x - left - wide / 2) * scale, size.height / 2 + (y - top - tall / 2) * scale)
+                        Offset(size.width / 2 + (x - left - wide / 2) * scale, (size.height - foot) / 2 + (y - top - tall / 2) * scale)
                     }
                     // One path per stretch of the same shade, so a long track is still a few draws.
                     val shades = bpm.map { b ->
@@ -230,26 +297,40 @@ private fun RouteCard(track: List<TrackPoint>, hr: List<HeartRateEntity>, meters
                         }
                         runs.last().second.lineTo(at[i].x, at[i].y)
                     }
-                    val line = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    val dot = 6.dp.toPx()
-                    val ring = Stroke(3.dp.toPx())
+                    val line = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    val dot = 8.dp.toPx()
+                    val ring = Stroke(4.dp.toPx())
+                    val cell = 36.dp.toPx()
+                    val hair = 1.dp.toPx()
                     onDrawBehind {
+                        // A faint grid, centred, to give the line a ground.
+                        var x = size.width / 2 % cell
+                        while (x < size.width) {
+                            drawLine(spot.tile, Offset(x, 0f), Offset(x, size.height), hair)
+                            x += cell
+                        }
+                        var y = size.height / 2 % cell
+                        while (y < size.height) {
+                            drawLine(spot.tile, Offset(0f, y), Offset(size.width, y), hair)
+                            y += cell
+                        }
                         runs.forEach { (color, path) -> drawPath(path, color, style = line) }
-                        drawCircle(spot.text, dot, at.last())
-                        drawCircle(spot.card, dot, at.first())
-                        drawCircle(spot.text, dot, at.first(), style = ring)
+                        drawCircle(spot.card, dot, at.last())
+                        drawCircle(spot.text, dot, at.last(), style = ring)
+                        drawCircle(spot.live, dot, at.first())
                     }
                 }
         )
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
-            Text("○ Start   ● Finish", style = SpotType.foot, color = spot.muted, modifier = Modifier.weight(1f))
-            if (byHeart.isNotEmpty()) {
+        if (byHeart.isNotEmpty()) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp).clearAndSetSemantics {},
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text("$low", style = SpotType.foot, color = spot.muted)
                 Box(
                     Modifier
-                        .padding(horizontal = 6.dp)
-                        .size(width = 56.dp, height = 6.dp)
+                        .padding(horizontal = 8.dp)
+                        .size(width = 96.dp, height = 6.dp)
                         .clip(CircleShape)
                         .background(Brush.horizontalGradient(listOf(spot.light, spot.heart)))
                 )
@@ -259,36 +340,57 @@ private fun RouteCard(track: List<TrackPoint>, hr: List<HeartRateEntity>, meters
     }
 }
 
-/** Pace and heart rate per kilometre; the longest bar is the fastest one. */
+/** Pace and heart rate per kilometre in fixed columns; the longest bar is the fastest one. */
 @Composable
 private fun SplitsCard(splits: List<Split>, hr: List<HeartRateEntity>) {
     val spot = LocalSpotlight.current
     val speeds = remember(splits) { splits.map { (it.meters / it.seconds.coerceAtLeast(1)).toFloat() } }
     val fastest = speeds.max()
-    SpotCard("Splits per km", Modifier.fillMaxWidth()) {
+    val slow = dimmedBar(spot.muted, spot.card, spot.text)
+    val large = LocalDensity.current.fontScale > 1.3f
+    // Column widths that grow with the text. Not sp.toDp(): Android scales large sp sizes less than small ones.
+    val scale = LocalDensity.current.fontScale
+    val nameWidth = 36.dp * scale
+    val paceWidth = 44.dp * scale
+    val bpmWidth = 30.dp * scale
+    SpotCard(
+        "Splits",
+        Modifier.fillMaxWidth(),
+        trailing = {
+            // The units, once, over their columns.
+            Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("/km", style = SpotType.foot, color = spot.muted, textAlign = TextAlign.End, modifier = Modifier.width(paceWidth))
+                Text("bpm", style = SpotType.foot, color = spot.muted, textAlign = TextAlign.End, modifier = Modifier.width(bpmWidth))
+            }
+        }
+    ) {
         splits.forEachIndexed { i, split ->
             val pace = paceText(split.seconds, split.meters)
             val bpm = remember(split, hr) { averageBpm(hr, split.startMs, split.endMs) }
             val name = if (split.meters < 1000) String.format(Locale.ENGLISH, "%.2f", split.meters / 1000) else "${split.km}"
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 5.dp).clearAndSetSemantics {
-                    contentDescription = (if (split.meters < 1000) "Last $name km" else "Kilometre $name") + ", $pace" + (bpm?.let { ", $it bpm" } ?: "")
-                },
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(name, style = SpotType.label, color = spot.muted, maxLines = 1, modifier = Modifier.widthIn(min = 34.dp))
-                Box(Modifier.weight(1f)) {
+            val bar: @Composable (Modifier) -> Unit = { at ->
+                Box(at) {
                     Box(
                         Modifier
                             .fillMaxWidth(speeds[i] / fastest)
-                            .height(8.dp)
+                            .height(10.dp)
                             .clip(CircleShape)
-                            .background(if (speeds[i] == fastest) spot.accentInk else spot.muted)
+                            .background(if (speeds[i] == fastest) spot.accentInk else slow)
                     )
                 }
-                Text(pace, style = SpotType.strong, color = spot.text, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.widthIn(min = 72.dp))
-                Text(bpm?.let { "$it bpm" } ?: "--", style = SpotType.label, color = spot.muted, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.widthIn(min = 60.dp))
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 6.dp).clearAndSetSemantics {
+                    contentDescription = (if (split.meters < 1000) "Last $name km" else "Kilometre $name") + ", $pace" + (bpm?.let { ", $it bpm" } ?: "")
+                }
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, style = SpotType.label, color = spot.muted, maxLines = 1, modifier = Modifier.width(nameWidth))
+                    if (large) Spacer(Modifier.weight(1f)) else bar(Modifier.weight(1f))
+                    Text(pace.removeSuffix(" /km"), style = SpotType.strong.copy(fontSize = 16.sp), color = spot.text, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(paceWidth))
+                    Text(bpm?.let { "$it" } ?: "--", style = SpotType.label, color = spot.muted, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(bpmWidth))
+                }
+                if (large) bar(Modifier.fillMaxWidth().padding(top = 4.dp))
             }
         }
     }

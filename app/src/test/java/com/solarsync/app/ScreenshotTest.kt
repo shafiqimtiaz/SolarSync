@@ -549,7 +549,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1080dp-xxhdpi")
     fun workouts() = capture("workouts") {
         Framed(Routes.WORKOUTS) {
             WorkoutsContent(
@@ -574,14 +574,15 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
     fun workoutsLight() = capture("workouts_light", themeMode = ThemeMode.LIGHT) {
         val kinds = listOf(0x08 to "Climbing", 0x0A to "Basketball", 0x0B to "Football", 0x12 to "Spinning", 0x13 to "Yoga", 0x16 to "Gymnastics", 0x17 to "Rowing", 0x19 to "Integrated training")
         val run = fakeWorkouts().first()
         Framed(Routes.WORKOUTS) {
             WorkoutsContent(
                 workouts = kinds.mapIndexed { i, (kind, name) -> run.copy(workout = run.workout.copy(id = i.toLong(), sportKind = kind, sportName = name)) },
-                onBack = {}, today = today
+                onBack = {}, today = today, onStartLive = {}, kmAlert = false,
+                walks = listOf(com.solarsync.app.domain.WalkCandidate(millis(17, 0), 2640))
             )
         }
     }
@@ -589,6 +590,24 @@ class ScreenshotTest {
     @Test
     fun workoutsEmpty() = capture("workouts_empty") {
         Framed(Routes.WORKOUTS) { WorkoutsContent(workouts = emptyList(), onBack = {}, today = today, onStartLive = {}) }
+    }
+
+    @Test
+    fun workoutsEmptyLight() = capture("workouts_empty_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.WORKOUTS) {
+            WorkoutsContent(workouts = emptyList(), onBack = {}, today = today, onStartLive = {}, permissionDenied = true)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1350dp-xxhdpi")
+    fun workoutsFontScale15() = capture("workouts_font_1_5", fontScale = 1.5f) {
+        Framed(Routes.WORKOUTS) {
+            WorkoutsContent(
+                workouts = fakeWorkouts(), onBack = {}, today = today, onStartLive = {},
+                walks = listOf(com.solarsync.app.domain.WalkCandidate(millis(17, 0), 2640))
+            )
+        }
     }
 
     /** A loop of about 5.4 km through a wiggly park path, one fix every 6 s, faster in the middle. */
@@ -600,26 +619,35 @@ class ScreenshotTest {
 
     @Composable
     private fun Detail(summary: WorkoutSummary, track: List<com.solarsync.app.domain.TrackPoint> = emptyList()) =
-        Box(modifier = Modifier.background(MaterialTheme.colorScheme.surface).padding(20.dp)) {
+        Box(modifier = Modifier.background(MaterialTheme.colorScheme.surface).padding(18.dp)) {
             WorkoutDetailContent(summary, today, track = track, onShareGpx = {}, onDelete = {}, onRename = {})
         }
 
     @Test
+    @Config(qualifiers = "w411dp-h550dp-xxhdpi")
     fun workoutDetail() = capture("workout_detail") { Detail(fakeWorkouts().first()) }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h550dp-xxhdpi")
+    fun workoutDetailLight() = capture("workout_detail_light", themeMode = ThemeMode.LIGHT) { Detail(fakeWorkouts().first()) }
+
+    @Test
+    @Config(qualifiers = "w411dp-h620dp-xxhdpi")
+    fun workoutDetailFontScale15() = capture("workout_detail_font_1_5", fontScale = 1.5f) { Detail(fakeWorkouts().first()) }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1270dp-xxhdpi")
     fun workoutDetailRoute() = capture("workout_detail_route") { fakeWorkouts().first().let { Detail(it, fakeTrack(it.workout)) } }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1270dp-xxhdpi")
     fun workoutDetailRouteLight() = capture("workout_detail_route_light", themeMode = ThemeMode.LIGHT, accent = Accent.GRAPE) {
         fakeWorkouts().first().let { Detail(it, fakeTrack(it.workout)) }
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1450dp-xxhdpi")
-    fun workoutDetailFontScale15() = capture("workout_detail_font_1_5", fontScale = 1.5f) {
+    @Config(qualifiers = "w411dp-h1570dp-xxhdpi")
+    fun workoutDetailRouteFontScale15() = capture("workout_detail_route_font_1_5", fontScale = 1.5f) {
         fakeWorkouts().first().let { Detail(it, fakeTrack(it.workout)) }
     }
 
@@ -1179,7 +1207,9 @@ class ScreenshotTest {
         WorkoutsContent(
             workouts = emptyList(),
             onBack = {},
-            activeStartMs = System.currentTimeMillis() - 1_260_000,
+            today = today,
+            clock = { millis(14, 21) },
+            activeStartMs = millis(14, 0),
             activeDistanceMeters = 2_340.0,
             activeHeartRate = 112,
             onStartLive = {},
