@@ -2,13 +2,6 @@ package com.solarsync.app.domain
 
 import com.solarsync.app.data.entity.HeartRateEntity
 import java.time.LocalDate
-import kotlin.math.roundToInt
-
-/** How many of [segments] blocks a meter fills for [value] of [goal]: at least one once there is any progress. */
-fun filledSegments(value: Int, goal: Int, segments: Int): Int {
-    if (value <= 0 || goal <= 0) return 0
-    return (value.toFloat() / goal * segments).roundToInt().coerceIn(1, segments)
-}
 
 /** The decoded night that ended on [date], the morning that belongs to that day. */
 fun nightEndingOn(nights: List<SleepNight>, date: LocalDate): SleepNight? = nights.lastOrNull { it.date == date }

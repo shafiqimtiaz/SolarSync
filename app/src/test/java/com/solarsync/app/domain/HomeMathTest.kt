@@ -13,14 +13,6 @@ class HomeMathTest {
     private fun at(h: Int, m: Int) = day.atTime(h, m).toInstant(zone).toEpochMilli()
 
     @Test
-    fun segmentsShowAnyProgressAndCapAtFull() {
-        assertEquals(0, filledSegments(0, 480, 10))
-        assertEquals(1, filledSegments(5, 480, 10))
-        assertEquals(4, filledSegments(188, 480, 10))
-        assertEquals(40, filledSegments(30000, 20000, 40))
-    }
-
-    @Test
     fun nightIsTheOneEndingThatMorning() {
         val night = SleepNight(day, at(1, 30) - 86_400_000L, at(4, 38), emptyList(), 0, 0, 0, 0)
         assertEquals(night, nightEndingOn(listOf(night), day))

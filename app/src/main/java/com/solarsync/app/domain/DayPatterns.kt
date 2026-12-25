@@ -64,68 +64,6 @@ fun offPatternDays(
     }
 }
 
-/**
- * A short recap of the 7 days up to [today] in plain words: steps against the week before, goal days and the
- * best day, sleep against the goal and the sleep debt, how steady bedtimes were, and any day that stood out.
- */
-fun weeklyStory(
-    steps: Map<LocalDate, Int>,
-    nights: List<SleepNight>,
-    today: LocalDate,
-    stepGoal: Int,
-    sleepGoalMin: Int = SLEEP_GOAL_MIN,
-    zone: ZoneId = ZoneId.systemDefault()
-): List<String> {
-    val week = (0..6).map { today.minusDays(it.toLong()) }
-    val before = (7..13).map { today.minusDays(it.toLong()) }
-    val weekSteps = week.mapNotNull { d -> steps[d]?.takeIf { it > 0 }?.let { d to it } }
-    val beforeSteps = before.sumOf { steps[it] ?: 0 }
-    val lines = ArrayList<String>()
-
-    if (weekSteps.isEmpty()) {
-        lines += "No steps were recorded this week."
-    } else {
-        val total = weekSteps.sumOf { it.second }
-        val change = if (beforeSteps > 0) ((total - beforeSteps) * 100.0 / beforeSteps).roundToInt() else null
-        lines += "You walked ${formatCount(total)} steps" + when {
-            change == null -> "."
-            abs(change) < 5 -> ", about the same as the week before."
-            change > 0 -> ", $change% more than the week before."
-            else -> ", ${-change}% fewer than the week before."
-        }
-        val goalDays = weekSteps.count { it.second >= stepGoal }
-        val (bestDay, bestSteps) = weekSteps.maxBy { it.second }
-        lines += "You reached your step goal on $goalDays of 7 days, and ${dayName(bestDay, today)} was your best day " +
-            "with ${formatCount(bestSteps)}."
-    }
-
-    val debt = sleepDebt(nights, today, sleepGoalMin)
-    if (debt.nights == 0) {
-        lines += "No sleep was recorded this week."
-    } else {
-        val recorded = nights.groupBy { it.date }.filterKeys { it in week }.values.map { n -> n.maxOf { it.asleepMin } }
-        val avg = recorded.average().roundToInt()
-        lines += "You slept ${hm(avg)} a night on average" + when {
-            avg >= sleepGoalMin -> ", meeting your ${compactDuration(sleepGoalMin)} goal."
-            else -> ", ${hm(sleepGoalMin - avg)} under your ${compactDuration(sleepGoalMin)} goal, for ${hm(debt.debtMin)} of sleep debt."
-        }
-        bodyClock(nights, today, sleepGoalMin, days = 7, zone = zone)?.let { clock ->
-            lines += when {
-                clock.driftMin <= 30 -> "Your sleep timing was steady, within about ${clock.driftMin} minutes night to night."
-                else -> "Your sleep timing moved around by about ${hm(clock.driftMin)} from night to night."
-            }
-        }
-    }
-
-    val odd = offPatternDays(steps, nights, today, zone = zone)
-    when (odd.size) {
-        0 -> {}
-        1 -> lines += "${dayName(odd[0].date, today).replaceFirstChar { it.uppercase() }} stood out: ${odd[0].reasons.first()}."
-        else -> lines += "${odd.size} days stood out from your usual pattern; see Off-pattern days below."
-    }
-    return lines
-}
-
 /** The longest run of hours with almost no steps, as [hours] starting at [startHour]. */
 data class SittingStreak(val startHour: Int, val hours: Int)
 

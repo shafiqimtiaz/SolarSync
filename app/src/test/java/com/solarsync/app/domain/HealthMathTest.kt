@@ -332,13 +332,4 @@ class HealthMathTest {
         assertNull(insight.resting)
         assertTrue(insight.notes.isEmpty())
     }
-
-    @Test
-    fun weekChangeNeedsBothWeeks() {
-        assertEquals("+1,030 vs week before", weekChangeText(1_330, 300))
-        assertEquals("−3 vs week before", weekChangeText(57, 60))
-        assertEquals("Same as week before", weekChangeText(57, 57))
-        assertNull(weekChangeText(57, null))
-        assertNull(weekChangeText(null, 57))
-    }
 }

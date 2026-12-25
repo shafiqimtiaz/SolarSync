@@ -62,14 +62,12 @@ import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.WorkoutEntity
 import com.solarsync.app.domain.SLEEP_GOAL_MIN
 import com.solarsync.app.domain.SleepNight
-import com.solarsync.app.domain.SleepStage
 import com.solarsync.app.domain.barChartDescription
 import com.solarsync.app.domain.caloriesKcal
 import com.solarsync.app.domain.compactDuration
 import com.solarsync.app.domain.stageBlocks
 import com.solarsync.app.domain.distanceText
 import com.solarsync.app.domain.durationText
-import com.solarsync.app.domain.filledSegments
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.domain.goalProgress
 import com.solarsync.app.domain.greeting

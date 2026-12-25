@@ -33,24 +33,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
-/** A screen's opening figure: Spotlight's accent hero with its small figures underneath. */
-@Composable
-fun HeadlineMetricCard(
-    label: String,
-    value: String,
-    unit: String,
-    modifier: Modifier = Modifier,
-    chip: String? = null,
-    sub: String? = null,
-    secondary: List<Pair<String, String>> = emptyList(),
-    extra: @Composable ColumnScope.() -> Unit = {}
-) {
-    SpotHero(label = label, value = value, unit = unit, chip = chip, sub = sub, modifier = modifier) {
-        extra()
-        HeroFigures(secondary)
-    }
-}
-
 @Composable
 fun ChartCard(
     title: String,

@@ -22,13 +22,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -223,21 +220,6 @@ fun SpotValue(value: String, unit: String? = null, modifier: Modifier = Modifier
         if (!unit.isNullOrEmpty()) {
             Spacer(Modifier.width(4.dp))
             Text(unit, style = SpotType.label, color = spot.muted, maxLines = 1, modifier = Modifier.alignByBaseline())
-        }
-    }
-}
-
-/** Small figures as a row of graphite cards, e.g. Max / Min / Readings under a hero. */
-@Composable
-fun SpotStats(stats: List<Pair<String, String>>, modifier: Modifier = Modifier) {
-    if (stats.isEmpty()) return
-    val spot = LocalSpotlight.current
-    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        stats.forEach { (title, v) ->
-            SpotCard(title, Modifier.weight(1f).fillMaxHeight().heightIn(min = 86.dp)) {
-                Spacer(Modifier.weight(1f))
-                FitText(v, style = SpotType.value.copy(fontSize = 24.sp, lineHeight = 30.sp), color = spot.text)
-            }
         }
     }
 }

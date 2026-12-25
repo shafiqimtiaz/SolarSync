@@ -25,7 +25,7 @@ No account, no ads, no tracking.
 - **Well-being score**: sleep, steps and resting heart rate in one number, with what pulled it up or down
 - **Sleep**: stages, efficiency, sleep debt and a suggested bedtime
 - **Heart rate**: live readings, zones, resting rate, and day, week and month views
-- **Trends**: your week in plain words, unusual days, and when you usually move
+- **Trends**: your week against the one before, unusual days, and when you usually move
 
 **Train with the phone and watch together**
 - Outdoor workouts with the phone's GPS and the watch's heart rate
