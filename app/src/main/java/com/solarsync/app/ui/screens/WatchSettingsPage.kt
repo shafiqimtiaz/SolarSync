@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,18 +35,19 @@ internal fun WatchDisplayCard(state: SettingsState, actions: SettingsActions, on
         "Display",
         trailing = if (state.watchIsLs05) ({ WatchSyncPill(state.watchConnected, state.watchAcks) }) else null
     ) {
-        SwitchRow("24-hour time", state.is24h, actions::setIs24h)
+        SwitchRow("24-hour time", state.is24h, actions::setIs24h, icon = Icons.Rounded.Schedule)
         AckNote(watchAck(state, WatchSetting.DISPLAY))
         SettingsDivider()
         ActionRow(
-            "Watch language", onClick = onPickLanguage,
-            subtitle = Ls05Language.NAMES.firstOrNull { it.first == state.watchLanguage }?.second ?: "Same as the phone"
+            "Language", onClick = onPickLanguage,
+            value = Ls05Language.NAMES.firstOrNull { it.first == state.watchLanguage }?.second ?: "Phone's",
+            icon = Icons.Rounded.Language
         )
         SettingsDivider()
-        SwitchRow("Raise to wake", state.liftWrist, actions::setLiftWrist)
+        SwitchRow("Raise to wake", state.liftWrist, actions::setLiftWrist, icon = Icons.Rounded.FrontHand)
         SettingsDivider()
         ChoiceRow(
-            title = "Screen on time",
+            title = "Screen on time", icon = Icons.Rounded.Timer,
             options = listOf(5 to "5 s", 10 to "10 s", 15 to "15 s"),
             selected = state.screenTimeoutSec,
             onSelect = actions::setScreenTimeout
@@ -56,7 +60,7 @@ internal fun WatchDisplayCard(state: SettingsState, actions: SettingsActions, on
 internal fun WatchHeartCard(state: SettingsState, actions: SettingsActions) {
     SettingsCard("Heart rate") {
         SwitchRow(
-            "Continuous monitoring", state.hrMonitoring, actions::setHrMonitoring,
+            "Continuous monitoring", state.hrMonitoring, actions::setHrMonitoring, icon = Icons.Rounded.MonitorHeart
         )
         AckNote(watchAck(state, WatchSetting.HEART_RATE))
         SettingsDivider()
@@ -65,6 +69,7 @@ internal fun WatchHeartCard(state: SettingsState, actions: SettingsActions) {
             if (state.hrHighAlert > 0) "${state.hrHighAlert} bpm" else "Off",
             onMinus = { actions.setHrHighAlert(if (state.hrHighAlert <= 105) 0 else state.hrHighAlert - 5) },
             onPlus = { actions.setHrHighAlert(if (state.hrHighAlert == 0) 150 else minOf(220, state.hrHighAlert + 5)) },
+            icon = Icons.Rounded.ArrowUpward,
             canPlus = state.hrHighAlert < 220
         )
         SettingsDivider()
@@ -73,6 +78,7 @@ internal fun WatchHeartCard(state: SettingsState, actions: SettingsActions) {
             if (state.hrLowAlert > 0) "${state.hrLowAlert} bpm" else "Off",
             onMinus = { actions.setHrLowAlert(if (state.hrLowAlert <= 45) 0 else state.hrLowAlert - 5) },
             onPlus = { actions.setHrLowAlert(if (state.hrLowAlert == 0) 50 else minOf(100, state.hrLowAlert + 5)) },
+            icon = Icons.Rounded.ArrowDownward,
             canPlus = state.hrLowAlert < 100
         )
         AckNote(watchAck(state, WatchSetting.PROFILE))
@@ -81,11 +87,11 @@ internal fun WatchHeartCard(state: SettingsState, actions: SettingsActions) {
 
 @Composable
 internal fun WatchRemindersCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Reminders and alerts") {
+    SettingsCard("Alerts") {
         SedentaryRows(state, actions)
         AckNote(watchAck(state, WatchSetting.SEDENTARY), "Not confirmed. This phone reminds you instead.")
         SettingsDivider()
-        SwitchRow("Phone disconnect alert", state.lostWarning, actions::setLostWarning)
+        SwitchRow("Phone disconnected", state.lostWarning, actions::setLostWarning, icon = Icons.Rounded.BluetoothDisabled)
         AckNote(watchAck(state, WatchSetting.PROFILE))
     }
 }
@@ -109,7 +115,7 @@ internal fun WatchSyncPill(connected: Boolean, acks: Map<WatchSetting, AckState>
             .padding(start = 12.dp)
             .clip(CircleShape)
             .background(bg)
-            .padding(horizontal = if (sync.tone == SyncTone.OK) 12.dp else 0.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }
 
@@ -144,19 +150,11 @@ internal fun watchSyncSummary(connected: Boolean, acks: Map<WatchSetting, AckSta
 private fun SedentaryRows(state: SettingsState, actions: SettingsActions) {
     var picking by rememberSaveable { mutableStateOf<QuietEdge?>(null) }
     val clock = clockFormat()
-    SwitchRow(
-        "Move reminder", state.sedentaryEnabled, actions::setSedentaryEnabled,
-        subtitle = if (state.sedentaryEnabled) {
-            val every = listOf(30 to "30 min", 45 to "45 min", 60 to "1 h", 90 to "1.5 h").firstOrNull { it.first == state.sedentaryIntervalMin }?.second
-                ?: "${state.sedentaryIntervalMin} min"
-            "After $every still, ${LocalTime.ofSecondOfDay(state.sedentaryStartMin * 60L).format(clock)}–" +
-                LocalTime.ofSecondOfDay(state.sedentaryEndMin * 60L).format(clock)
-        } else null
-    )
+    SwitchRow("Move reminder", state.sedentaryEnabled, actions::setSedentaryEnabled, icon = Icons.AutoMirrored.Rounded.DirectionsWalk)
     if (state.sedentaryEnabled) {
         SettingsDivider()
         ChoiceRow(
-            title = "Remind me every",
+            title = "Every", icon = Icons.Rounded.Repeat,
             options = listOf(30 to "30 min", 45 to "45 min", 60 to "1 h", 90 to "1.5 h"),
             selected = state.sedentaryIntervalMin,
             onSelect = actions::setSedentaryInterval
@@ -164,15 +162,15 @@ private fun SedentaryRows(state: SettingsState, actions: SettingsActions) {
         SettingsDivider()
         ActionRow(
             "Active from", onClick = { picking = QuietEdge.START },
-            subtitle = LocalTime.ofSecondOfDay(state.sedentaryStartMin * 60L).format(clock), showChevron = false
+            value = LocalTime.ofSecondOfDay(state.sedentaryStartMin * 60L).format(clock), showChevron = false, icon = Icons.Rounded.WbSunny
         )
         SettingsDivider()
         ActionRow(
             "Active until", onClick = { picking = QuietEdge.END },
-            subtitle = LocalTime.ofSecondOfDay(state.sedentaryEndMin * 60L).format(clock), showChevron = false
+            value = LocalTime.ofSecondOfDay(state.sedentaryEndMin * 60L).format(clock), showChevron = false, icon = Icons.Rounded.Bedtime
         )
         SettingsDivider()
-        SwitchRow("Skip lunch", state.sedentarySkipLunch, actions::setSedentarySkipLunch)
+        SwitchRow("Skip lunch", state.sedentarySkipLunch, actions::setSedentarySkipLunch, icon = Icons.Rounded.Restaurant)
     }
     picking?.let { edge ->
         val start = edge == QuietEdge.START

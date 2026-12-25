@@ -17,13 +17,21 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NoPhotography
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -33,7 +41,10 @@ import androidx.concurrent.futures.await
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.solarsync.app.ui.components.ScreenGutter
 import com.solarsync.app.ui.components.ScreenHeader
+import com.solarsync.app.ui.components.SpotRadius
+import com.solarsync.app.ui.theme.LocalSpotlight
 import com.solarsync.app.viewmodel.CameraRemoteViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -151,63 +162,57 @@ fun CameraRemoteContent(
     preview: @Composable () -> Unit = {}
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(
-            title = "Camera remote",
-            subtitle = "Press the watch button to shoot",
-            onBack = onBack
-        )
+        ScreenHeader(title = "Camera", onBack = onBack)
+        val spot = LocalSpotlight.current
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Color.Black)
+                .padding(horizontal = ScreenGutter)
+                .clip(RoundedCornerShape(SpotRadius))
+                .background(if (granted) Color.Black else spot.card),
+            contentAlignment = Alignment.Center
         ) {
             if (granted) {
                 preview()
             } else {
-                Text(
-                    "Allow camera access to use the remote.",
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(24.dp)
-                )
-            }
-        }
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                message?.let {
+                Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.NoPhotography, contentDescription = null, tint = spot.muted, modifier = Modifier.size(56.dp))
+                    Spacer(Modifier.height(16.dp))
                     Text(
-                        it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "Allow camera access to use the remote.",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = spot.text,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(Modifier.height(12.dp))
                 }
-                Button(
-                    onClick = onTakePhoto,
-                    enabled = granted && !capturing,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Text(if (capturing) "Taking photo..." else "Take photo")
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Saved to Pictures/SolarSync",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val enabled = granted && !capturing
+            // The shutter: a ring around a filled disc.
+            Box(
+                modifier = Modifier
+                    .size(80.dp)
+                    .border(4.dp, spot.text.copy(alpha = if (enabled) 1f else 0.3f), CircleShape)
+                    .padding(9.dp)
+                    .clip(CircleShape)
+                    .background(if (enabled) spot.selected else spot.tile)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onTakePhoto)
+                    .semantics { contentDescription = if (capturing) "Taking photo" else "Take photo" }
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                message ?: if (capturing) "Taking photo…" else "Or press the watch button",
+                style = MaterialTheme.typography.bodyMedium,
+                color = spot.muted,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

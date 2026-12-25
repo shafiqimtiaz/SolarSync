@@ -19,7 +19,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.solarsync.app.settings.AppIconCache
 import androidx.compose.ui.platform.LocalDensity
@@ -39,18 +40,19 @@ fun AppPickerContent(
         apps.orEmpty().filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
     }
     Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            "Apps to send to your watch",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
-        Text(
-            "${selected.size} chosen",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
+        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Apps",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f).semantics { heading() }
+            )
+            Text(
+                "${selected.size} chosen",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -109,7 +111,7 @@ private fun AppRow(app: AppEntry, checked: Boolean, onToggle: () -> Unit) {
                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
-                Text(app.label.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Text(app.label.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
         }
         Spacer(Modifier.width(14.dp))

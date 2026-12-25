@@ -1,6 +1,10 @@
 package com.solarsync.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.solarsync.app.ui.theme.LocalSpotlight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -42,18 +46,19 @@ fun AlarmsContent(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Alarms", subtitle = "LS05 watch", onBack = onBack)
+        ScreenHeader(title = "Alarms", subtitle = "Every day", onBack = onBack)
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item(key = "status", contentType = "card") {
-                SolarCard(modifier = Modifier.fillMaxWidth()) {
+            if (!state.watchReady) {
+                item(key = "status", contentType = "status") {
                     Text(
-                        if (state.watchReady) "Every day · sent to the watch" else "Every day · sends on connect",
+                        "Sends when the watch connects",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = LocalSpotlight.current.warn,
+                        modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)
                     )
                 }
             }
@@ -66,6 +71,7 @@ fun AlarmsContent(
 
 @Composable
 private fun AlarmCard(number: Int, alarm: AlarmSlot, onChange: (AlarmSlot) -> Unit) {
+    val spot = LocalSpotlight.current
     var picking by rememberSaveable { mutableStateOf(false) }
     val timeText = LocalTime.of(alarm.hour, alarm.minute).format(clockFormat())
 
@@ -83,36 +89,32 @@ private fun AlarmCard(number: Int, alarm: AlarmSlot, onChange: (AlarmSlot) -> Un
         )
     }
 
-    SettingsCard("Alarm $number") {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                timeText,
-                style = MaterialTheme.typography.headlineMedium,
-                color = if (alarm.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clickable(onClickLabel = "Change time") { picking = true }
-                    .wrapContentHeight(Alignment.CenterVertically)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(SpotRadius))
+            .background(spot.card)
+            .padding(start = 20.dp, end = 18.dp, top = 14.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FitText(
+            timeText,
+            style = SpotType.big,
+            color = if (alarm.enabled) spot.text else spot.muted,
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClickLabel = "Change time") { picking = true }
+                .semantics { contentDescription = "Alarm $number, $timeText" }
+        )
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = alarm.enabled,
+            onCheckedChange = { onChange(alarm.copy(enabled = it)) },
+            modifier = Modifier.semantics { contentDescription = "Alarm $number on" },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary
             )
-            Switch(
-                checked = alarm.enabled,
-                onCheckedChange = { onChange(alarm.copy(enabled = it)) },
-                modifier = Modifier.semantics { contentDescription = "Alarm $number on" },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary
-                )
-            )
-        }
-        Text(
-            "Every day",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         )
     }
 }

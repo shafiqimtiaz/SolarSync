@@ -16,7 +16,13 @@ import com.solarsync.app.weather.PhoneLocation
 import com.solarsync.app.ui.theme.Ink
 import com.solarsync.app.ui.theme.ThemeMode
 import com.solarsync.app.ui.theme.Accent
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.solarsync.app.ui.theme.LocalSpotlight
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectableGroup
 import com.solarsync.app.ui.LocalIs24Hour
@@ -502,29 +508,24 @@ fun SettingsContent(
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             item(key = "appearance", contentType = "card") { AppearanceCard(state, actions) }
                         }
-                        item(key = "watch", contentType = "card") { WatchEntryCard(state, actions) { page = SettingsPage.WATCH } }
+                        item(key = "watch", contentType = "card") {
+                            WatchEntryCard(state, actions, onOpen = { page = SettingsPage.WATCH }, onOpenWeather = { page = SettingsPage.WEATHER })
+                        }
                         item(key = "notifications", contentType = "card") {
                             NotificationsCard(state, actions, onPickApps = { showApps = true }, onOpenQuiet = { page = SettingsPage.QUIET })
                         }
                         item(key = "reminders", contentType = "card") { PhoneRemindersCard(state, actions) }
-                        item(key = "services", contentType = "card") {
-                            ServicesCard(state, actions, onOpenWeather = { page = SettingsPage.WEATHER }, onOpenHealth = { page = SettingsPage.HEALTH })
-                        }
-                        item(key = "advanced", contentType = "card") {
-                            SettingsCard("More") {
-                                ActionRow(
-                                    "Advanced", onClick = { page = SettingsPage.ADVANCED }
-                                )
-                            }
+                        item(key = "more", contentType = "card") {
+                            MoreCard(state, actions, onOpenHealth = { page = SettingsPage.HEALTH }, onOpenAdvanced = { page = SettingsPage.ADVANCED })
                         }
                     }
                     SettingsPage.PROFILE -> {
                         item(key = "profile", contentType = "card") { ProfileCard(state, actions) }
                         item(key = "goals", contentType = "card") { GoalsCard(state, actions) }
                         item(key = "units", contentType = "card") {
-                            SettingsCard("Units") {
+                            SettingsCard {
                                 ChoiceRow(
-                                    title = "Distance and weight",
+                                    title = "Units", icon = Icons.Rounded.Straighten,
                                     options = listOf(true to "Metric", false to "Imperial"),
                                     selected = state.metric,
                                     onSelect = actions::setMetric
@@ -556,14 +557,47 @@ enum class SettingsPage(val title: String) {
     PROFILE("You"), WATCH("Watch settings"), QUIET("Quiet hours"), WEATHER("Weather"), HEALTH("Health Connect"), ADVANCED("Advanced")
 }
 
+/** The top of Settings: who you are and what you aim for. Opens the profile page. */
 @Composable
 private fun YouCard(state: SettingsState, onOpen: () -> Unit) {
+    val spot = LocalSpotlight.current
     val units = if (state.metric) "${state.heightCm} cm · ${state.weightKg} kg" else imperialSummary(state.heightCm, state.weightKg)
-    SettingsCard("You") {
-        ActionRow(
-            "Profile and goals", onClick = onOpen,
-            subtitle = "$units · ${state.age} years · ${formatCount(state.stepGoal)} steps a day"
-        )
+    // Each figure keeps its unit when large text wraps the line.
+    val body = listOf(units, "${state.age} years").joinToString(" · ") { it.replace(' ', '\u00a0') }.replace("\u00a0·\u00a0", " · ")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(SpotRadius))
+            .background(spot.card)
+            .clickable(onClickLabel = "Open profile and goals", role = Role.Button, onClick = onOpen)
+            .padding(18.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(56.dp).clip(CircleShape).background(spot.accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Person, contentDescription = null, tint = spot.onAccent, modifier = Modifier.size(30.dp))
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text("You", style = SpotType.headline, color = spot.text)
+                Text(body, style = SpotType.label, color = spot.muted)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = spot.muted)
+        }
+        FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Goal(Icons.AutoMirrored.Rounded.DirectionsWalk, formatCount(state.stepGoal), "steps")
+            Goal(Icons.Rounded.Bedtime, compactDuration(state.sleepGoalMin), "sleep")
+        }
+    }
+}
+
+@Composable
+private fun Goal(icon: ImageVector, value: String, unit: String) {
+    val spot = LocalSpotlight.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = spot.accentInk, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(value, style = SpotType.value, color = spot.text)
+        Spacer(Modifier.width(4.dp))
+        Text(unit, style = SpotType.label, color = spot.muted)
     }
 }
 
@@ -573,62 +607,64 @@ private fun imperialSummary(heightCm: Int, weightKg: Int): String {
 }
 
 @Composable
-private fun WatchEntryCard(state: SettingsState, actions: SettingsActions, onOpen: () -> Unit) {
+private fun WatchEntryCard(state: SettingsState, actions: SettingsActions, onOpen: () -> Unit, onOpenWeather: () -> Unit) {
     SettingsCard(
         "Watch",
         trailing = if (state.watchIsLs05) ({ WatchSyncPill(state.watchConnected, state.watchAcks) }) else null
     ) {
-        ActionRow("Watch settings", onClick = onOpen)
+        ActionRow("Watch settings", onClick = onOpen, icon = Icons.Rounded.Watch)
         SettingsDivider()
-        ActionRow("Alarms", onClick = actions::openAlarms)
+        ActionRow("Alarms", onClick = actions::openAlarms, icon = Icons.Rounded.Alarm)
+        SettingsDivider()
+        ActionRow(
+            "Weather", onClick = onOpenWeather, icon = Icons.Rounded.WbSunny,
+            value = if (!state.weatherEnabled) "Off" else state.weatherCity.ifBlank { "Phone location" }
+        )
     }
 }
 
 @Composable
-private fun ServicesCard(state: SettingsState, actions: SettingsActions, onOpenWeather: () -> Unit, onOpenHealth: () -> Unit) {
-    SettingsCard("Connected services") {
+private fun MoreCard(state: SettingsState, actions: SettingsActions, onOpenHealth: () -> Unit, onOpenAdvanced: () -> Unit) {
+    SettingsCard("More") {
         ActionRow(
-            "Weather on watch", onClick = onOpenWeather,
-            subtitle = if (!state.weatherEnabled) "Off" else state.weatherCity.ifBlank { "Phone location" }
-        )
-        SettingsDivider()
-        ActionRow(
-            "Health Connect", onClick = onOpenHealth,
-            subtitle = when {
+            "Health Connect", onClick = onOpenHealth, icon = Icons.Rounded.Favorite,
+            value = when {
                 !state.healthConnect.available -> "Not installed"
                 !state.healthConnect.enabled -> "Off"
-                !state.healthConnect.granted -> "On · needs access"
+                !state.healthConnect.granted -> "Needs access"
                 else -> "On"
             }
         )
         SettingsDivider()
-        ActionRow("Automation", onClick = actions::openAutomation)
+        ActionRow("Automation", onClick = actions::openAutomation, icon = Icons.Rounded.Bolt)
+        SettingsDivider()
+        ActionRow("Advanced", onClick = onOpenAdvanced, icon = Icons.Rounded.Tune)
     }
 }
 
 @Composable
 private fun ProfileCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Profile") {
+    SettingsCard {
         StepperRow(
-            "Height", "${state.heightCm} cm",
+            "Height", "${state.heightCm} cm", icon = Icons.Rounded.Height,
             onMinus = { actions.setHeight(state.heightCm - 1) }, onPlus = { actions.setHeight(state.heightCm + 1) },
             canMinus = state.heightCm > 100, canPlus = state.heightCm < 230
         )
         SettingsDivider()
         StepperRow(
-            "Weight", "${state.weightKg} kg",
+            "Weight", "${state.weightKg} kg", icon = Icons.Rounded.MonitorWeight,
             onMinus = { actions.setWeight(state.weightKg - 1) }, onPlus = { actions.setWeight(state.weightKg + 1) },
             canMinus = state.weightKg > 30, canPlus = state.weightKg < 200
         )
         SettingsDivider()
         StepperRow(
-            "Age", "${state.age} years",
+            "Age", "${state.age} years", icon = Icons.Rounded.Cake,
             onMinus = { actions.setAge(state.age - 1) }, onPlus = { actions.setAge(state.age + 1) },
             canMinus = state.age > 10, canPlus = state.age < 100
         )
         SettingsDivider()
         ChoiceRow(
-            title = "Gender",
+            title = "Gender", icon = Icons.Rounded.Person,
             options = listOf(Gender.MALE to "Male", Gender.FEMALE to "Female"),
             selected = state.gender,
             onSelect = actions::setGender
@@ -641,8 +677,10 @@ private fun GoalsCard(state: SettingsState, actions: SettingsActions) {
     SettingsCard("Goals") {
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Daily step goal", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                Text("${formatCount(state.stepGoal)} steps", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp))
+                IconChip(Icons.AutoMirrored.Rounded.DirectionsWalk, color = LocalSpotlight.current.accentInk)
+                Spacer(Modifier.width(12.dp))
+                Text("Daily steps", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(formatCount(state.stepGoal), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp))
             }
             // Follows the finger locally and saves once on release, instead of writing preferences on every step.
             var dragValue by remember(state.stepGoal) { mutableFloatStateOf(state.stepGoal.toFloat()) }
@@ -663,7 +701,7 @@ private fun GoalsCard(state: SettingsState, actions: SettingsActions) {
             )
         }
         StepperRow(
-            "Sleep goal", compactDuration(state.sleepGoalMin),
+            "Sleep", compactDuration(state.sleepGoalMin), icon = Icons.Rounded.Bedtime,
             onMinus = { actions.setSleepGoal(state.sleepGoalMin - 30) },
             onPlus = { actions.setSleepGoal(state.sleepGoalMin + 30) },
             canMinus = state.sleepGoalMin > 6 * 60,
@@ -675,12 +713,9 @@ private fun GoalsCard(state: SettingsState, actions: SettingsActions) {
 @Composable
 private fun AppearanceCard(state: SettingsState, actions: SettingsActions) {
     SettingsCard("Appearance") {
-        ChoiceRow(
-            title = "Theme",
-            options = ThemeMode.entries.map { it to it.label },
-            selected = state.themeMode,
-            onSelect = actions::setThemeMode
-        )
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            SegmentedToggle(ThemeMode.entries.map { it to it.label }, state.themeMode, actions::setThemeMode)
+        }
         SettingsDivider()
         AccentRow(selected = state.accent, onSelect = actions::setAccent)
     }
@@ -700,27 +735,28 @@ private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Accent", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        Text(
-            if (selected == Accent.SYSTEM) "System: matches your phone's colours" else selected.label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(Modifier.fillMaxWidth()) {
+            Text("Accent", style = MaterialTheme.typography.bodyLarge, color = ring, modifier = Modifier.weight(1f))
+            Text(selected.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.height(12.dp))
+        // Five over four, centred, so nine swatches never leave a ragged edge.
         FlowRow(
             modifier = Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = 5
         ) {
             accentChoices.forEach { accent ->
                 val chosen = accent == selected
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .then(if (chosen) Modifier.border(2.dp, ring, CircleShape) else Modifier)
-                        .padding(if (chosen) 4.dp else 0.dp)
+                        .size(48.dp)
+                        .then(if (chosen) Modifier.border(3.dp, ring, CircleShape) else Modifier)
+                        .padding(if (chosen) 6.dp else 3.dp)
                         .clip(CircleShape)
                         .then(
                             when (accent) {
@@ -733,7 +769,7 @@ private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
                     contentAlignment = Alignment.Center
                 ) {
                     if (chosen) {
-                        Icon(Icons.Rounded.Check, contentDescription = null, tint = if (accent == Accent.SYSTEM) Ink else bestOn(accent.color), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = if (accent == Accent.SYSTEM) Ink else bestOn(accent.color), modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -743,19 +779,20 @@ private fun AccentRow(selected: Accent, onSelect: (Accent) -> Unit) {
 
 @Composable
 private fun PhoneRemindersCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Reminders on this phone") {
-        SwitchRow("Bedtime", state.bedtimeReminder, actions::setBedtimeReminder, subtitle = "30 min before your body-clock bedtime")
+    SettingsCard("Phone reminders") {
+        SwitchRow("Bedtime", state.bedtimeReminder, actions::setBedtimeReminder, icon = Icons.Rounded.Bedtime)
         SettingsDivider()
-        SwitchRow("Weekly recap", state.weeklyRecap, actions::setWeeklyRecap, subtitle = "Mondays")
+        SwitchRow("Weekly recap", state.weeklyRecap, actions::setWeeklyRecap, icon = Icons.Rounded.BarChart)
         SettingsDivider()
-        SwitchRow("Charge watch", state.chargeReminder, actions::setChargeReminder, subtitle = "Under 2 days of battery left")
+        SwitchRow("Charge watch", state.chargeReminder, actions::setChargeReminder, icon = Icons.Rounded.BatteryAlert)
         if (state.notificationsBlocked && (state.bedtimeReminder || state.weeklyRecap || state.chargeReminder)) {
             SettingsDivider()
             ActionRow(
                 title = "Allow notifications",
                 subtitle = "Reminders are blocked",
                 onClick = actions::allowNotifications,
-                titleColor = MaterialTheme.colorScheme.primary
+                titleColor = MaterialTheme.colorScheme.primary,
+                icon = Icons.Rounded.NotificationsOff
             )
         }
     }
@@ -763,27 +800,24 @@ private fun PhoneRemindersCard(state: SettingsState, actions: SettingsActions) {
 
 @Composable
 private fun NotificationsCard(state: SettingsState, actions: SettingsActions, onPickApps: () -> Unit, onOpenQuiet: () -> Unit) {
-    SettingsCard("Notifications to watch") {
-        SwitchRow("Send notifications to watch", state.forwardNotifications, actions::setForwardNotifications)
+    SettingsCard("Notifications") {
+        SwitchRow("Send to watch", state.forwardNotifications, actions::setForwardNotifications, icon = Icons.Rounded.Notifications)
         if (state.forwardNotifications && !state.notificationAccess) {
             SettingsDivider()
             ActionRow(
                 title = "Allow notification access",
-                subtitle = "Opens Android settings",
                 onClick = actions::openNotificationAccess,
-                titleColor = MaterialTheme.colorScheme.primary
+                titleColor = MaterialTheme.colorScheme.primary,
+                icon = Icons.Rounded.Key
             )
         }
         if (state.forwardNotifications) {
             SettingsDivider()
             ActionRow(
                 title = "Apps",
-                subtitle = when (val n = state.forwardedApps.size) {
-                    0 -> "None chosen yet"
-                    1 -> "1 app chosen"
-                    else -> "$n apps chosen"
-                },
-                onClick = onPickApps
+                value = state.forwardedApps.size.let { if (it == 0) "None" else "$it" },
+                onClick = onPickApps,
+                icon = Icons.Rounded.Apps
             )
         }
         // Quiet hours also switch the watch itself to Do Not Disturb, so they are shown even when
@@ -791,31 +825,31 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions, on
         SettingsDivider()
         val clock = clockFormat()
         ActionRow(
-            "Quiet hours", onClick = onOpenQuiet,
-            subtitle = if (state.quietHoursEnabled) {
+            "Quiet hours", onClick = onOpenQuiet, icon = Icons.Rounded.DoNotDisturbOn,
+            value = if (state.quietHoursEnabled) {
                 LocalTime.ofSecondOfDay(state.quietStartMin * 60L).format(clock) + "–" + LocalTime.ofSecondOfDay(state.quietEndMin * 60L).format(clock)
-            } else null
+            } else "Off"
         )
     }
 }
 
 @Composable
 private fun QuietHoursCard(state: SettingsState, actions: SettingsActions) {
-    SettingsCard("Quiet hours", note = "Nothing reaches the watch, calls included.") {
-        SwitchRow("Quiet hours", state.quietHoursEnabled, actions::setQuietHoursEnabled)
+    SettingsCard(note = "Nothing reaches the watch, calls included.") {
+        SwitchRow("Silence watch", state.quietHoursEnabled, actions::setQuietHoursEnabled, icon = Icons.Rounded.DoNotDisturbOn)
         AckNote(watchAck(state, WatchSetting.DND))
         if (state.quietHoursEnabled) {
             var picking by rememberSaveable { mutableStateOf<QuietEdge?>(null) }
             val clock = clockFormat()
             SettingsDivider()
             ActionRow(
-                "Starts", onClick = { picking = QuietEdge.START },
-                subtitle = LocalTime.ofSecondOfDay(state.quietStartMin * 60L).format(clock), showChevron = false
+                "Starts", onClick = { picking = QuietEdge.START }, icon = Icons.Rounded.Bedtime,
+                value = LocalTime.ofSecondOfDay(state.quietStartMin * 60L).format(clock), showChevron = false
             )
             SettingsDivider()
             ActionRow(
-                "Ends", onClick = { picking = QuietEdge.END },
-                subtitle = LocalTime.ofSecondOfDay(state.quietEndMin * 60L).format(clock), showChevron = false
+                "Ends", onClick = { picking = QuietEdge.END }, icon = Icons.Rounded.WbSunny,
+                value = LocalTime.ofSecondOfDay(state.quietEndMin * 60L).format(clock), showChevron = false
             )
             picking?.let { edge ->
                 val start = edge == QuietEdge.START
@@ -845,14 +879,11 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
     fun sendWithLocation() {
         if (PhoneLocation.hasPermission(context)) actions.sendWeatherNow() else askLocation()
     }
-    SettingsCard(
-        "Weather on watch",
-        note = "Your city, or approximate location, is sent to Open-Meteo."
-    ) {
-        SwitchRow("Send weather to watch", state.weatherEnabled, { on ->
+    SettingsCard(note = "Your city or rough location goes to Open-Meteo.") {
+        SwitchRow("Show on watch", state.weatherEnabled, { on ->
             actions.setWeatherEnabled(on)
             if (on && state.weatherCity.isBlank()) sendWithLocation()
-        })
+        }, icon = Icons.Rounded.WbSunny)
         if (state.weatherEnabled) {
             var city by rememberSaveable(state.weatherCity) { mutableStateOf(state.weatherCity) }
             // Save after a short pause so each keystroke doesn't trigger a new lookup.
@@ -867,7 +898,8 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
                 OutlinedTextField(
                     value = city,
                     onValueChange = { city = it },
-                    label = { Text("City (empty: phone location)") },
+                    label = { Text("City") },
+                    placeholder = { Text("Phone location") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -883,12 +915,8 @@ private fun WeatherCard(state: SettingsState, actions: SettingsActions) {
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
-    SettingsCard(
-        "Health Connect",
-        note = "Writes heart rate, steps and sleep. Never reads."
-    ) {
+    SettingsCard(note = "Writes heart rate, steps and sleep. Never reads.") {
         if (!ui.available) {
             Text(
                 "Health Connect isn't installed.",
@@ -898,20 +926,21 @@ private fun HealthConnectCard(ui: HealthConnectUi, actions: SettingsActions) {
             )
             return@SettingsCard
         }
-        SwitchRow("Sync to Health Connect", ui.enabled, actions::setHealthConnect)
+        SwitchRow("Sync", ui.enabled, actions::setHealthConnect, icon = Icons.Rounded.Sync)
         if (ui.enabled) {
             SettingsDivider()
             if (!ui.granted) {
                 ActionRow(
                     "Allow access", onClick = actions::requestHealthAccess,
-                    titleColor = MaterialTheme.colorScheme.primary
+                    titleColor = MaterialTheme.colorScheme.primary,
+                    icon = Icons.Rounded.Key
                 )
             } else {
-                InfoRow("Last sync", healthSyncText(ui.lastSyncAt, clockFormat()))
+                InfoRow("Last sync", healthSyncText(ui.lastSyncAt, clockFormat()), icon = Icons.Rounded.Schedule)
             }
         }
         if (ui.busy) {
-            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
         }
         ui.message?.let { text ->
             Text(
@@ -935,25 +964,26 @@ private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onFor
     SettingsCard("Connection") {
         ActionRow(
             "Connection health", onClick = actions::openConnectionHealth,
-            subtitle = state.healthSummary
+            value = state.healthSummary, icon = Icons.Rounded.HealthAndSafety
         )
         SettingsDivider()
-        SwitchRow("Connect automatically", state.autoConnect, actions::setAutoConnect)
+        SwitchRow("Connect automatically", state.autoConnect, actions::setAutoConnect, icon = Icons.Rounded.BluetoothConnected)
         SettingsDivider()
         ChoiceRow(
             title = "Sync every",
             options = listOf(15 to "15 min", 30 to "30 min", 60 to "60 min"),
             selected = state.syncIntervalMin,
-            onSelect = actions::setSyncInterval
+            onSelect = actions::setSyncInterval,
+            icon = Icons.Rounded.Sync
         )
         SettingsDivider()
-        ActionRow("Bluetooth log", onClick = actions::openBluetoothLog)
+        ActionRow("Bluetooth log", onClick = actions::openBluetoothLog, icon = Icons.Rounded.BugReport)
         if (state.watchName != null) {
             SettingsDivider()
             ActionRow(
                 "Forget watch", onClick = onForget,
-                subtitle = "Removes this watch",
-                titleColor = MaterialTheme.colorScheme.error, showChevron = false
+                titleColor = MaterialTheme.colorScheme.error, showChevron = false,
+                icon = Icons.Rounded.LinkOff, iconTint = MaterialTheme.colorScheme.error
             )
         }
     }
@@ -962,15 +992,16 @@ private fun ConnectionCard(state: SettingsState, actions: SettingsActions, onFor
 @Composable
 private fun DataCard(actions: SettingsActions, onDelete: () -> Unit) {
     SettingsCard("Data") {
-        ActionRow("Back up", onClick = actions::backup, subtitle = "Everything, to restore on any phone")
+        ActionRow("Back up", onClick = actions::backup, icon = Icons.Rounded.Backup)
         SettingsDivider()
-        ActionRow("Restore", onClick = actions::restore)
+        ActionRow("Restore", onClick = actions::restore, icon = Icons.Rounded.Restore)
         SettingsDivider()
-        ActionRow("Export CSV", onClick = actions::exportCsv)
+        ActionRow("Export CSV", onClick = actions::exportCsv, icon = Icons.Rounded.IosShare)
         SettingsDivider()
         ActionRow(
             "Delete all data", onClick = onDelete,
-            titleColor = MaterialTheme.colorScheme.error, showChevron = false
+            titleColor = MaterialTheme.colorScheme.error, showChevron = false,
+            icon = Icons.Rounded.DeleteOutline, iconTint = MaterialTheme.colorScheme.error
         )
     }
 }
@@ -978,15 +1009,14 @@ private fun DataCard(actions: SettingsActions, onDelete: () -> Unit) {
 @Composable
 private fun AboutCard(state: SettingsState) {
     SettingsCard("About") {
-        InfoRow("App version", state.appVersion)
+        InfoRow("App version", state.appVersion, icon = Icons.Rounded.Info)
         SettingsDivider()
-        InfoRow("Watch firmware", state.firmware ?: "Not read yet")
-        SettingsDivider()
-        Text(
-            "Unofficial app. Not affiliated with Haylou.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-        )
+        InfoRow("Watch firmware", state.firmware ?: "Not read yet", icon = Icons.Rounded.Memory)
     }
+    Text(
+        "Unofficial app. Not affiliated with Haylou.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, top = 10.dp)
+    )
 }
