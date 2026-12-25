@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -34,7 +35,7 @@ class CameraShutterService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
-    fun press(root: AccessibilityNodeInfo? = rootInActiveWindow): Press {
+    fun press(root: AccessibilityNodeInfo? = appInFront()): Press {
         if (root == null || root.packageName?.toString() !in cameraApps()) return Press.NO_CAMERA_IN_FRONT
         val nodes = mutableListOf<ScreenNode>()
         collect(root, nodes)
@@ -44,6 +45,10 @@ class CameraShutterService : AccessibilityService() {
         val sent = dispatchGesture(GestureDescription.Builder().addStroke(tap).build(), null, null)
         return if (sent) Press.TAPPED else Press.NO_SHUTTER_FOUND
     }
+
+    /** The focused app; the active window alone can be a system overlay on top of it. */
+    private fun appInFront(): AccessibilityNodeInfo? =
+        windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }?.root ?: rootInActiveWindow
 
     private fun cameraApps(): Set<String> =
         packageManager.queryIntentActivities(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA), 0)
