@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,13 +43,13 @@ private val GROUP_SHAPE = RoundedCornerShape(24.dp)
 private val ROW_MIN_HEIGHT = 56.dp
 
 /**
- * A titled group of settings rows: the title stands on the ground above one rounded surface, which
+ * A group of settings rows: the [title], if any, stands on the ground above one rounded surface, which
  * [SettingsDivider] splits into connected pieces. A collapsible group ([onToggle]) keeps its title inside.
  * Rows add their own horizontal padding.
  */
 @Composable
 fun SettingsCard(
-    title: String,
+    title: String? = null,
     modifier: Modifier = Modifier,
     note: String? = null,
     expanded: Boolean = true,
@@ -64,16 +65,18 @@ fun SettingsCard(
         }
     }
     Column(modifier.fillMaxWidth()) {
-        if (onToggle == null) {
+        if (onToggle == null && (title != null || note != null)) {
             Column(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f).semantics { heading() }
-                    )
-                    trailing?.invoke()
+                if (title != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f).semantics { heading() }
+                        )
+                        trailing?.invoke()
+                    }
                 }
                 noteText(Modifier.padding(top = 2.dp))
             }
@@ -92,7 +95,7 @@ fun SettingsCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RowIcon(icon)
-                        SectionTitle(title, modifier = Modifier.weight(1f))
+                        SectionTitle(title.orEmpty(), modifier = Modifier.weight(1f))
                         Icon(
                             Icons.Rounded.KeyboardArrowDown,
                             contentDescription = null,
@@ -198,13 +201,8 @@ fun StepperRow(
     canPlus: Boolean = true,
     icon: ImageVector? = null
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = ROW_MIN_HEIGHT)
-            .padding(horizontal = 12.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    val label: @Composable RowScope.() -> Unit = {
         Spacer(Modifier.width(8.dp))
         RowIcon(icon)
         Text(
@@ -213,6 +211,8 @@ fun StepperRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
+    }
+    val controls: @Composable RowScope.() -> Unit = {
         IconButton(onClick = onMinus, enabled = canMinus) { Icon(Icons.Rounded.Remove, contentDescription = "Decrease $title") }
         Text(
             value,
@@ -222,6 +222,18 @@ fun StepperRow(
             modifier = Modifier.widthIn(min = 84.dp)
         )
         IconButton(onClick = onPlus, enabled = canPlus) { Icon(Icons.Rounded.Add, contentDescription = "Increase $title") }
+    }
+    val row = Modifier.fillMaxWidth().heightIn(min = ROW_MIN_HEIGHT).padding(horizontal = 12.dp, vertical = 2.dp)
+    if (stacked) {
+        Column(modifier) {
+            Row(row, verticalAlignment = Alignment.CenterVertically, content = label)
+            Row(row, horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = controls)
+        }
+    } else {
+        Row(modifier.then(row), verticalAlignment = Alignment.CenterVertically) {
+            label()
+            controls()
+        }
     }
 }
 
@@ -261,8 +273,12 @@ fun ActionRow(
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
     showChevron: Boolean = true,
     icon: ImageVector? = null,
-    iconTint: Color = LocalSpotlight.current.accentInk
+    iconTint: Color = LocalSpotlight.current.accentInk,
+    /** The current choice, shown at the row's end. */
+    value: String? = null
 ) {
+    // With large text there is no room beside the title, so the value goes under it.
+    val under = LocalDensity.current.fontScale > 1.3f
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -272,7 +288,16 @@ fun ActionRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         RowIcon(icon, iconTint)
-        RowTexts(title, subtitle, Modifier.weight(1f), titleColor)
+        RowTexts(title, subtitle ?: value.takeIf { under }, Modifier.weight(1f), titleColor)
+        if (value != null && !under) {
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(max = 160.dp).padding(start = 12.dp, end = 4.dp)
+            )
+        }
         if (showChevron) {
             Icon(
                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,

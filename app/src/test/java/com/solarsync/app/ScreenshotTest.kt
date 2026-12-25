@@ -345,9 +345,8 @@ class ScreenshotTest {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 8, healthBanner = true) }
     }
 
-    @Test
-    @Config(qualifiers = "w411dp-h1450dp-xxhdpi")
-    fun connectionHealth() = capture("connection_health") {
+    @Composable
+    private fun Connection() {
         val items = listOf(
             HealthItem(HealthId.COMPANION, HealthStatus.OFF),
             HealthItem(HealthId.BOND, HealthStatus.ON),
@@ -364,6 +363,14 @@ class ScreenshotTest {
             onFix = {}, onMoreHelp = {}, onBack = {}, watchName = "Haylou Solar"
         )
     }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun connectionHealth() = capture("connection_health") { Connection() }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun connectionHealthLight() = capture("connection_health_light", themeMode = ThemeMode.LIGHT) { Connection() }
 
     @Test
     @Config(qualifiers = "w411dp-h1010dp-xxhdpi")
@@ -832,7 +839,7 @@ class ScreenshotTest {
     fun watchEmptyLight() = capture("watch_empty_light", themeMode = ThemeMode.LIGHT) { Watch(WatchUiState()) }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun alarms() = capture("alarms") {
         Framed(Routes.ALARMS) {
             AlarmsContent(AlarmsUiState(alarmSlots, watchReady = true), onChange = {}, onBack = {})
@@ -840,7 +847,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun alarmsOffline() = capture("alarms_offline") {
         Framed(Routes.ALARMS) {
             AlarmsContent(AlarmsUiState(alarmSlots, watchReady = false), onChange = {}, onBack = {})
@@ -848,11 +855,27 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1450dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun alarmsFontScale15() = capture("alarms_font_1_5", fontScale = 1.5f) {
         Framed(Routes.ALARMS) {
             AlarmsContent(AlarmsUiState(alarmSlots, watchReady = true), onChange = {}, onBack = {})
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun alarmsLight() = capture("alarms_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.ALARMS) {
+            AlarmsContent(AlarmsUiState(alarmSlots, watchReady = true), onChange = {}, onBack = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
+    fun settingsFontScale15() = capture("settings_font_1_5", fontScale = 1.5f) {
+        SettingsContent(
+            settingsState.copy(watchIsLs05 = true, watchConnected = true), object : SettingsActions {}, fakeApps, onBack = {}
+        )
     }
 
     @Composable
@@ -926,7 +949,7 @@ class ScreenshotTest {
     )
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
     fun settingsTop() = capture("settings_top") {
         SettingsContent(
             settingsState.copy(
@@ -968,7 +991,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
     fun settingsLight() = capture("settings_light", themeMode = ThemeMode.LIGHT) {
         SettingsContent(settingsState, object : SettingsActions {}, fakeApps, onBack = {})
     }
@@ -1084,7 +1107,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
     fun settingsAppearanceDark() = capture("settings_appearance_dark", themeMode = ThemeMode.DARK, accent = Accent.BUBBLEGUM) {
         SettingsContent(
             settingsState.copy(themeMode = ThemeMode.DARK, accent = Accent.BUBBLEGUM), object : SettingsActions {}, fakeApps, onBack = {}
@@ -1106,7 +1129,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun settingsNotifications() = capture("settings_notifications") {
         SettingsContent(
             settingsState.copy(quietHoursEnabled = true, watchIsLs05 = true, watchConnected = true),
@@ -1116,7 +1139,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1150dp-xxhdpi")
     fun settingsBottom() = capture("settings_bottom") {
         SettingsContent(
             settingsState, object : SettingsActions {}, fakeApps, onBack = {},
@@ -1125,7 +1148,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
     fun settingsWatch() = capture("settings_watch") {
         SettingsContent(
             settingsState.copy(
@@ -1143,7 +1166,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun settingsProfile() = capture("settings_profile") {
         SettingsContent(
             settingsState, object : SettingsActions {}, fakeApps, onBack = {},
@@ -1168,7 +1191,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h700dp-xxhdpi")
     fun settingsWeather() = capture("settings_weather") {
         SettingsContent(
             settingsState, object : SettingsActions {}, fakeApps, onBack = {},
@@ -1177,6 +1200,7 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h700dp-xxhdpi")
     fun settingsHealthConnect() = capture("settings_health") {
         SettingsContent(
             settingsState.copy(

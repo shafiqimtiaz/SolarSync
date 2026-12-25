@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -204,7 +203,7 @@ fun WatchContent(
                 QuickActions(actions, Modifier.padding(vertical = 8.dp))
             }
             item(key = "connection", contentType = "card") {
-                SettingsGroup {
+                SettingsCard {
                     ConnectionRow(state, connected, onConnect, onDisconnect)
                     SettingsDivider()
                     ActionRow("Connection health", onClick = onOpenHealth, icon = Icons.Rounded.HealthAndSafety)
@@ -257,7 +256,7 @@ fun WatchContent(
             }
             if (state.device != null) {
                 item(key = "forget", contentType = "card") {
-                    SettingsGroup {
+                    SettingsCard {
                         ActionRow(
                             "Forget watch", onClick = onForget,
                             subtitle = "Removes it from this app",
@@ -271,14 +270,6 @@ fun WatchContent(
             }
         }
         }
-    }
-}
-
-/** An untitled group of rows. */
-@Composable
-private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.padding(vertical = 4.dp), content = content)
     }
 }
 

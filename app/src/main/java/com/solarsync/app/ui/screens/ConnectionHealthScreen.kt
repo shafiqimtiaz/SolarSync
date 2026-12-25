@@ -11,24 +11,20 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -45,8 +41,7 @@ import com.solarsync.app.health.SystemSettingsLauncher
 import com.solarsync.app.health.healthSummary
 import com.solarsync.app.health.nearbyPermissions
 import com.solarsync.app.ui.components.*
-import com.solarsync.app.ui.theme.BatteryColor
-import com.solarsync.app.ui.theme.WarnColor
+import com.solarsync.app.ui.theme.LocalSpotlight
 import com.solarsync.app.viewmodel.ConnectionHealthViewModel
 import com.solarsync.app.viewmodel.HealthEvent
 
@@ -152,11 +147,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-private val keepAliveIds = listOf(
-    HealthId.COMPANION, HealthId.BOND, HealthId.OTHER_APPS, HealthId.BATTERY, HealthId.AUTOSTART, HealthId.EXACT_ALARMS
-)
-private val permissionIds = listOf(HealthId.NEARBY, HealthId.NOTIFICATIONS, HealthId.NOTIFICATION_ACCESS)
-
 @Composable
 fun ConnectionHealthContent(
     /** Null while the first check runs. */
@@ -175,30 +165,21 @@ fun ConnectionHealthContent(
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item(key = "summary") {
-                Text(
-                    text = when {
-                        items == null -> "Checking…"
-                        else -> healthSummary(items) + if (watchName != null) " · $watchName" else ""
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
+            item(key = "summary") { HealthHero(items, watchName) }
             if (items != null) {
-                item(key = "keepAlive") {
-                    HealthSection("Keep the connection alive", keepAliveIds, items, brand, onFix)
-                }
-                item(key = "permissions") {
-                    HealthSection("Permissions", permissionIds, items, brand, onFix)
-                }
+                val todo = items.filter { it.status == HealthStatus.OFF }
+                val check = items.filter { it.status == HealthStatus.CHECK_MANUALLY }
+                val rest = items - todo.toSet() - check.toSet()
+                if (todo.isNotEmpty()) item(key = "todo") { ActionSection("To fix", todo, brand, onFix) }
+                if (check.isNotEmpty()) item(key = "check") { ActionSection("Check yourself", check, brand, onFix) }
+                if (rest.isNotEmpty()) item(key = "rest") { RestSection(rest, brand) }
                 item(key = "help") {
-                    SettingsCard("More help", note = "Phone makers handle background apps differently. This site lists what works on each phone.") {
+                    SettingsCard {
                         ActionRow(
                             title = "dontkillmyapp.com",
                             onClick = onMoreHelp,
-                            subtitle = brand?.let { "Steps for ${it.displayName} phones" } ?: "Steps for all phone brands"
+                            subtitle = brand?.let { "Steps for ${it.displayName} phones" } ?: "Steps for your phone",
+                            icon = Icons.Rounded.Language
                         )
                     }
                 }
@@ -207,79 +188,79 @@ fun ConnectionHealthContent(
     }
 }
 
+/** The verdict in one sentence under a shape: a warning when something is off, a tick when not. */
 @Composable
-private fun HealthSection(
+private fun HealthHero(items: List<HealthItem>?, watchName: String?) {
+    val spot = LocalSpotlight.current
+    val ok = items?.none { it.status == HealthStatus.OFF } == true
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (items != null) {
+            Icon(
+                if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
+                contentDescription = null,
+                tint = if (ok) spot.live else spot.warn,
+                modifier = Modifier.size(72.dp)
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        Text(
+            if (items == null) "Checking…" else healthSummary(items),
+            style = SpotType.headline,
+            color = spot.text,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() }
+        )
+        if (watchName != null) {
+            Text(watchName, style = SpotType.label, color = spot.muted, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun ActionSection(
     title: String,
-    ids: List<HealthId>,
-    items: List<HealthItem>,
+    rows: List<HealthItem>,
     brand: AutostartBrand?,
     onFix: (HealthId) -> Unit
 ) {
-    val rows = ids.mapNotNull { id -> items.firstOrNull { it.id == id } }
+    val spot = LocalSpotlight.current
     SettingsCard(title) {
         rows.forEachIndexed { index, item ->
             if (index > 0) SettingsDivider()
-            HealthRow(item, brand, onClick = { onFix(item.id) })
-        }
-    }
-}
-
-@Composable
-private fun HealthRow(item: HealthItem, brand: AutostartBrand?, onClick: () -> Unit) {
-    val info = healthRowInfo(item, brand)
-    val actionable = item.status == HealthStatus.OFF || item.status == HealthStatus.CHECK_MANUALLY
-    val rowModifier = Modifier
-        .fillMaxWidth()
-        .let { if (actionable) it.clickable(onClickLabel = info.actionLabel, role = Role.Button, onClick = onClick) else it }
-        .heightIn(min = 56.dp)
-        .padding(horizontal = 20.dp, vertical = 12.dp)
-    Row(modifier = rowModifier, verticalAlignment = Alignment.CenterVertically) {
-        IconChip(info.icon)
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(info.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                info.detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 5,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        StatusChip(info.chipLabel, statusColor(item.status))
-        if (actionable) {
-            Icon(
-                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            val info = healthRowInfo(item, brand)
+            val off = item.status == HealthStatus.OFF
+            ActionRow(
+                title = info.title,
+                subtitle = info.detail,
+                onClick = { onFix(item.id) },
+                icon = if (off) Icons.Rounded.Warning else Icons.Rounded.Info,
+                iconTint = if (off) spot.warn else spot.accentInk
             )
         }
     }
 }
 
+/** What needs nothing from the user: folded away, one name per line. */
 @Composable
-private fun StatusChip(label: String, color: Color) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = color,
-        maxLines = 1,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-    )
+private fun RestSection(rows: List<HealthItem>, brand: AutostartBrand?) {
+    val spot = LocalSpotlight.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    val on = rows.count { it.status == HealthStatus.ON }
+    SettingsCard(
+        if (on == rows.size) "$on working" else "$on working, ${rows.size - on} other",
+        expanded = open,
+        onToggle = { open = !open },
+        icon = Icons.Rounded.CheckCircle
+    ) {
+        rows.forEachIndexed { index, item ->
+            if (index > 0) SettingsDivider()
+            val info = healthRowInfo(item, brand)
+            InfoRow(info.title, info.chipLabel, icon = info.icon)
+        }
+    }
 }
 
-@Composable
-private fun statusColor(status: HealthStatus) = when (status) {
-    HealthStatus.ON -> BatteryColor
-    HealthStatus.OFF -> WarnColor
-    else -> MaterialTheme.colorScheme.onSurfaceVariant
-}
-
-/** What a row says. Plain wording: why it matters, in one line. */
+/** What a row says. Plain wording: why it matters, in a few words. */
 internal data class HealthRowInfo(
     val icon: ImageVector,
     val title: String,
@@ -299,50 +280,50 @@ internal fun healthRowInfo(item: HealthItem, brand: AutostartBrand?): HealthRowI
     }
     return when (item.id) {
         HealthId.COMPANION -> HealthRowInfo(
-            Icons.Rounded.Watch, "Register watch with Android",
+            Icons.Rounded.Watch, "Register watch",
             if (item.status == HealthStatus.NOT_AVAILABLE) "Not available on this phone"
-            else "Lets Android keep SolarSync running and reconnect when the watch comes back in range.",
+            else "Keeps the link alive",
             chip, "Register watch with Android"
         )
         HealthId.BOND -> HealthRowInfo(
             Icons.Rounded.Bluetooth, "Bluetooth pairing",
-            "Pairing lets the watch and phone reconnect quickly and securely. A watch paired in Android settings counts.",
+            "Faster, safer reconnects",
             chip, "Pair watch"
         )
         HealthId.OTHER_APPS -> HealthRowInfo(
             Icons.Rounded.Apps, "Other watch apps",
-            "Another watch app is connected to your watch. Two apps talking to the watch at once can cause missed data and disconnects. Force-stop or uninstall it.",
+            "Force-stop or uninstall it",
             chip, "Open app info"
         )
         HealthId.BATTERY -> HealthRowInfo(
             Icons.Rounded.BatteryChargingFull, "Battery optimization",
-            "Stops Android pausing the connection when the phone is idle.",
+            "Stops Android pausing the link",
             chip, "Turn off battery optimization"
         )
         HealthId.AUTOSTART -> HealthRowInfo(
             Icons.Rounded.PlayCircle, "Background limits",
-            brand?.explanation ?: "Allow SolarSync to start in the background.",
+            brand?.explanation ?: "Let SolarSync start itself",
             chip, "Open background settings"
         )
         HealthId.EXACT_ALARMS -> HealthRowInfo(
             Icons.Rounded.Alarm, "Exact alarms",
-            "Wakes SolarSync on time to sync, even when the phone is idle.",
+            "Syncs on time",
             chip, "Allow exact alarms"
         )
         HealthId.NEARBY -> HealthRowInfo(
             Icons.Rounded.NearMe, "Nearby devices",
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Needed to find and connect to the watch."
-            else "Needed to find the watch. Android calls this Location.",
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Needed to find the watch"
+            else "Android calls this Location",
             chip, "Allow nearby devices"
         )
         HealthId.NOTIFICATIONS -> HealthRowInfo(
             Icons.Rounded.Notifications, "Notifications",
-            "Shows the connection status. Android keeps an app running longer when it shows one.",
+            "Keeps the app running",
             chip, "Allow notifications"
         )
         HealthId.NOTIFICATION_ACCESS -> HealthRowInfo(
             Icons.Rounded.NotificationsActive, "Notification access",
-            "Needed to send phone notifications to the watch.",
+            "Needed to forward notifications",
             chip, "Allow notification access"
         )
     }
