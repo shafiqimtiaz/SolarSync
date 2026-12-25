@@ -4,7 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,12 +24,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -69,6 +75,7 @@ import com.solarsync.app.ble.describe
 import com.solarsync.app.domain.nextAlarm
 import com.solarsync.app.domain.nextAlarmText
 import com.solarsync.app.domain.relativeTimeText
+import com.solarsync.app.service.CameraShutterService
 import com.solarsync.app.ui.clockFormat
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.ui.theme.LocalSpotlight
@@ -88,10 +95,10 @@ import java.util.Locale
 const val WATCHFACEBOOK_URL = "http://www.watchfacebook.com/haylou-solar-ls05/"
 const val AMAZFIT_FACES_URL = "https://amazfitwatchfaces.com/haylou/fresh?compatible=Solar_LS05"
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WatchScreen(
     onOpenHealth: () -> Unit,
-    onOpenCamera: () -> Unit = {},
     onOpenAutomation: () -> Unit = {},
     onOpenBattery: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -100,6 +107,25 @@ fun WatchScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val shutter by CameraShutterService.running.collectAsStateWithLifecycle()
+    var setupOpen by rememberSaveable { mutableStateOf(false) }
+    if (setupOpen && shutter == null) {
+        ModalBottomSheet(
+            onDismissRequest = { setupOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            CameraShutterSetup(
+                restricted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                onTurnOn = { context.open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), "Accessibility settings not found.") },
+                onAppInfo = {
+                    val app = Uri.fromParts("package", context.packageName, null)
+                    context.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app), "App info not found.")
+                },
+                onSkip = { setupOpen = false; context.openCamera() }
+            )
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -115,24 +141,28 @@ fun WatchScreen(
         onSync = viewModel::syncNow,
         onChooseFile = { picker.launch(arrayOf("*/*")) },
         onSendFace = viewModel::startWatchFaceUpload,
-        onFindFaces = { url ->
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            } catch (e: ActivityNotFoundException) {
-                Toast.makeText(context, "No browser found.", Toast.LENGTH_SHORT).show()
-            }
-        },
+        onFindFaces = { url -> context.open(Intent(Intent.ACTION_VIEW, Uri.parse(url)), "No browser found.") },
         onCancelUpload = viewModel::cancelWatchFaceUpload,
         onConnect = viewModel::connect,
         onDisconnect = viewModel::disconnect,
         onForget = viewModel::forget,
         onFindWatch = viewModel::findWatch,
         onStopFindWatch = viewModel::stopFindWatch,
-        onOpenCamera = onOpenCamera,
+        onOpenCamera = { if (shutter != null) context.openCamera() else setupOpen = true },
         onOpenAutomation = onOpenAutomation,
         onOpenBattery = onOpenBattery,
         onOpenSettings = onOpenSettings
     )
+}
+
+private fun Context.openCamera() = open(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA), "No camera app found.")
+
+private fun Context.open(intent: Intent, missing: String) {
+    try {
+        startActivity(intent)
+    } catch (e: ActivityNotFoundException) {
+        Toast.makeText(this, missing, Toast.LENGTH_SHORT).show()
+    }
 }
 
 @Composable

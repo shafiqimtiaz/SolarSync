@@ -36,7 +36,8 @@ No account, no ads, no tracking.
 **Make the watch do more**
 - **Automation**: act on heart rate, step goal, sitting still, low battery, new sleep or a lost connection. Alert the watch, ring the phone, switch Do Not Disturb or call a webhook
 - **Macro pad**: when no music plays, the watch's music buttons can open the camera, ring the phone or call your webhook
-- **Camera remote** and **find my watch**
+- **Camera shutter**: with your camera app open, Play/Pause on the watch takes the photo. Optional: it uses an Android accessibility service that you turn on, looks for the shutter only when you press, and stores nothing
+- **Find my watch**
 - Notifications from the apps you choose, weather, alarms, quiet hours and your own watch faces
 
 **Make it yours**
@@ -107,7 +108,7 @@ before sending anything model-specific, and LS02 code runs only for an LS02 watc
 | `0x0F` | W | Notification (UTF-16BE, first frame <= 16 B, next <= 18 B, end `0F FD`) |
 | `0x11` | W | Weather, 7 days in 3 frames (temps are sign-magnitude) |
 | `0x06` | W | Alarm (3 slots, set / disable) and find-my-watch (ring / stop) |
-| `0x0E` | R | Camera shutter key from the watch (`0e 02`); the app's camera screen takes the photo |
+| `0x0E` | R | Camera shutter key from the watch (`0e 02`); presses the shutter of the camera app in front, as Play/Pause does |
 | `0x1A` | W/R | Watch-face query (240x240, 1 MiB max) and upload (packets on 6101, `HSWT` face files) |
 | `0x05` | W | User profile (19 bytes): height, weight, screen-on time, step goal, raise to wake, heart-rate alerts, age, sex, disconnect alert, language (byte 16), units. The watch's language is set here; the separate `25 ab <id>` command had no effect and is not sent. |
 | `0x12` | R | Music keys from the watch (play/pause, next, previous, volume up/down, find phone) |

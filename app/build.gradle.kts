@@ -125,13 +125,6 @@ dependencies {
     implementation(libs.play.services.location)
     implementation(libs.androidx.health.connect)
 
-    // Camera remote: preview and a still photo taken from the watch's shutter button
-    implementation(libs.androidx.camera.camera2)
-    implementation(libs.androidx.camera.lifecycle)
-    implementation(libs.androidx.camera.view)
-    implementation(libs.androidx.concurrent.futures.ktx)
-    implementation(libs.guava)
-
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)

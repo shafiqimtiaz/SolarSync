@@ -9,6 +9,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.solarsync.app.R
@@ -61,14 +62,25 @@ class PhoneAlerts @Inject constructor(@ApplicationContext private val context: C
     }
 
     /** Shows a plain result of a macro, so the user can see that the watch button worked. */
-    fun info(title: String, text: String): Boolean = post(
+    fun info(title: String, text: String, open: PendingIntent? = null): Boolean = post(
         INFO_ID,
         NotificationCompat.Builder(context, CHANNEL_MACRO)
             .setSmallIcon(R.drawable.ic_stat_watch)
             .setContentTitle(title)
             .setContentText(text)
+            .setContentIntent(open)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+    )
+
+    /** The watch was pressed with a camera open, but the shutter service is off. */
+    fun shutterOff(): Boolean = info(
+        "Take photos from your watch",
+        "Turn on SolarSync in Accessibility",
+        PendingIntent.getActivity(
+            context, SHUTTER_REQUEST, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
     )
 
     private fun post(id: Int, builder: NotificationCompat.Builder): Boolean = try {
@@ -108,5 +120,6 @@ class PhoneAlerts @Inject constructor(@ApplicationContext private val context: C
         private const val CAMERA_ID = 12
         private const val INFO_ID = 13
         private const val CAMERA_REQUEST = 71
+        private const val SHUTTER_REQUEST = 72
     }
 }
