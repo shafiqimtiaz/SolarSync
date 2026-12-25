@@ -1,26 +1,41 @@
 package com.solarsync.app.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.solarsync.app.ui.theme.ActiveColor
+import com.solarsync.app.ui.theme.AA_UI
+import com.solarsync.app.ui.theme.LocalSpotlight
+import com.solarsync.app.ui.theme.ensureContrast
 import com.solarsync.app.domain.MacroAction
 import com.solarsync.app.domain.Rule
 import com.solarsync.app.domain.RuleActionKind
@@ -29,7 +44,6 @@ import com.solarsync.app.domain.durationSecondsText
 import com.solarsync.app.domain.ruleThresholdText
 import com.solarsync.app.domain.webhookPayload
 import com.solarsync.app.ui.components.*
-import com.solarsync.app.ui.theme.WarnColor
 import com.solarsync.app.viewmodel.AutomationViewModel
 import com.solarsync.app.viewmodel.AutomationViewModel.MacroButton
 
@@ -117,41 +131,54 @@ fun AutomationContent(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Automation", subtitle = "On this phone", onBack = onBack)
+        ScreenHeader(title = "Automation", onBack = onBack)
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "rules-title", contentType = "text") {
-                SectionTitle("Rules", trailing = "${rules.count { it.enabled }} active")
-            }
             if (rules.isEmpty()) {
-                item(key = "rules-empty", contentType = "card") {
-                    EmptyStateCard(
-                        icon = Icons.Rounded.Bolt,
-                        color = WarnColor,
-                        title = "No rules yet",
-                        message = "Act on heart rate, steps, sleep or battery.",
-                        actionLabel = "New rule",
-                        onAction = { creating = true }
-                    )
+                item(key = "rules-empty", contentType = "text") { NoRules() }
+                items(EXAMPLES, key = { it.name }, contentType = { "example" }) { example ->
+                    RuleCard(example, onClick = { editing = example }, clickLabel = "Use this example")
                 }
             } else {
                 items(rules, key = { it.id }, contentType = { "rule" }) { rule ->
                     Box(listMotion()) {
-                        RuleCard(rule, onEdit = { editing = rule }, onEnabledChange = { onSetRuleEnabled(rule, it) })
+                        RuleCard(rule, onClick = { editing = rule }, onEnabledChange = { onSetRuleEnabled(rule, it) })
                     }
                 }
-                item(key = "rules-add", contentType = "button") {
-                    OutlinedButton(
-                        onClick = { creating = true },
-                        shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("New rule")
+            }
+            item(key = "rules-add", contentType = "button") {
+                Button(
+                    onClick = { creating = true },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("New rule")
+                }
+            }
+            item(key = "note", contentType = "text") {
+                Text(
+                    "Rules run while the watch is connected.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                )
+            }
+
+            if (!dndAccess) {
+                item(key = "dnd", contentType = "card") {
+                    SettingsCard {
+                        ActionRow(
+                            "Allow Do Not Disturb access", onClick = onOpenDndAccess,
+                            subtitle = "Needed for DND actions",
+                            titleColor = MaterialTheme.colorScheme.primary,
+                            icon = Icons.Rounded.DoNotDisturbOn
+                        )
                     }
                 }
             }
@@ -177,60 +204,141 @@ fun AutomationContent(
                     onPrevious = { onSetMacroButton(MacroButton.PREVIOUS, it) }
                 )
             }
+        }
+    }
+}
 
-            if (!dndAccess) {
-                item(key = "dnd", contentType = "card") {
-                    SettingsCard("Do Not Disturb") {
-                        ActionRow(
-                            "Allow Do Not Disturb access", onClick = onOpenDndAccess,
-                            subtitle = "Opens Android settings",
-                            titleColor = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
+/** Three starting points. Id 0 makes the editor treat a tapped one as a new rule. */
+private val EXAMPLES = listOf(
+    Rule(name = "Heart alert", condition = RuleConditionKind.HR_ABOVE, threshold = 120, durationSec = 30, action = RuleActionKind.WATCH_ALERT, cooldownMin = 15),
+    Rule(name = "Move break", condition = RuleConditionKind.NO_STEPS, threshold = 45, durationSec = 0, action = RuleActionKind.WATCH_ALERT, cooldownMin = 60),
+    Rule(name = "Charge the watch", condition = RuleConditionKind.BATTERY_BELOW, threshold = 20, durationSec = 0, action = RuleActionKind.RING_PHONE, cooldownMin = DAY_MIN)
+)
 
-            item(key = "note", contentType = "text") {
-                Text(
-                    "Rules run while the watch is connected.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+@Composable
+private fun NoRules() {
+    val spot = LocalSpotlight.current
+    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(72.dp).clip(CircleShape).background(spot.accent), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Bolt, contentDescription = null, tint = spot.onAccent, modifier = Modifier.size(40.dp))
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("No rules yet", style = SpotType.headline, color = spot.text, modifier = Modifier.semantics { heading() })
+        Text("Start with an example", style = SpotType.label, color = spot.muted)
+    }
+}
+
+/** A rule as a small flow: name, then what sets it off and what it does. An example has no switch. */
+@Composable
+private fun RuleCard(
+    rule: Rule,
+    onClick: () -> Unit,
+    clickLabel: String = "Edit rule",
+    onEnabledChange: ((Boolean) -> Unit)? = null
+) {
+    val spot = LocalSpotlight.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(SpotRadius))
+            .background(spot.card)
+            .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick)
+            .padding(start = 18.dp, end = 16.dp, top = 10.dp, bottom = 16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(
+                rule.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = spot.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            if (onEnabledChange != null) {
+                Switch(
+                    checked = rule.enabled,
+                    onCheckedChange = onEnabledChange,
+                    modifier = Modifier.semantics { contentDescription = "${rule.name} on" }
                 )
+            } else {
+                Icon(Icons.Rounded.Add, contentDescription = null, tint = spot.accentInk)
             }
+        }
+        val said = "When ${conditionSummary(rule)}, then ${actionSummary(rule)}"
+        FlowRow(
+            modifier = Modifier.padding(top = 4.dp).clearAndSetSemantics { contentDescription = said },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            FlowChip(conditionIcon(rule.condition), conditionChip(rule))
+            // The arrow stays with the action when the line wraps.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = spot.muted, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                FlowChip(actionIcon(rule.action), shortAction(rule.action))
+            }
+        }
+        if (onEnabledChange != null) {
+            Text(
+                ruleFootnote(rule),
+                style = SpotType.foot,
+                color = spot.muted,
+                modifier = Modifier.padding(top = 10.dp).clearAndSetSemantics {}
+            )
         }
     }
 }
 
 @Composable
-private fun RuleCard(rule: Rule, onEdit: () -> Unit, onEnabledChange: (Boolean) -> Unit) {
-    SolarCard(modifier = Modifier.fillMaxWidth(), onClick = onEdit) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconChip(Icons.Rounded.Bolt, size = 36.dp, color = ActiveColor)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    rule.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    conditionSummary(rule),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    actionSummary(rule),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Switch(checked = rule.enabled, onCheckedChange = onEnabledChange)
-        }
+private fun FlowChip(icon: ImageVector, text: String) {
+    val spot = LocalSpotlight.current
+    Row(
+        modifier = Modifier.clip(CircleShape).background(spot.tile).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = ensureContrast(spot.accentInk, listOf(spot.tile), AA_UI, spot.text), modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = SpotType.strong, color = spot.text)
     }
 }
+
+private fun conditionIcon(kind: RuleConditionKind): ImageVector = when (kind) {
+    RuleConditionKind.HR_ABOVE, RuleConditionKind.HR_BELOW -> Icons.Rounded.Favorite
+    RuleConditionKind.NO_STEPS -> Icons.AutoMirrored.Rounded.DirectionsWalk
+    RuleConditionKind.DISCONNECTED -> Icons.Rounded.BluetoothDisabled
+    RuleConditionKind.STEP_GOAL -> Icons.Rounded.EmojiEvents
+    RuleConditionKind.BATTERY_BELOW -> Icons.Rounded.BatteryAlert
+    RuleConditionKind.NEW_SLEEP -> Icons.Rounded.Bedtime
+}
+
+private fun actionIcon(kind: RuleActionKind): ImageVector = when (kind) {
+    RuleActionKind.WATCH_ALERT -> Icons.Rounded.Watch
+    RuleActionKind.WEBHOOK -> Icons.Rounded.Link
+    RuleActionKind.DND_ON -> Icons.Rounded.DoNotDisturbOn
+    RuleActionKind.DND_OFF -> Icons.Rounded.DoNotDisturbOff
+    RuleActionKind.RING_PHONE -> Icons.Rounded.RingVolume
+}
+
+private fun conditionChip(rule: Rule): String = when (rule.condition) {
+    RuleConditionKind.HR_ABOVE -> "Above ${ruleThresholdText(rule)}"
+    RuleConditionKind.HR_BELOW -> "Below ${ruleThresholdText(rule)}"
+    RuleConditionKind.NO_STEPS -> "Still ${ruleThresholdText(rule)}"
+    RuleConditionKind.BATTERY_BELOW -> "Below ${ruleThresholdText(rule)}"
+    else -> shortCondition(rule.condition)
+}
+
+/** The message, how long it must hold and the pause between runs. */
+private fun ruleFootnote(rule: Rule): String = listOfNotNull(
+    rule.actionText.takeIf { it.isNotBlank() }?.let { "\"$it\"" },
+    rule.durationSec.takeIf { it > 0 && !rule.condition.onceADay }?.let { "after ${durationSecondsText(it)}" },
+    when {
+        rule.condition.onceADay -> "once a day"
+        rule.cooldownMin == DAY_MIN -> "at most daily"
+        else -> "pause ${rule.cooldownMin} min"
+    }
+).joinToString(" · ").replaceFirstChar { it.uppercase() }
 
 internal fun conditionSummary(rule: Rule): String = when (rule.condition) {
     RuleConditionKind.DISCONNECTED, RuleConditionKind.STEP_GOAL, RuleConditionKind.NEW_SLEEP -> rule.condition.label
@@ -262,12 +370,16 @@ private fun WebhookCard(
     onHeaderValue: (String) -> Unit,
     onTest: () -> Unit
 ) {
-    SettingsCard(
-        "Webhook",
-        note = "Sends the event, time and heart rate to one HTTPS address when a rule or macro runs."
-    ) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    SettingsCard("Webhook", expanded = open, onToggle = { open = !open }, icon = Icons.Rounded.Link) {
         var showExample by rememberSaveable { mutableStateOf(false) }
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Text(
+                "Sends event, time and heart rate.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = url,
                 onValueChange = onUrl,
@@ -294,7 +406,7 @@ private fun WebhookCard(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onTest, enabled = !testing, shape = CircleShape) {
                     Text(if (testing) "Sending..." else "Send test")
                 }
@@ -302,22 +414,32 @@ private fun WebhookCard(
                     Text(if (showExample) "Hide example" else "Show example")
                 }
             }
+            if (status != null) {
+                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (showExample) {
+                // One field per line, scrolled sideways rather than broken inside a word.
+                val json = webhookPayload("high_heart_rate", 118, EXAMPLE_TIME_MS, "High heart rate")
+                    .removeSurrounding("{", "}").replace(",\"", ",\n  \"")
                 Text(
-                    webhookPayload("high_heart_rate", 118, EXAMPLE_TIME_MS, "High heart rate"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    "{\n  $json\n}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(LocalSpotlight.current.tile)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(14.dp)
                 )
                 Text(
-                    "The header can carry a bearer token or an ntfy topic.",
+                    "Header: bearer token or ntfy topic",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp)
                 )
-            }
-            if (status != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -334,16 +456,13 @@ private fun MacroCard(
     onNext: (MacroAction) -> Unit,
     onPrevious: (MacroAction) -> Unit
 ) {
-    SettingsCard(
-        "Macro pad",
-        note = "Watch music buttons, when nothing is playing."
-    ) {
-        SwitchRow("Macro mode", enabled, onEnabled)
+    SettingsCard("Macro pad", note = "Music buttons, when nothing plays") {
+        SwitchRow("Macro mode", enabled, onEnabled, icon = Icons.Rounded.TouchApp)
         if (enabled) {
             SettingsDivider()
-            MacroChoice("Play/Pause button", playPause, onPlayPause)
-            MacroChoice("Next button", next, onNext)
-            MacroChoice("Previous button", previous, onPrevious)
+            MacroChoice("Play/Pause", playPause, onPlayPause)
+            MacroChoice("Next", next, onNext)
+            MacroChoice("Previous", previous, onPrevious)
         }
     }
 }
@@ -354,7 +473,14 @@ private fun MacroChoice(title: String, selected: MacroAction, onSelect: (MacroAc
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> ChipChoice(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+private fun <T> ChipChoice(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    icon: ((T) -> ImageVector)? = null
+) {
+    val spot = LocalSpotlight.current
     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(
             title,
@@ -367,7 +493,14 @@ private fun <T> ChipChoice(title: String, options: List<Pair<T, String>>, select
                 FilterChip(
                     selected = option == selected,
                     onClick = { onSelect(option) },
-                    label = { Text(label) }
+                    label = { Text(label) },
+                    leadingIcon = icon?.let { { Icon(it(option), contentDescription = null, modifier = Modifier.size(18.dp)) } },
+                    shape = CircleShape,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = spot.selected,
+                        selectedLabelColor = spot.onSelected,
+                        selectedLeadingIconColor = spot.onSelected
+                    )
                 )
             }
         }
@@ -397,15 +530,19 @@ internal fun RuleEditor(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (Long)
     var actionText by rememberSaveable(initial?.id) { mutableStateOf(initial?.actionText ?: "") }
     var cooldown by rememberSaveable(initial?.id) { mutableIntStateOf(initial?.cooldownMin ?: 15) }
 
+    // Rows bring their own 20 dp; the loose pieces add it themselves so every edge lines up.
+    val inset = Modifier.padding(horizontal = 20.dp)
+    val new = initial == null || initial.id == 0L
     LazyColumn(
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         item(key = "title") {
             Text(
-                if (initial == null) "New rule" else "Edit rule",
+                if (new) "New rule" else "Edit rule",
                 style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = inset
             )
         }
         item(key = "name") {
@@ -414,7 +551,7 @@ internal fun RuleEditor(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (Long)
                 onValueChange = { name = it },
                 label = { Text("Name") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = inset.fillMaxWidth()
             )
         }
         item(key = "when") {
@@ -422,6 +559,7 @@ internal fun RuleEditor(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (Long)
                 title = "When",
                 options = RuleConditionKind.entries.map { it to shortCondition(it) },
                 selected = condition,
+                icon = ::conditionIcon,
                 onSelect = { picked ->
                     condition = picked
                     threshold = when (picked) {
@@ -467,6 +605,7 @@ internal fun RuleEditor(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (Long)
                 title = "Then",
                 options = RuleActionKind.entries.map { it to shortAction(it) },
                 selected = action,
+                icon = ::actionIcon,
                 onSelect = { action = it }
             )
         }
@@ -477,14 +616,14 @@ internal fun RuleEditor(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (Long)
                     onValueChange = { actionText = it },
                     label = { Text(if (action == RuleActionKind.WATCH_ALERT) "Message on the watch" else "Event name in the JSON") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = inset.fillMaxWidth()
                 )
             }
         }
         if (!condition.onceADay) {
             item(key = "cooldown") {
                 ChoiceRow(
-                    title = "Wait before it can run again",
+                    title = "Pause between runs",
                     options = listOf(5 to "5 min", 15 to "15 min", 30 to "30 min", 60 to "60 min", DAY_MIN to "1 day"),
                     selected = cooldown,
                     onSelect = { cooldown = it }
@@ -493,7 +632,7 @@ internal fun RuleEditor(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (Long)
         }
         item(key = "buttons") {
             Row(
-                modifier = Modifier
+                modifier = inset
                     .fillMaxWidth()
                     .padding(top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -517,7 +656,7 @@ internal fun RuleEditor(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (Long)
                     },
                     shape = CircleShape
                 ) { Text("Save") }
-                if (initial != null) {
+                if (initial != null && !new) {
                     TextButton(onClick = { onDelete(initial.id) }) {
                         Text("Delete", color = MaterialTheme.colorScheme.error)
                     }
