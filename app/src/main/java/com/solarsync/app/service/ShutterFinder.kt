@@ -16,12 +16,14 @@ data class ScreenNode(
     val centerY get() = (top + bottom) / 2f
 }
 
-private val SHUTTER_WORDS = listOf("shutter", "take photo", "take picture", "take a photo", "take a picture", "capture")
+/** Exact view ids, best first: Samsung's while recording, Google's and most others', Samsung's otherwise. */
+private val SHUTTER_IDS = listOf("stop_button", "shutter_button", "center_button_container")
+private val SHUTTER_WORDS = listOf("shutter", "take photo", "take picture", "take a photo", "take a picture", "capture", "start recording", "stop recording")
 private val NOT_SHUTTER = listOf("speed", "sound")
 
 /**
  * The shutter button among [nodes], or null. Camera apps name it differently, so this goes from sure to likely:
- * the usual view id, then any id or description that says shutter, then the biggest round-ish button in the
+ * a known view id, then any id or description that says shutter, then the biggest round-ish button in the
  * middle of the bottom of the screen (of the right side, in landscape), which also works in other languages.
  */
 fun findShutter(nodes: List<ScreenNode>, screen: ScreenNode): ScreenNode? {
@@ -39,7 +41,7 @@ fun findShutter(nodes: List<ScreenNode>, screen: ScreenNode): ScreenNode? {
         return clickable && across in 0.42f..0.58f && along > 0.65f &&
             width < height * 1.3f && height < width * 1.3f && width > shortSide * 0.12f
     }
-    return buttons.firstOrNull { it.id?.endsWith("/shutter_button") == true }
+    return SHUTTER_IDS.firstNotNullOfOrNull { id -> nodes.firstOrNull { it.id?.endsWith(":id/$id") == true } }
         ?: buttons.filter { it.named() }.maxByOrNull { it.width * it.height }
         ?: buttons.filter { it.placed() }.maxByOrNull { it.width * it.height }
 }

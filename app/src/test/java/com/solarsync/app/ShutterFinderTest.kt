@@ -21,6 +21,13 @@ class ShutterFinderTest {
         assertEquals(shutter, findShutter(listOf(portrait, gallery, shape, shutter, flip), portrait))
     }
 
+    @Test fun samsungPhotoAndRecording() {
+        val shutter = shape.copy(id = "com.sec.android.app.camera:id/center_button_container", clickable = false)
+        val stop = shape.copy(id = "com.sec.android.app.camera:id/stop_button")
+        assertEquals(shutter, findShutter(listOf(portrait, gallery, shutter, flip), portrait))
+        assertEquals(stop, findShutter(listOf(portrait, shutter, stop), portrait))
+    }
+
     @Test fun otherShutterIdsAndDescriptions() {
         val byId = shape.copy(id = "cam:id/v9_shutter_button_internal")
         assertEquals(byId, findShutter(listOf(gallery, byId, flip), portrait))
