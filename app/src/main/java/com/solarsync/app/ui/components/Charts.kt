@@ -142,9 +142,10 @@ fun LineAreaChart(
     Column(modifier = modifier.fillMaxWidth()) {
     if (pointLabel != null) {
         Text(
-            text = selected?.let { pointLabel(it) } ?: "Touch the chart to read a value",
+            // Blank until a point is picked, so picking one does not move the chart.
+            text = selected?.let { pointLabel(it) } ?: " ",
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected != null) color else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = color,
             modifier = Modifier.padding(bottom = 8.dp)
         )
     }
@@ -165,12 +166,12 @@ fun LineAreaChart(
             .drawWithCache {
                 if (points.size < 2) return@drawWithCache onDrawBehind {}
                 val (lo, hi) = niceBounds(points.min(), points.max(), minSpan)
-                val levels = listOf(hi, (hi + lo) / 2f, lo)
+                val levels = listOf(hi, lo)
                 val levelLayouts = levels.map { measurer.measure(it.toInt().toString(), axisStyle, density = chartDensity) }
                 val labelWidth = levelLayouts.maxOf { it.size.width }
                 val xLabelLayouts = xLabels.map { measurer.measure(it, axisStyle, density = chartDensity) }
                 val xLabelHeight = xLabelLayouts.maxOfOrNull { it.size.height } ?: 0
-                val gap = 20.dp.toPx()
+                val gap = 12.dp.toPx()
                 val plotRight = size.width - labelWidth - gap
                 val inset = 8.dp.toPx()
                 val top = inset
@@ -375,6 +376,153 @@ fun BarChart(
                     if (hasLine) {
                         drawPath(linePath, lineColor, style = lineStroke)
                         linePoints.forEach { drawCircle(lineColor, radius = dotRadius, center = it) }
+                    }
+                }
+            }
+    )
+}
+
+/** One day of a [RangeChart]: lowest, highest and average. */
+class DayRange(val low: Float, val high: Float, val average: Float)
+
+/** One capsule per day from its lowest to its highest value, the average punched out as a dot, and [line] across. */
+@Composable
+fun RangeChart(
+    days: List<DayRange?>,
+    line: List<Float?>,
+    labels: List<String>,
+    color: Color,
+    description: String,
+    modifier: Modifier = Modifier,
+    height: Dp = 260.dp,
+    labelEvery: Int = 1
+) {
+    val axisStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+    val lineColor = MaterialTheme.colorScheme.onSurface
+    val ground = MaterialTheme.colorScheme.background
+    val measurer = rememberTextMeasurer()
+    val chartDensity = rememberChartDensity()
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .semantics { contentDescription = description }
+            .drawWithCache {
+                val all = days.filterNotNull().flatMap { listOf(it.low, it.high) } + line.filterNotNull()
+                if (all.isEmpty()) return@drawWithCache onDrawBehind {}
+                val lo = floor(all.min() / 10f) * 10f
+                val hi = max(ceil(all.max() / 10f) * 10f, lo + 20f)
+                val levels = listOf(hi, lo)
+                val levelLayouts = levels.map { measurer.measure(it.toInt().toString(), axisStyle, density = chartDensity) }
+                val plotRight = size.width - levelLayouts.maxOf { it.size.width } - 12.dp.toPx()
+                val labelLayouts = labels.map { measurer.measure(it, axisStyle, density = chartDensity) }
+                val top = 8.dp.toPx()
+                val bottom = size.height - (labelLayouts.maxOfOrNull { it.size.height } ?: 0) - 14.dp.toPx()
+                val slot = plotRight / days.size
+                val width = (slot * 0.56f).coerceAtMost(10.dp.toPx())
+
+                fun yOf(v: Float) = bottom - (v - lo) / (hi - lo) * (bottom - top)
+                fun xOf(i: Int) = slot * i + slot / 2f
+
+                val path = Path()
+                var penDown = false
+                line.forEachIndexed { i, v ->
+                    if (v != null) {
+                        if (penDown) path.lineTo(xOf(i), yOf(v)) else path.moveTo(xOf(i), yOf(v))
+                    }
+                    penDown = v != null
+                }
+                val lineStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+                onDrawBehind {
+                    levels.forEachIndexed { i, v ->
+                        drawLine(gridColor, Offset(0f, yOf(v)), Offset(plotRight, yOf(v)), strokeWidth = 1.dp.toPx())
+                        drawAxisLabel(levelLayouts[i], size.width, yOf(v))
+                    }
+                    days.forEachIndexed { i, day ->
+                        if (day == null) return@forEachIndexed
+                        // A day with one value still draws as a whole round capsule.
+                        val middle = (yOf(day.high) + yOf(day.low)) / 2f
+                        val tall = max(yOf(day.low) - yOf(day.high), width)
+                        drawRoundRect(
+                            color, Offset(xOf(i) - width / 2f, middle - tall / 2f),
+                            androidx.compose.ui.geometry.Size(width, tall), CornerRadius(width / 2f)
+                        )
+                        drawCircle(ground, radius = width * 0.34f, center = Offset(xOf(i), yOf(day.average)))
+                    }
+                    drawPath(path, lineColor, style = lineStroke)
+                    labelLayouts.forEachIndexed { i, layout ->
+                        if (i % labelEvery == 0) {
+                            drawText(layout, topLeft = Offset((xOf(i) - layout.size.width / 2f).coerceAtLeast(0f), bottom + 14.dp.toPx()))
+                        }
+                    }
+                }
+            }
+    )
+}
+
+/**
+ * Large columns for a hero card: the [highlight]ed one in [color], the rest in [dim], zeroes as stubs,
+ * labels underneath and an optional dashed [goal] line. No y axis: the hero's number is the reading.
+ */
+@Composable
+fun ColumnBars(
+    values: List<Float>,
+    labels: List<String>,
+    color: Color,
+    dim: Color,
+    stub: Color,
+    labelColor: Color,
+    highlight: Int?,
+    description: String,
+    modifier: Modifier = Modifier,
+    height: Dp = 150.dp,
+    labelEvery: Int = 1,
+    goal: Float? = null
+) {
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = labelColor)
+    val measurer = rememberTextMeasurer()
+    val chartDensity = rememberChartDensity()
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .semantics { contentDescription = description }
+            .drawWithCache {
+                if (values.isEmpty()) return@drawWithCache onDrawBehind {}
+                val hi = max(values.max(), goal ?: 0f).coerceAtLeast(1f)
+                val labelLayouts = labels.map { measurer.measure(it, labelStyle, density = chartDensity) }
+                val bottom = size.height - (labelLayouts.maxOfOrNull { it.size.height } ?: 0) - 8.dp.toPx()
+                val slot = size.width / values.size
+                val width = (slot * 0.64f).coerceAtMost(28.dp.toPx())
+                val radius = CornerRadius(min(width / 2f, 8.dp.toPx()))
+                val goalY = goal?.let { (bottom - it / hi * bottom).coerceAtLeast(1.dp.toPx()) }
+                val dash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
+
+                onDrawBehind {
+                    values.forEachIndexed { i, v ->
+                        val tall = if (v <= 0f) 4.dp.toPx() else max(v / hi * bottom, min(width, 8.dp.toPx()))
+                        val barColor = when {
+                            v <= 0f -> stub
+                            i == highlight -> color
+                            else -> dim
+                        }
+                        drawRoundRect(
+                            barColor, Offset(slot * i + (slot - width) / 2f, bottom - tall),
+                            androidx.compose.ui.geometry.Size(width, tall), radius
+                        )
+                    }
+                    if (goalY != null) {
+                        drawLine(color, Offset(0f, goalY), Offset(size.width, goalY), strokeWidth = 1.5.dp.toPx(), pathEffect = dash)
+                    }
+                    labelLayouts.forEachIndexed { i, layout ->
+                        if (i % labelEvery == 0) {
+                            val x = slot * i + slot / 2f - layout.size.width / 2f
+                            drawText(layout, topLeft = Offset(x.coerceIn(0f, size.width - layout.size.width), bottom + 8.dp.toPx()))
+                        }
                     }
                 }
             }

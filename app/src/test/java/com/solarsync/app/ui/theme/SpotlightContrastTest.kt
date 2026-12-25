@@ -1,6 +1,8 @@
 package com.solarsync.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.solarsync.app.domain.HrZone
+import com.solarsync.app.ui.components.hrZone
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -90,6 +92,13 @@ class SpotlightContrastTest {
             check(name, "sleep $stage on night", night.sleepStage(stage), night.card, AA_UI)
             check(name, "sleep $stage on night tile", night.sleepStage(stage), night.tile, AA_UI)
         }
+    }
+
+    @Test
+    fun heartZonesAndColumnBarsStandOut() = palettes.forEach { (name, p) ->
+        HrZone.entries.forEach { check(name, "zone $it on card", p.hrZone(it), p.card, AA_UI) }
+        check(name, "quiet column on the accent", dimmedBar(p.onAccent, p.accent, p.onAccent), p.accent, AA_UI)
+        check(name, "heart range capsule on ground", dimmedBar(p.heart, p.ground, p.text), p.ground, AA_UI)
     }
 
     @Test
