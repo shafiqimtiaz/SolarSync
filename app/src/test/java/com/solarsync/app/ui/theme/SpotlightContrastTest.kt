@@ -61,6 +61,8 @@ class SpotlightContrastTest {
             check(name, "$what on card", c, p.card, AA_UI)
             check(name, "$what on ground", c, p.ground, AA_UI)
         }
+        // The watch's low-charge ring: the dark theme's red on the graphite track in both themes.
+        check(name, "low charge ring", SpotlightPalette.Dark.heart, p.navBar, AA_UI)
         check(name, "active ring vs its track", p.active, p.activeTrack, AA_UI)
         check(name, "warning text on card", p.warn, p.card, AA_TEXT)
         com.solarsync.app.domain.SleepStage.entries.forEach { stage ->

@@ -773,7 +773,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
     fun watch() = capture("watch") {
         Framed(Routes.WATCH) {
             WatchContent(
@@ -790,7 +790,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
     fun watchUploadDoneNotBin() = capture("watch_upload_done") {
         Framed(Routes.WATCH) {
             WatchContent(
@@ -805,6 +805,31 @@ class ScreenshotTest {
             )
         }
     }
+
+    @Composable
+    private fun ColumnScope.Watch(state: WatchUiState) = Framed(Routes.WATCH) {
+        WatchContent(
+            state,
+            onBack = null, onOpenHealth = {}, onSync = {},
+            onChooseFile = {}, onSendFace = {}, onFindFaces = { _ -> }, onCancelUpload = {},
+            onConnect = {}, onDisconnect = {}, onForget = {},
+            nowProvider = { millis(14, 10) }
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    fun watchFontScale15() = capture("watch_font_1_5", fontScale = 1.5f) {
+        Watch(watchState.copy(canFindWatch = true))
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
+    fun watchEmpty() = capture("watch_empty") { Watch(WatchUiState()) }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
+    fun watchEmptyLight() = capture("watch_empty_light", themeMode = ThemeMode.LIGHT) { Watch(WatchUiState()) }
 
     @Test
     @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
@@ -929,11 +954,11 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
     fun watchLight() = capture("watch_light", themeMode = ThemeMode.LIGHT) {
         Framed(Routes.WATCH) {
             WatchContent(
-                watchState,
+                watchState.copy(canFindWatch = true),
                 onBack = null, onOpenHealth = {}, onSync = {},
                 onChooseFile = {}, onSendFace = {}, onFindFaces = { _ -> }, onCancelUpload = {},
                 onConnect = {}, onDisconnect = {}, onForget = {},
@@ -1071,7 +1096,7 @@ class ScreenshotTest {
     fun watchMint() = capture("watch_mint", accent = Accent.MINT) {
         Framed(Routes.WATCH) {
             WatchContent(
-                watchState,
+                watchState.copy(canFindWatch = true, ringing = true, battery = 14),
                 onBack = null, onOpenHealth = {}, onSync = {},
                 onChooseFile = {}, onSendFace = {}, onFindFaces = { _ -> }, onCancelUpload = {},
                 onConnect = {}, onDisconnect = {}, onForget = {},
