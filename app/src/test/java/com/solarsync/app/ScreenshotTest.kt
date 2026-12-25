@@ -1212,8 +1212,11 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
-    fun automation() = capture("automation") {
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun automation() = capture("automation") { Rules() }
+
+    @Composable
+    private fun Rules() {
         AutomationContent(
             rules = listOf(
                 com.solarsync.app.domain.Rule(
@@ -1245,7 +1248,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1350dp-xxhdpi")
     fun automationTriggersLight() {
         fun rule(id: Long, name: String, on: RuleConditionKind, action: RuleActionKind, cooldown: Int = 15) =
             com.solarsync.app.domain.Rule(id, name, condition = on, threshold = 20, durationSec = 30, action = action, cooldownMin = cooldown)
@@ -1260,9 +1263,18 @@ class ScreenshotTest {
                 macroEnabled = false, macroPlayPause = "NONE", macroNext = "NONE", macroPrevious = "NONE"
             )
         }
+        composeRule.onNodeWithText("Webhook").performClick()
         composeRule.onNodeWithText("Show example").performClick()
         composeRule.onRoot().captureRoboImage("src/test/screenshots/automation_example_light.png")
     }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
+    fun automationLight() = capture("automation_light", themeMode = ThemeMode.LIGHT) { Rules() }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun automationEmptyLight() = capture("automation_empty_light", themeMode = ThemeMode.LIGHT) { NoRules() }
 
     @Composable
     private fun Editor(kind: RuleConditionKind) = androidx.compose.material3.Surface {
@@ -1273,14 +1285,19 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun ruleEditorBattery() = capture("rule_editor_battery") { Editor(RuleConditionKind.BATTERY_BELOW) }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun ruleEditorStepGoalLight() = capture("rule_editor_step_goal_light", themeMode = ThemeMode.LIGHT) { Editor(RuleConditionKind.STEP_GOAL) }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
-    fun automationEmpty() = capture("automation_empty") {
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun automationEmpty() = capture("automation_empty") { NoRules() }
+
+    @Composable
+    private fun NoRules() {
         AutomationContent(
             rules = emptyList(),
             webhookUrl = "",
@@ -1297,6 +1314,7 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
     fun automationFontScale15() = capture("automation_font_1_5", fontScale = 1.5f) {
         AutomationContent(
             rules = listOf(
