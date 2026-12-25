@@ -195,18 +195,18 @@ fun wellbeing(
     return Wellbeing(parts.average().roundToInt(), sleep, steps, heart)
 }
 
-/** Which parts lift the score and which hold it back, such as "Pulled up by sleep, down by steps". */
+/** What moved the score, in at most five words. */
 fun wellbeingReason(w: Wellbeing): String {
-    val parts = listOf("sleep" to w.sleep, "steps" to w.steps, "resting heart rate" to w.heart)
+    val parts = listOf("sleep" to w.sleep, "steps" to w.steps, "resting HR" to w.heart)
         .mapNotNull { (name, part) -> part?.let { name to it - w.score } }
     if (parts.size == 1) return "Only ${parts[0].first} so far"
-    val up = parts.filter { it.second >= PULL_POINTS }.joinToString(" and ") { it.first }
-    val down = parts.filter { it.second <= -PULL_POINTS }.joinToString(" and ") { it.first }
+    val up = parts.filter { it.second >= PULL_POINTS }.maxByOrNull { it.second }?.first
+    val down = parts.filter { it.second <= -PULL_POINTS }.minByOrNull { it.second }?.first
     return when {
-        up.isEmpty() && down.isEmpty() -> "All parts about even"
-        down.isEmpty() -> "Pulled up by $up"
-        up.isEmpty() -> "Pulled down by $down"
-        else -> "Pulled up by $up, down by $down"
+        up != null && down != null -> "${up.replaceFirstChar(Char::uppercase)} up, $down down"
+        up != null -> "Lifted by $up"
+        down != null -> "Held back by $down"
+        else -> "All about even"
     }
 }
 
