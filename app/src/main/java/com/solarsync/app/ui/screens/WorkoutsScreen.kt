@@ -5,11 +5,6 @@ import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,7 +13,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
@@ -48,7 +42,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -57,7 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,7 +73,20 @@ import com.solarsync.app.viewmodel.WorkoutLiveViewModel
 import com.solarsync.app.viewmodel.WorkoutsViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.toShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.solarsync.app.domain.compactDuration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -215,63 +220,57 @@ fun WorkoutsContent(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ScreenHeader(title = "Workouts", subtitle = "Phone and watch", onBack = onBack)
+            ScreenHeader(title = "Workouts", onBack = onBack)
             // While the phone records, its open workout is the hero, not a row in the history.
             val history = workouts.orEmpty().filterNot { activeStartMs != null && it.workout.startTime == activeStartMs }
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(start = ScreenGutter, end = ScreenGutter, top = 8.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                // The connected gap; separate blocks add their own space on top.
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 item(key = "live", contentType = "card") {
+                    val shape = groupShape(first = true, last = walks.isEmpty())
                     if (activeStartMs != null) {
                         LiveWorkoutCard(
                             startMs = activeStartMs,
                             distanceMeters = activeDistanceMeters,
                             heartRate = activeHeartRate,
+                            kmAlert = kmAlert,
+                            onKmAlert = onKmAlert,
                             onStop = onStopLive ?: {},
-                            clock = clock
+                            clock = clock,
+                            shape = shape
                         )
                     } else if (onStartLive != null) {
-                        StartWorkoutCard(onStart = onStartLive, permissionDenied = permissionDenied, empty = workouts?.isEmpty() == true)
+                        StartWorkoutCard(onStartLive, permissionDenied, kmAlert, onKmAlert, shape)
                     }
                 }
-                if (onStartLive != null) {
-                    item(key = "km-alert", contentType = "switch") {
-                        SolarCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
-                            SwitchRow("Buzz every km", kmAlert, onKmAlert, subtitle = "Split pace and heart rate on the watch")
-                        }
-                    }
-                }
-                items(walks, key = { "walk-${it.startMs}" }, contentType = { "walk" }) { walk ->
+                itemsIndexed(walks, key = { _, walk -> "walk-${walk.startMs}" }, contentType = { _, _ -> "walk" }) { i, walk ->
                     Box(listMotion()) {
-                        WalkSuggestionCard(walk, today, onSave = { onSaveWalk(walk.startMs) }, onDismiss = { onDismissWalk(walk.startMs) })
-                    }
-                }
-                if (workouts != null && workouts.isEmpty() && onStartLive == null) {
-                    item(key = "empty", contentType = "card") {
-                        EmptyStateCard(
-                            modifier = listMotion(),
-                            icon = Icons.Rounded.FitnessCenter,
-                            color = LocalSpotlight.current.accentInk,
-                            title = "No workouts yet",
-                            message = "Start one from the watch's Sport menu."
+                        WalkSuggestionCard(
+                            walk, today,
+                            onSave = { onSaveWalk(walk.startMs) },
+                            onDismiss = { onDismissWalk(walk.startMs) },
+                            shape = groupShape(first = i == 0 && activeStartMs == null && onStartLive == null, last = i == walks.lastIndex)
                         )
                     }
+                }
+                if (workouts != null && workouts.isEmpty() && activeStartMs == null) {
+                    item(key = "empty", contentType = "empty") { NoWorkouts(listMotion()) }
                 }
                 if (history.isNotEmpty()) {
-                    item(key = "week", contentType = "week") { Box(listMotion()) { WeekSummaryCard(history, today) } }
-                    item(key = "history-title", contentType = "title") {
-                        Text(
-                            "History",
-                            style = SpotType.strong,
-                            color = LocalSpotlight.current.muted,
-                            modifier = listMotion().padding(start = 4.dp, top = 8.dp).semantics { heading() }
-                        )
+                    item(key = "week", contentType = "week") {
+                        Box(listMotion().padding(top = 21.dp)) { WeekSummary(history, today) }
                     }
                 }
-                items(history, key = { it.workout.id }, contentType = { "workout" }) { summary ->
-                    WorkoutCard(summary, today, onClick = { selectedId = summary.workout.id }, modifier = listMotion())
+                itemsIndexed(history, key = { _, it -> it.workout.id }, contentType = { _, _ -> "workout" }) { i, summary ->
+                    WorkoutCard(
+                        summary, today,
+                        onClick = { selectedId = summary.workout.id },
+                        shape = groupShape(first = i == 0, last = i == history.lastIndex),
+                        modifier = if (i == 0) listMotion().padding(top = 25.dp) else listMotion()
+                    )
                 }
             }
         }
@@ -279,9 +278,108 @@ fun WorkoutsContent(
     }
 }
 
+private val InnerRadius = 6.dp
+
+/** One connected group: round outside, tight where two pieces meet. */
+private fun groupShape(first: Boolean, last: Boolean): Shape {
+    val top = if (first) SpotRadius else InnerRadius
+    val bottom = if (last) SpotRadius else InnerRadius
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
+@Composable
+private fun largeText() = LocalDensity.current.fontScale > 1.3f
+
+/** The hero while nothing records: one big Start button, and the per-kilometre buzz under it. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun StartWorkoutCard(
+    onStart: () -> Unit,
+    permissionDenied: Boolean,
+    kmAlert: Boolean,
+    onKmAlert: (Boolean) -> Unit,
+    shape: Shape
+) {
+    val spot = LocalSpotlight.current
+    Column(Modifier.fillMaxWidth().clip(shape).background(spot.accent)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 22.dp, end = 18.dp, top = 22.dp, bottom = 22.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Outdoor workout",
+                style = SpotType.headline.copy(fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-1.2).sp),
+                color = spot.onAccent,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(12.dp))
+            val press = remember { MutableInteractionSource() }
+            Box(
+                Modifier
+                    .size(96.dp)
+                    .squish(press)
+                    .clip(MaterialShapes.Cookie9Sided.toShape())
+                    .background(spot.onAccent)
+                    .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "Start an outdoor workout", onClick = onStart),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Start", tint = spot.accent, modifier = Modifier.size(48.dp))
+            }
+        }
+        if (permissionDenied) {
+            Text(
+                "Allow location to record the route.",
+                style = SpotType.strong,
+                color = spot.onAccent,
+                modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 14.dp)
+            )
+        }
+        KmAlertRow(kmAlert, onKmAlert)
+    }
+}
+
+/** "Buzz every km" on the accent fill, under a hairline. */
+@Composable
+private fun KmAlertRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val spot = LocalSpotlight.current
+    HorizontalDivider(Modifier.padding(horizontal = 22.dp), color = spot.onAccent.copy(alpha = 0.16f))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .heightIn(min = 56.dp)
+            .padding(start = 22.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Buzz every km", style = SpotType.strong, color = spot.onAccent, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = spot.accent,
+                checkedTrackColor = spot.onAccent,
+                checkedBorderColor = spot.onAccent,
+                uncheckedThumbColor = spot.onAccent,
+                uncheckedTrackColor = spot.accent,
+                uncheckedBorderColor = spot.onAccent
+            )
+        )
+    }
+}
+
 /** Shown while the phone records an outdoor workout: the running clock at hero size, live figures and a solid Stop. */
 @Composable
-private fun LiveWorkoutCard(startMs: Long, distanceMeters: Double, heartRate: Int?, onStop: () -> Unit, clock: () -> Long) {
+private fun LiveWorkoutCard(
+    startMs: Long,
+    distanceMeters: Double,
+    heartRate: Int?,
+    kmAlert: Boolean,
+    onKmAlert: (Boolean) -> Unit,
+    onStop: () -> Unit,
+    clock: () -> Long,
+    shape: Shape
+) {
     val spot = LocalSpotlight.current
     var now by remember { mutableStateOf(clock()) }
     LaunchedEffect(startMs) {
@@ -291,67 +389,57 @@ private fun LiveWorkoutCard(startMs: Long, distanceMeters: Double, heartRate: In
         }
     }
     val elapsedSec = ((now - startMs) / 1000).coerceAtLeast(0)
-    val pulse by rememberInfiniteTransition(label = "live").animateFloat(
-        initialValue = 1f,
-        targetValue = 0.3f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "pulse"
-    )
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(SpotRadius))
-            .background(spot.accent)
-            .padding(start = 20.dp, end = 18.dp, top = 16.dp, bottom = 18.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Outdoor workout", style = SpotType.strong, color = spot.onAccent, modifier = Modifier.weight(1f), maxLines = 1)
+    Column(Modifier.fillMaxWidth().clip(shape).background(spot.accent)) {
+        Column(Modifier.padding(start = 22.dp, end = 18.dp, top = 18.dp, bottom = 18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Outdoor workout", style = SpotType.strong.copy(fontSize = 16.sp), color = spot.onAccent, modifier = Modifier.weight(1f))
+                Row(
+                    Modifier.clip(CircleShape).background(spot.onAccent).padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(spot.accent))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Live", style = SpotType.strong.copy(fontSize = 12.sp), color = spot.accent)
+                }
+            }
+            FitText(
+                elapsedText(elapsedSec),
+                style = SpotType.display.copy(fontSize = 112.sp, lineHeight = 120.sp),
+                color = spot.onAccent,
+                modifier = Modifier.padding(top = 8.dp).semantics { contentDescription = "Elapsed ${elapsedText(elapsedSec)}" }
+            )
+            HeroFigures(
+                listOf(
+                    "Distance" to String.format(Locale.ENGLISH, "%.2f km", distanceMeters / 1000.0),
+                    "Heart" to (heartRate?.let { "$it bpm" } ?: "--"),
+                    "Pace" to paceText(elapsedSec, distanceMeters)
+                )
+            )
+            Spacer(Modifier.height(20.dp))
+            val press = remember { MutableInteractionSource() }
             Row(
-                Modifier.clip(CircleShape).background(spot.onAccent).padding(horizontal = 12.dp, vertical = 6.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .squish(press)
+                    .heightIn(min = 64.dp)
+                    .clip(CircleShape)
+                    .background(spot.onAccent)
+                    .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "Stop and save the workout", onClick = onStop),
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(8.dp).graphicsLayer { alpha = pulse }.clip(CircleShape).background(spot.accent))
-                Spacer(Modifier.width(6.dp))
-                Text("Live", style = SpotType.strong.copy(fontSize = 12.sp), color = spot.accent)
-            }
-        }
-        FitText(
-            elapsedText(elapsedSec),
-            style = SpotType.hero,
-            color = spot.onAccent,
-            modifier = Modifier.padding(top = 10.dp).semantics { contentDescription = "Elapsed ${elapsedText(elapsedSec)}" }
-        )
-        Text("Recording with the phone GPS", style = SpotType.label, color = spot.onAccentSoft)
-        HeroFigures(
-            listOf(
-                "Distance" to String.format(Locale.ENGLISH, "%.2f km", distanceMeters / 1000.0),
-                "Heart rate" to (heartRate?.let { "$it bpm" } ?: "--"),
-                "Pace" to paceText(elapsedSec, distanceMeters)
-            )
-        )
-        Spacer(Modifier.height(18.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .clip(CircleShape)
-                .background(spot.onAccent)
-                .clickable(role = Role.Button, onClickLabel = "Stop and save the workout", onClick = onStop),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(spot.accent))
+                Box(Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(spot.accent))
                 Spacer(Modifier.width(10.dp))
-                Text("Stop workout", style = SpotType.strong.copy(fontSize = 15.sp), color = spot.accent)
+                Text("Stop", style = SpotType.strong.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = spot.accent)
             }
         }
+        KmAlertRow(kmAlert, onKmAlert)
     }
 }
 
-/** As Today's workout card: icon tile, what it does, and a Start pill in the accent. */
 /** A step-heavy hour offered as a walk: save it to history, or say it wasn't one. */
 @Composable
-private fun WalkSuggestionCard(walk: WalkCandidate, today: LocalDate, onSave: () -> Unit, onDismiss: () -> Unit) {
+private fun WalkSuggestionCard(walk: WalkCandidate, today: LocalDate, onSave: () -> Unit, onDismiss: () -> Unit, shape: Shape) {
     val spot = LocalSpotlight.current
     val start = Instant.ofEpochMilli(walk.startMs).atZone(ZoneId.systemDefault())
     val day = when (start.toLocalDate()) {
@@ -359,82 +447,54 @@ private fun WalkSuggestionCard(walk: WalkCandidate, today: LocalDate, onSave: ()
         today.minusDays(1) -> "Yesterday"
         else -> start.format(DateTimeFormatter.ofPattern("EEE"))
     }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(SpotRadius)).background(spot.card).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Walk?", style = SpotType.strong.copy(fontSize = 15.sp), color = spot.text, maxLines = 1)
-            Text(
-                "$day ${start.toLocalTime().format(clockFormat())} · ${formatCount(walk.steps)} steps",
-                style = SpotType.foot.copy(fontSize = 12.sp), color = spot.muted, maxLines = 1
-            )
+    Column(Modifier.fillMaxWidth().clip(shape).background(spot.card).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            WorkoutTile(WALK_SPORT_KIND)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Was this a walk?", style = SpotType.strong.copy(fontSize = 16.sp), color = spot.text)
+                Text(
+                    "$day ${start.toLocalTime().format(clockFormat())} · ${formatCount(walk.steps)} steps",
+                    style = SpotType.foot, color = spot.muted
+                )
+            }
         }
-        TextButton(onClick = onDismiss) { Text("No", color = spot.muted) }
-        val press = remember { MutableInteractionSource() }
-        Box(
-            Modifier
-                .minimumInteractiveComponentSize()
-                .squish(press)
-                .heightIn(min = 40.dp)
-                .clip(CircleShape)
-                .background(spot.selected)
-                .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "Save as a walk", onClick = onSave)
-                .padding(horizontal = 20.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("Save", style = SpotType.strong.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = spot.onSelected)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WalkButton("No", "Dismiss this walk", spot.tile, spot.text, onDismiss, Modifier.weight(1f))
+            WalkButton("Save", "Save as a walk", spot.selected, spot.onSelected, onSave, Modifier.weight(1.6f))
         }
     }
 }
 
 @Composable
-private fun StartWorkoutCard(onStart: () -> Unit, permissionDenied: Boolean, empty: Boolean) {
-    val spot = LocalSpotlight.current
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(SpotRadius)).background(spot.card).padding(14.dp)
+private fun WalkButton(text: String, label: String, fill: Color, ink: Color, onClick: () -> Unit, modifier: Modifier) {
+    val press = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .squish(press)
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            WorkoutTile(OUTDOOR_SPORT_KIND)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (empty) "No workouts yet" else "Outdoor workout",
-                    style = SpotType.strong.copy(fontSize = 15.sp),
-                    color = spot.text,
-                    maxLines = 1
-                )
-                Text(
-                    if (empty) "Or start on the watch" else "Phone GPS, watch heart rate",
-                    style = SpotType.foot.copy(fontSize = 12.sp),
-                    color = spot.muted,
-                    maxLines = 2
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            val press = remember { MutableInteractionSource() }
-            Box(
-                Modifier
-                    .minimumInteractiveComponentSize()
-                    .squish(press)
-                    .heightIn(min = 40.dp)
-                    .clip(CircleShape)
-                    .background(spot.selected)
-                    .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "Start an outdoor workout", onClick = onStart)
-                    .padding(horizontal = 22.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("Start", style = SpotType.strong.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = spot.onSelected)
-            }
+        Text(text, style = SpotType.strong.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = ink)
+    }
+}
+
+/** Under the hero when there is no history yet. */
+@Composable
+private fun NoWorkouts(modifier: Modifier = Modifier) {
+    val spot = LocalSpotlight.current
+    Column(modifier.fillMaxWidth().padding(top = 88.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(0x01, WALK_SPORT_KIND, 0x02).forEach { WorkoutTile(it) }
         }
-        if (permissionDenied) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Needs location permission to record the route.",
-                style = SpotType.foot.copy(fontSize = 12.sp),
-                color = spot.warn
-            )
-        }
+        Spacer(Modifier.height(18.dp))
+        Text("No workouts yet", style = SpotType.headline, color = spot.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+        Spacer(Modifier.height(6.dp))
+        Text("Or start on the watch", style = SpotType.label, color = spot.muted, textAlign = TextAlign.Center)
     }
 }
 
@@ -462,51 +522,68 @@ internal fun WorkoutTile(kind: Int?) {
     }
 }
 
-/** The last seven days: how many workouts, how long, how many steps, and minutes per day as thin capsules. */
+/** The last seven days, straight on the ground: three figures, then minutes per day as capsules. */
 @Composable
-private fun WeekSummaryCard(history: List<WorkoutSummary>, today: LocalDate) {
+private fun WeekSummary(history: List<WorkoutSummary>, today: LocalDate) {
     val spot = LocalSpotlight.current
     val zone = ZoneId.systemDefault()
     val days = (6 downTo 0).map { today.minusDays(it.toLong()) }
     val week = history.filter { Instant.ofEpochMilli(it.workout.startTime).atZone(zone).toLocalDate() in days }
     val minutesByDay = days.map { d ->
-        week.filter { Instant.ofEpochMilli(it.workout.startTime).atZone(zone).toLocalDate() == d }.sumOf { it.stats.durationMin }.toFloat()
+        week.filter { Instant.ofEpochMilli(it.workout.startTime).atZone(zone).toLocalDate() == d }.sumOf { it.stats.durationMin }
     }
-    SpotCard("Last 7 days", Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+    val most = minutesByDay.max().coerceAtLeast(1)
+    val description = days.zip(minutesByDay).joinToString(prefix = "Workout minutes, last 7 days: ") { (d, m) ->
+        "${d.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())} $m"
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Text("Last 7 days", style = SpotType.strong, color = spot.muted, modifier = Modifier.semantics { heading() })
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
             listOf(
                 "Workouts" to "${week.size}",
-                "Time" to durationText(week.sumOf { it.stats.durationMin }),
+                "Time" to compactDuration(week.sumOf { it.stats.durationMin }),
                 "Steps" to formatCount(week.sumOf { it.stats.steps })
             ).forEach { (label, value) ->
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).padding(end = 8.dp).semantics(mergeDescendants = true) {}) {
+                    FitText(value, style = SpotType.value.copy(fontSize = 32.sp, lineHeight = 38.sp), color = spot.text)
                     Text(label, style = SpotType.foot, color = spot.muted, maxLines = 1)
-                    FitText(value, style = SpotType.value.copy(fontSize = 22.sp, lineHeight = 28.sp), color = spot.text)
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
-        ThinBars(
-            values = minutesByDay,
-            color = spot.accentInk,
-            dim = spot.accentInk,
-            highlight = null,
-            barWidth = 10.dp,
-            description = days.zip(minutesByDay).joinToString(prefix = "Workout minutes, last 7 days: ") { (d, m) ->
-                "${d.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())} ${m.toInt()}"
-            },
-            modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp)
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(top = 20.dp).clearAndSetSemantics { contentDescription = description }) {
             days.forEachIndexed { i, d ->
-                Text(
-                    d.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()),
-                    style = SpotType.foot.copy(fontWeight = if (i == days.lastIndex) FontWeight.SemiBold else FontWeight.Medium),
-                    color = if (i == days.lastIndex) spot.text else spot.muted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
+                val minutes = minutesByDay[i]
+                val isToday = i == days.lastIndex
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.width(32.dp).height(104.dp).clip(CircleShape).background(spot.card),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        if (minutes > 0) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    // Never shorter than a circle, so a short workout still reads as one.
+                                    .height(32.dp + 72.dp * (minutes.toFloat() / most))
+                                    .clip(CircleShape)
+                                    .background(spot.selected)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .size(with(LocalDensity.current) { 26.sp.toDp() })
+                            .then(if (isToday) Modifier.background(spot.selected, CircleShape) else Modifier),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            d.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()),
+                            style = SpotType.foot.copy(fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium),
+                            color = if (isToday) spot.onSelected else spot.muted
+                        )
+                    }
+                }
             }
         }
     }
@@ -536,37 +613,33 @@ internal fun WorkoutCard(
     summary: WorkoutSummary,
     today: LocalDate,
     modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    shape: Shape = RoundedCornerShape(SpotRadius)
 ) {
     val spot = LocalSpotlight.current
-    val stats = summary.stats
-    val details = listOfNotNull(
-        workoutWhen(summary.workout.startTime, today, clockFormat()),
-        stats.avgHr?.let { "$it bpm avg" },
-        stats.steps.takeIf { it > 0 }?.let { "${formatCount(it)} steps" }
-    ).joinToString(" · ")
+    val large = largeText()
+    val duration = if (summary.stats.inProgress) "Live" else durationText(summary.stats.durationMin)
+    val durationStyle = SpotType.value.copy(fontSize = 20.sp, lineHeight = 26.sp)
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(SpotRadius))
+            .clip(shape)
             .background(spot.card)
             .then(if (onClick != null) Modifier.clickable(onClickLabel = "Open workout", onClick = onClick) else Modifier)
-            .padding(14.dp),
+            .padding(start = 14.dp, end = 18.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         WorkoutTile(summary.workout.sportKind)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(summary.workout.sportName, style = SpotType.strong.copy(fontSize = 15.sp), color = spot.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(details, style = SpotType.foot.copy(fontSize = 12.sp), color = spot.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(summary.workout.sportName, style = SpotType.strong.copy(fontSize = 16.sp), color = spot.text, maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis)
+            Text(workoutWhen(summary.workout.startTime, today, clockFormat()), style = SpotType.foot, color = spot.muted)
+            // Large text has no room for a second column.
+            if (large) Text(duration, style = durationStyle, color = spot.text)
         }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            if (stats.inProgress) "Live" else durationText(stats.durationMin),
-            style = SpotType.strong,
-            color = spot.text,
-            maxLines = 1,
-            modifier = Modifier.clip(CircleShape).background(spot.tile).padding(horizontal = 12.dp, vertical = 7.dp)
-        )
+        if (!large) {
+            Spacer(Modifier.width(10.dp))
+            Text(duration, style = durationStyle, color = spot.text, maxLines = 1)
+        }
     }
 }
