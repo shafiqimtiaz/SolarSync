@@ -216,9 +216,7 @@ private fun HealthSection(
     onFix: (HealthId) -> Unit
 ) {
     val rows = ids.mapNotNull { id -> items.firstOrNull { it.id == id } }
-    SolarCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 18.dp)) {
-        SectionTitle(title, modifier = Modifier.padding(horizontal = 20.dp))
-        Spacer(Modifier.height(6.dp))
+    SettingsCard(title) {
         rows.forEachIndexed { index, item ->
             if (index > 0) SettingsDivider()
             HealthRow(item, brand, onClick = { onFix(item.id) })

@@ -581,7 +581,7 @@ internal fun PacketSheetContent(
             .fillMaxWidth()
             .padding(start = 20.dp, end = 20.dp, bottom = 32.dp)
     ) {
-        Text("Packet", style = MaterialTheme.typography.titleMedium)
+        Text("Packet", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(4.dp))
         Text(
             "${entry.timeText}  ${entry.direction.name}  ${entry.characteristic}",
@@ -589,7 +589,7 @@ internal fun PacketSheetContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(12.dp))
-        Text(entry.text, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+        Text(entry.text, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = onCopyBytes, shape = CircleShape) { Text("Copy bytes") }

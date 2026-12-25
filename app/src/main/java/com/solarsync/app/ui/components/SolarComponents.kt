@@ -3,10 +3,11 @@ package com.solarsync.app.ui.components
 import androidx.compose.ui.semantics.contentDescription
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.graphicsLayer
 import com.solarsync.app.ui.theme.AA_UI
 import com.solarsync.app.ui.theme.LocalSpotlight
+import com.solarsync.app.ui.theme.bannerFill
+import com.solarsync.app.ui.theme.bestOn
 import com.solarsync.app.ui.theme.ensureContrast
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
@@ -246,9 +247,10 @@ fun ScreenHeader(
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineMedium,
+                // Tab roots get the large title.
+                style = if (onBack == null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
                 color = spot.text,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() }
             )
@@ -312,26 +314,29 @@ fun StatusBanner(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = tone.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, tone.copy(alpha = 0.28f))
+        shape = RoundedCornerShape(20.dp),
+        color = LocalSpotlight.current.bannerFill(tone)
     ) {
         Row(
-            modifier = Modifier.padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = text,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(vertical = 6.dp)
+                    .padding(vertical = 8.dp)
             )
             if (actionLabel != null && onAction != null) {
-                TextButton(onClick = onAction) {
-                    Text(actionLabel, color = tone, style = MaterialTheme.typography.labelLarge)
-                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = onAction,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = tone, contentColor = bestOn(tone)),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                ) { Text(actionLabel, style = MaterialTheme.typography.labelLarge) }
             }
             if (onDismiss != null) {
                 IconButton(onClick = onDismiss) {

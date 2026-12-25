@@ -1,6 +1,22 @@
 package com.solarsync.app.ui.components
 
 import androidx.compose.foundation.Canvas
+import com.solarsync.app.ui.theme.ensureContrast
+import com.solarsync.app.ui.theme.AA_UI
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,9 +61,13 @@ object SpotType {
     val hero: TextStyle @Composable get() = MaterialTheme.typography.displayLarge.copy(fontSize = 76.sp, lineHeight = 84.sp, letterSpacing = (-3).sp)
     val big: TextStyle @Composable get() = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp, lineHeight = 50.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp)
     val value: TextStyle @Composable get() = MaterialTheme.typography.displayLarge.copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
-    val label: TextStyle @Composable get() = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium)
-    val strong: TextStyle @Composable get() = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    val foot: TextStyle @Composable get() = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    val label: TextStyle @Composable get() = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    val strong: TextStyle @Composable get() = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    val foot: TextStyle @Composable get() = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    /** Hero numbers that stand straight on the ground. */
+    val display: TextStyle @Composable get() = MaterialTheme.typography.displayLarge.copy(fontSize = 96.sp, lineHeight = 100.sp, letterSpacing = (-4).sp)
+    /** Editorial sentences. */
+    val headline: TextStyle @Composable get() = MaterialTheme.typography.displayLarge.copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
 }
 
 /**
@@ -220,4 +240,80 @@ fun SpotStats(stats: List<Pair<String, String>>, modifier: Modifier = Modifier) 
             }
         }
     }
+}
+
+/** A bento tile for one metric: icon and label, a big value, and an optional mini chart along the bottom. */
+@Composable
+fun MetricTile(
+    label: String,
+    icon: ImageVector,
+    value: String,
+    modifier: Modifier = Modifier,
+    unit: String? = null,
+    container: Color = LocalSpotlight.current.card,
+    tint: Color = LocalSpotlight.current.accentInk,
+    onClick: (() -> Unit)? = null,
+    sub: String? = null,
+    content: @Composable ColumnScope.() -> Unit = {}
+) {
+    val spot = LocalSpotlight.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(SpotRadius))
+            .background(container)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Open ${label.lowercase()}", onClick = onClick) else Modifier)
+            .padding(16.dp),
+        // Spreads to a minimum height without ever claiming the parent's whole height.
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = ensureContrast(tint, listOf(container), AA_UI, spot.text), modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(label, style = SpotType.label, color = spot.muted)
+            }
+            SpotValue(value, unit, Modifier.padding(top = 10.dp))
+            if (sub != null) {
+                Text(sub, style = SpotType.foot, color = spot.muted)
+            }
+        }
+        Column(Modifier.padding(top = 12.dp), content = content)
+    }
+}
+
+private const val GAUGE_SWEEP = 260f
+
+/** An open arc with the gap at the bottom, drawn in once, with [content] in its middle. Give it a width. */
+@Composable
+fun Gauge(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    // As the tab bar: the accent on graphite, so a pale accent keeps its colour on white.
+    color: Color = LocalSpotlight.current.navAccent,
+    track: Color = LocalSpotlight.current.navBar,
+    stroke: Dp = 22.dp,
+    description: String? = null,
+    content: @Composable BoxScope.() -> Unit = {}
+) {
+    val entered = rememberEntered()
+    val target = progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    val shown = animateFloatAsState(if (entered) target else 0f, tween(ENTRY_MS, easing = FastOutSlowInEasing), label = "gauge")
+    Box(
+        modifier = modifier
+            // The open bottom needs less height than a full circle.
+            .aspectRatio(1.12f)
+            .then(if (description != null) Modifier.semantics(mergeDescendants = true) { contentDescription = description } else Modifier)
+            .drawBehind {
+                val width = stroke.toPx()
+                val topLeft = Offset(width / 2, width / 2)
+                val arc = Size(size.width - width, size.width - width)
+                val style = Stroke(width, cap = StrokeCap.Round)
+                val start = 270f - GAUGE_SWEEP / 2
+                drawArc(track, start, GAUGE_SWEEP, false, topLeft, arc, style = style)
+                val value = shown.value // read while drawing: only the draw phase re-runs
+                if (value > 0f) drawArc(color, start, GAUGE_SWEEP * value, false, topLeft, arc, style = Stroke(width * 0.64f, cap = StrokeCap.Round))
+            },
+        contentAlignment = Alignment.Center,
+        content = content
+    )
 }

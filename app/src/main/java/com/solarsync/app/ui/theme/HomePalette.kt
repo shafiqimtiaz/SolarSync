@@ -33,6 +33,12 @@ data class SpotlightPalette(
     val light: Color,
     val deep: Color,
     val rem: Color,
+    /** Tinted surfaces for the heart, sleep and active metric tiles. */
+    val heartCard: Color,
+    val sleepCard: Color,
+    val activeCard: Color,
+    /** The Sleep hero panel: deep indigo in both themes. */
+    val night: Color,
     /** The accent as a large fill: the hero card. */
     val accent: Color = Color.Unspecified,
     val onAccent: Color = Color.Unspecified,
@@ -91,7 +97,11 @@ data class SpotlightPalette(
             awake = Color(0xFFE9E6FF),
             light = Color(0xFF8B7CFF),
             deep = Color(0xFF4C40D6),
-            rem = Color(0xFFB9A8FF)
+            rem = Color(0xFFB9A8FF),
+            heartCard = Color(0xFF2A1216),
+            sleepCard = Color(0xFF1A1738),
+            activeCard = Color(0xFF2B1708),
+            night = Color(0xFF1D1842)
         )
 
         /** The same design on white: pale grey cards, near-black type, deeper metric colours. */
@@ -113,7 +123,11 @@ data class SpotlightPalette(
             awake = Color(0xFFB8AEFF),
             light = Color(0xFF7B6BF5),
             deep = Color(0xFF4C40D6),
-            rem = Color(0xFF6E5CF0)
+            rem = Color(0xFF6E5CF0),
+            heartCard = Color(0xFFFFE6E8),
+            sleepCard = Color(0xFFECE9FF),
+            activeCard = Color(0xFFFFEADF),
+            night = Color(0xFF17133A)
         )
 
         /** The default accent: Spotlight's yellow. */
@@ -182,6 +196,18 @@ private fun softest(on: Color, fill: Color, min: Float): Color {
     return on
 }
 
+/** The palette to use inside the night panel: the dark theme with the user's accent, on indigo. */
+val SpotlightPalette.nightPanel: SpotlightPalette
+    get() = SpotlightPalette.Dark.copy(
+        ground = night, card = night, chip = night, tile = Color(0xFF2E2860), muted = Color(0xFFA9A5C9), night = night
+    ).withAccent(accent)
+
+/** A status banner's solid surface: the ground washed with its tone. */
+fun SpotlightPalette.bannerFill(tone: Color): Color = lerp(ground, tone, 0.14f)
+
+/** The bars that are not the peak: the colour mixed halfway into the card, moved back only until it keeps 3:1. */
+fun dimmedBar(color: Color, card: Color, text: Color): Color = ensureContrast(lerp(card, color, 0.5f), listOf(card), AA_UI, text)
+
 /** A sleep stage's colour, deepened or lightened only as far as needed to read 3:1 on cards, tiles and the ground. */
 fun SpotlightPalette.sleepStage(stage: com.solarsync.app.domain.SleepStage): Color {
     val base = when (stage) {
@@ -190,5 +216,5 @@ fun SpotlightPalette.sleepStage(stage: com.solarsync.app.domain.SleepStage): Col
         com.solarsync.app.domain.SleepStage.LIGHT -> light
         com.solarsync.app.domain.SleepStage.DEEP -> deep
     }
-    return ensureContrast(base, listOf(card, tile, ground), AA_UI, text)
+    return ensureContrast(base, listOf(card, tile, ground, sleepCard), AA_UI, text)
 }

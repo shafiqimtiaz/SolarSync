@@ -23,11 +23,29 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.solarsync.app.ui.theme.LocalSpotlight
 import androidx.compose.ui.unit.dp
 
 private const val DISABLED_ALPHA = 0.5f
 
-/** A titled card holding settings rows. Rows add their own horizontal padding. */
+private val GROUP_SHAPE = RoundedCornerShape(24.dp)
+private val ROW_MIN_HEIGHT = 56.dp
+
+/**
+ * A titled group of settings rows: the title stands on the ground above one rounded surface, which
+ * [SettingsDivider] splits into connected pieces. A collapsible group ([onToggle]) keeps its title inside.
+ * Rows add their own horizontal padding.
+ */
 @Composable
 fun SettingsCard(
     title: String,
@@ -38,56 +56,87 @@ fun SettingsCard(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    SolarCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 18.dp)) {
-        if (onToggle == null && trailing != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle(title, modifier = Modifier.weight(1f))
-                trailing()
-            }
-        } else if (onToggle == null) {
-            SectionTitle(title, modifier = Modifier.padding(horizontal = 20.dp))
-        } else {
-            val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClickLabel = if (expanded) "Collapse" else "Expand", onClick = onToggle)
-                    .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                    .padding(start = 20.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SectionTitle(title, modifier = Modifier.weight(1f))
-                Icon(
-                    Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.rotate(turn)
-                )
+    val noteText: @Composable (Modifier) -> Unit = { at ->
+        if (note != null) {
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = at)
+        }
+    }
+    Column(modifier.fillMaxWidth()) {
+        if (onToggle == null) {
+            Column(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).semantics { heading() }
+                    )
+                    trailing?.invoke()
+                }
+                noteText(Modifier.padding(top = 2.dp))
             }
         }
-        AnimatedVisibility(visible = expanded) {
-            Column {
-                if (note != null) {
-                    Text(
-                        text = note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)
-                    )
+        Surface(Modifier.fillMaxWidth(), shape = GROUP_SHAPE, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                if (onToggle != null) {
+                    val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClickLabel = if (expanded) "Collapse" else "Expand", onClick = onToggle)
+                            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                            .heightIn(min = ROW_MIN_HEIGHT)
+                            .padding(start = 20.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SectionTitle(title, modifier = Modifier.weight(1f))
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.rotate(turn)
+                        )
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
-                content()
+                AnimatedVisibility(visible = expanded) {
+                    Column {
+                        if (onToggle != null) noteText(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp))
+                        content()
+                    }
+                }
             }
         }
     }
 }
 
+/** A thin gap of ground between two rows of a group, with the rows' inner corners rounded. */
 @Composable
 fun SettingsDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 20.dp),
-        color = MaterialTheme.colorScheme.outlineVariant
+    val ground = MaterialTheme.colorScheme.background
+    Spacer(
+        Modifier
+            .fillMaxWidth()
+            .height(3.dp)
+            .drawWithCache {
+                val r = 6.dp.toPx()
+                val corner = CornerRadius(r)
+                // Even-odd: the outer band minus the rounded ends of the rows above and below.
+                val gap = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRect(Rect(0f, -r, size.width, size.height + r))
+                    addRoundRect(RoundRect(Rect(0f, -r, size.width, 0f), bottomLeft = corner, bottomRight = corner))
+                    addRoundRect(RoundRect(Rect(0f, size.height, size.width, size.height + r), topLeft = corner, topRight = corner))
+                }
+                onDrawBehind { drawPath(gap, ground) }
+            }
     )
+}
+
+@Composable
+private fun RowIcon(icon: ImageVector?) {
+    if (icon == null) return
+    IconChip(icon, color = LocalSpotlight.current.accentInk)
+    Spacer(Modifier.width(12.dp))
 }
 
 @Composable
@@ -107,16 +156,19 @@ fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    icon: ImageVector? = null
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .heightIn(min = ROW_MIN_HEIGHT)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        RowIcon(icon)
         RowTexts(title, subtitle, Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
         Switch(
@@ -140,21 +192,23 @@ fun StepperRow(
     onPlus: () -> Unit,
     modifier: Modifier = Modifier,
     canMinus: Boolean = true,
-    canPlus: Boolean = true
+    canPlus: Boolean = true,
+    icon: ImageVector? = null
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = ROW_MIN_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Spacer(Modifier.width(8.dp))
+        RowIcon(icon)
         Text(
             title,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 8.dp)
+            modifier = Modifier.weight(1f)
         )
         IconButton(onClick = onMinus, enabled = canMinus) { Icon(Icons.Rounded.Remove, contentDescription = "Decrease $title") }
         Text(
@@ -177,7 +231,8 @@ fun <T> ChoiceRow(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    icon: ImageVector? = null
 ) {
     Column(
         modifier = modifier
@@ -185,7 +240,10 @@ fun <T> ChoiceRow(
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
-        RowTexts(title, subtitle)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RowIcon(icon)
+            RowTexts(title, subtitle)
+        }
         Spacer(Modifier.height(8.dp))
         SegmentedToggle(options, selected, onSelect, enabled = enabled)
     }
@@ -198,15 +256,18 @@ fun ActionRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
-    showChevron: Boolean = true
+    showChevron: Boolean = true,
+    icon: ImageVector? = null
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
+            .heightIn(min = ROW_MIN_HEIGHT)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        RowIcon(icon)
         RowTexts(title, subtitle, Modifier.weight(1f), titleColor)
         if (showChevron) {
             Icon(
@@ -219,23 +280,24 @@ fun ActionRow(
 }
 
 @Composable
-fun InfoRow(title: String, value: String, modifier: Modifier = Modifier) {
+fun InfoRow(title: String, value: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = ROW_MIN_HEIGHT)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        RowIcon(icon)
+        // The title is measured first, up to a limit; the value takes the rest and ends at the row's edge.
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.widthIn(max = 210.dp))
         Spacer(Modifier.width(12.dp))
         Text(
             value,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier.weight(1f)
         )
     }
 }

@@ -408,7 +408,6 @@ private fun FaceUploadCard(
             )
             SettingsDivider()
             ActionRow("Choose file", onClick = onChooseFile, showChevron = false)
-            SettingsDivider()
             if (chosen != null) {
                 SettingsDivider()
                 if (connected) {

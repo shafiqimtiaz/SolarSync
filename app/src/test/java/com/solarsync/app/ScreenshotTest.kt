@@ -1,5 +1,32 @@
 package com.solarsync.app
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.DirectionsWalk
+import com.solarsync.app.ui.components.MetricTile
+import com.solarsync.app.ui.components.Gauge
+import com.solarsync.app.ui.components.SpotType
+import com.solarsync.app.ui.components.ThinBars
+import com.solarsync.app.ui.components.StatusBanner
+import com.solarsync.app.ui.components.SettingsCard
+import com.solarsync.app.ui.components.SettingsDivider
+import com.solarsync.app.ui.components.ActionRow
+import com.solarsync.app.ui.components.SwitchRow
+import com.solarsync.app.ui.components.StepperRow
+import com.solarsync.app.ui.components.ChoiceRow
+import com.solarsync.app.ui.components.InfoRow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1134,4 +1161,52 @@ class ScreenshotTest {
             onRescan = {}
         )
     }
+
+    @Composable
+    private fun SharedPieces() {
+        val spot = com.solarsync.app.ui.theme.LocalSpotlight.current
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricTile(
+                    "Heart", Icons.Rounded.Favorite, "72", Modifier.weight(1f).heightIn(min = 170.dp), unit = "bpm",
+                    container = spot.heartCard, tint = spot.heart, sub = "Resting 58", onClick = {}
+                ) { ThinBars(listOf(3f, 5f, 4f, 7f, 6f, 8f, 5f, 9f, 6f, 7f), spot.heart, "Heart", Modifier.fillMaxWidth().height(36.dp)) }
+                MetricTile(
+                    "Sleep", Icons.Rounded.Bedtime, "7h 24m", Modifier.weight(1f).fillMaxHeight(),
+                    container = spot.sleepCard, tint = spot.light, sub = "Goal 8h"
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricTile("Active", Icons.Rounded.LocalFireDepartment, "24", Modifier.weight(1f), unit = "min", container = spot.activeCard, tint = spot.active)
+                MetricTile("Steps", Icons.Rounded.DirectionsWalk, "6,420", Modifier.weight(1f))
+            }
+            Gauge(0.72f, Modifier.width(280.dp).align(Alignment.CenterHorizontally), description = "Score 72 of 100") {
+                Text("72", style = SpotType.display, color = spot.text)
+            }
+            StatusBanner("Reconnecting to your watch", spot.warn, actionLabel = "Cancel", onAction = {})
+            StatusBanner("Could not connect", MaterialTheme.colorScheme.error, onDismiss = {})
+            SettingsCard("Grouped rows", note = "Connected pieces with leading icons.") {
+                ActionRow("Action", onClick = {}, subtitle = "With a subtitle", icon = Icons.Rounded.Favorite)
+                SettingsDivider()
+                SwitchRow("Switch", true, {}, icon = Icons.Rounded.Bedtime)
+                SettingsDivider()
+                StepperRow("Stepper", "10 min", {}, {}, icon = Icons.Rounded.LocalFireDepartment)
+                SettingsDivider()
+                ChoiceRow("Choice", listOf(1 to "One", 2 to "Two"), 1, {}, icon = Icons.Rounded.DirectionsWalk)
+                SettingsDivider()
+                InfoRow("Info", "A long value that has to wrap onto a second line", icon = Icons.Rounded.Favorite)
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1300dp-xxhdpi")
+    fun components() = capture("components") { SharedPieces() }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1300dp-xxhdpi")
+    fun componentsLight() = capture("components_light", themeMode = ThemeMode.LIGHT) { SharedPieces() }
 }

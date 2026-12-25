@@ -67,4 +67,37 @@ class SpotlightContrastTest {
             }
         }
     }
+
+    @Test
+    fun metricSurfacesAndNightPanel() = palettes.forEach { (name, p) ->
+        val night = p.nightPanel
+        listOf(
+            "heartCard" to p.heartCard, "sleepCard" to p.sleepCard, "activeCard" to p.activeCard
+        ).forEach { (bg, c) ->
+            check(name, "text on $bg", p.text, c, AA_TEXT)
+            check(name, "muted on $bg", p.muted, c, AA_TEXT)
+        }
+        check(name, "heart on its card", p.heart, p.heartCard, AA_UI)
+        check(name, "sleep on its card", p.light, p.sleepCard, AA_UI)
+        check(name, "active on its card", p.active, p.activeCard, AA_UI)
+        listOf("night" to night.card, "night tile" to night.tile).forEach { (bg, c) ->
+            check(name, "text on $bg", night.text, c, AA_TEXT)
+            check(name, "muted on $bg", night.muted, c, AA_TEXT)
+            check(name, "accent ink on $bg", night.accentInk, c, AA_UI)
+        }
+        com.solarsync.app.domain.SleepStage.entries.forEach { stage ->
+            check(name, "sleep $stage on sleepCard", p.sleepStage(stage), p.sleepCard, AA_UI)
+            check(name, "sleep $stage on night", night.sleepStage(stage), night.card, AA_UI)
+            check(name, "sleep $stage on night tile", night.sleepStage(stage), night.tile, AA_UI)
+        }
+    }
+
+    @Test
+    fun bannersAndDimmedBarsRead() = palettes.forEach { (name, p) ->
+        listOf("warn" to p.warn, "live" to p.live, "heart" to p.heart, "accent" to p.accentInk).forEach { (what, tone) ->
+            check(name, "text on a $what banner", p.text, p.bannerFill(tone), AA_TEXT)
+            check(name, "$what banner button", bestOn(tone), tone, AA_TEXT)
+            check(name, "dimmed $what bar on card", dimmedBar(tone, p.card, p.text), p.card, AA_UI)
+        }
+    }
 }
