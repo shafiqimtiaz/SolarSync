@@ -665,7 +665,7 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1080dp-xxhdpi")
     fun battery() = capture("battery") {
         Framed(Routes.BATTERY) {
             BatteryContent(
@@ -677,6 +677,23 @@ class ScreenshotTest {
                 days = fakeBatteryDays()
             )
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1080dp-xxhdpi")
+    fun batteryLight() = capture("battery_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.BATTERY) { BatteryContent(fakeBattery(), 84, 1.1f, onBack = {}, onSyncClick = {}, days = fakeBatteryDays()) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1300dp-xxhdpi")
+    fun batteryFontScale15() = capture("battery_font_1_5", fontScale = 1.5f) {
+        Framed(Routes.BATTERY) { BatteryContent(fakeBattery(), 14, 1.1f, onBack = {}, onSyncClick = {}, days = fakeBatteryDays()) }
+    }
+
+    @Test
+    fun batteryEmpty() = capture("battery_empty") {
+        Framed(Routes.BATTERY) { BatteryContent(emptyList(), null, null, onBack = {}, onSyncClick = {}) }
     }
 
     private val watchState = WatchUiState(
@@ -814,8 +831,12 @@ class ScreenshotTest {
     }
 
     @Composable
-    private fun Trends() = TrendsContent(
-        dailySummaries = fakeSummaries(),
+    private fun Trends(
+        tab: TrendsTab = TrendsTab.WEEK,
+        summaries: List<DailySummaryEntity> = fakeSummaries()
+    ) = TrendsContent(
+        initialTab = tab,
+        dailySummaries = summaries,
         allTimeStats = AllTimeStats(totalSteps = 336_430, daysTracked = 45),
         month = YearMonth.of(2026, 12),
         goal = 8000,
@@ -828,15 +849,44 @@ class ScreenshotTest {
     )
 
     @Test
-    @Config(qualifiers = "w411dp-h4600dp-xxhdpi")
-    fun trends() = capture("trends") { Framed(Routes.TRENDS) { Trends() } }
+    @Config(qualifiers = "w411dp-h1420dp-xxhdpi")
+    fun trendsWeek() = capture("trends_week") { Framed(Routes.TRENDS) { Trends(TrendsTab.WEEK) } }
 
     @Test
-    fun trendsLight() = capture("trends_light", themeMode = ThemeMode.LIGHT) { Framed(Routes.TRENDS) { Trends() } }
+    @Config(qualifiers = "w411dp-h1420dp-xxhdpi")
+    fun trendsWeekLight() = capture("trends_week_light", themeMode = ThemeMode.LIGHT) { Framed(Routes.TRENDS) { Trends(TrendsTab.WEEK) } }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
-    fun trendsFontScale15() = capture("trends_font_1_5", fontScale = 1.5f) { Framed(Routes.TRENDS) { Trends() } }
+    @Config(qualifiers = "w411dp-h1620dp-xxhdpi")
+    fun trendsWeekFontScale15() = capture("trends_week_font_1_5", fontScale = 1.5f) { Framed(Routes.TRENDS) { Trends(TrendsTab.WEEK) } }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1520dp-xxhdpi")
+    fun trendsPatterns() = capture("trends_patterns") { Framed(Routes.TRENDS) { Trends(TrendsTab.PATTERNS) } }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1520dp-xxhdpi")
+    fun trendsPatternsLight() = capture("trends_patterns_light", themeMode = ThemeMode.LIGHT) { Framed(Routes.TRENDS) { Trends(TrendsTab.PATTERNS) } }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1720dp-xxhdpi")
+    fun trendsPatternsFontScale15() = capture("trends_patterns_font_1_5", fontScale = 1.5f) { Framed(Routes.TRENDS) { Trends(TrendsTab.PATTERNS) } }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun trendsAll() = capture("trends_all") { Framed(Routes.TRENDS) { Trends(TrendsTab.ALL) } }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun trendsAllLight() = capture("trends_all_light", themeMode = ThemeMode.LIGHT) { Framed(Routes.TRENDS) { Trends(TrendsTab.ALL) } }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp-xxhdpi")
+    fun trendsEmpty() = capture("trends_empty") { Framed(Routes.TRENDS) { Trends(summaries = emptyList()) } }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp-xxhdpi")
+    fun trendsEmptyLight() = capture("trends_empty_light", themeMode = ThemeMode.LIGHT) { Framed(Routes.TRENDS) { Trends(summaries = emptyList()) } }
 
     private val fakeApps = listOf("Calendar", "Chrome", "Gmail", "Maps", "Messages", "Phone", "Signal", "Telegram", "WhatsApp")
         .map { AppEntry("com.example.${it.lowercase()}", it) }
