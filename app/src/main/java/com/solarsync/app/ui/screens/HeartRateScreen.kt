@@ -265,7 +265,6 @@ private fun LazyListScope.periodItems(state: HeartUiState) {
                 color = HeartColor,
                 labelEvery = if (week) 1 else 5,
                 lineValues = window.map { (_, s) -> s?.restingHeartRate?.takeIf { it > 0 }?.toFloat() },
-                lineColor = Color.White,
                 description = barChartDescription(
                     "Daily average heart rate, last ${state.range.days} days",
                     window.map { it.second?.avgHeartRate ?: 0f }, "bpm"

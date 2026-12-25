@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.solarsync.app.domain.MAX_CHART_POINTS
+import com.solarsync.app.ui.theme.dimmedBar
 import com.solarsync.app.domain.barChartDescription
 import com.solarsync.app.domain.downsample
 import com.solarsync.app.domain.lineChartDescription
@@ -120,7 +121,8 @@ fun LineAreaChart(
     val markerColor = MaterialTheme.colorScheme.onSurface
     val measurer = rememberTextMeasurer()
     val chartDensity = rememberChartDensity()
-    val points = remember(data) { downsample(data.map(::finite), MAX_CHART_POINTS) }
+    // Missing values are dropped, not drawn as zero; the line's spacing closes up over them.
+    val points = remember(data) { downsample(data.filter { it.isFinite() }, MAX_CHART_POINTS) }
     val summary = description ?: remember(data) { lineChartDescription("Chart", data, "") }
     var selected by remember(data) { mutableStateOf<Int?>(null) }
     // The line draws in from the left the first time the chart shows.
@@ -140,7 +142,7 @@ fun LineAreaChart(
     Column(modifier = modifier.fillMaxWidth()) {
     if (pointLabel != null) {
         Text(
-            text = selected?.let { pointLabel(it) } ?: "Tap or drag on the chart to see a reading",
+            text = selected?.let { pointLabel(it) } ?: "Touch the chart to read a value",
             style = MaterialTheme.typography.labelLarge,
             color = if (selected != null) color else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 8.dp)
@@ -184,7 +186,7 @@ fun LineAreaChart(
                     val b = to.coerceIn(lo, hi)
                     if (b <= a) null else Triple(yOf(b), yOf(a), c)
                 }
-                val markerPoints = markers.filter { it in data.indices }.map { Offset(xOfIndex(it), yOf(finite(data[it]))) }
+                val markerPoints = markers.filter { it in data.indices && data[it].isFinite() }.map { Offset(xOfIndex(it), yOf(data[it])) }
                 val stepX = plotRight / (points.size - 1)
                 val offsets = points.mapIndexed { i, v -> Offset(i * stepX, yOf(v)) }
                 val line = smoothPath(offsets)
@@ -233,13 +235,13 @@ fun LineAreaChart(
                     }
                     if (reveal >= 1f) {
                         drawCircle(haloColor, radius = haloRadius, center = end)
-                        drawCircle(Color.White, radius = whiteRadius, center = end)
+                        drawCircle(markerColor, radius = whiteRadius, center = end)
                         drawCircle(color, radius = dotRadius, center = end)
                     }
-                    selected?.takeIf { it in data.indices }?.let { i ->
-                        val p = Offset(xOfIndex(i), yOf(finite(data[i])))
+                    selected?.takeIf { it in data.indices && data[it].isFinite() }?.let { i ->
+                        val p = Offset(xOfIndex(i), yOf(data[i]))
                         drawLine(markerColor.copy(alpha = 0.4f), Offset(p.x, top), Offset(p.x, bottom), strokeWidth = gridStroke)
-                        drawCircle(Color.White, radius = whiteRadius, center = p)
+                        drawCircle(markerColor, radius = whiteRadius, center = p)
                         drawCircle(color, radius = dotRadius, center = p)
                     }
                     xLabelLayouts.forEachIndexed { i, layout -> drawText(layout, topLeft = xLabelPositions[i]) }
@@ -260,13 +262,14 @@ fun BarChart(
     goal: Float? = null,
     /** Optional second series drawn as a line over the bars (null = no value that day). */
     lineValues: List<Float?> = emptyList(),
-    lineColor: Color = Color.White,
+    lineColor: Color = MaterialTheme.colorScheme.onSurface,
     /** What a screen reader says; defaults to a summary of [values]. */
     description: String? = null
 ) {
     val axisStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
-    val goalColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+    val goalColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val dimColor = dimmedBar(color, MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.onSurface)
     val stubColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     val measurer = rememberTextMeasurer()
     val chartDensity = rememberChartDensity()
@@ -324,11 +327,7 @@ fun BarChart(
                         )
                     }
                     // The peak bar at full strength, the rest dimmed, like Today's heart bars.
-                    val emphasis = if (v == peak) 1f else 0.5f
-                    Bar(
-                        path,
-                        SolidColor(color.copy(alpha = emphasis))
-                    )
+                    Bar(path, SolidColor(if (v == peak) color else dimColor))
                 }
                 val step = labelEvery.coerceAtLeast(1)
                 val labelDraws = safeValues.indices.mapNotNull { i ->
@@ -360,7 +359,8 @@ fun BarChart(
                 val lineStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 val dotRadius = if (linePoints.size > 14) 2.dp.toPx() else 3.5.dp.toPx()
                 val gridStroke = 1.dp.toPx()
-                val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
+                val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+                val goalStroke = 1.5.dp.toPx()
 
                 onDrawBehind {
                     levelYs.forEachIndexed { i, y ->
@@ -368,7 +368,7 @@ fun BarChart(
                         drawAxisLabel(levelLayouts[i], size.width, y)
                     }
                     if (goalY != null) {
-                        drawLine(goalColor, Offset(0f, goalY), Offset(plotRight, goalY), strokeWidth = gridStroke, pathEffect = dash)
+                        drawLine(goalColor, Offset(0f, goalY), Offset(plotRight, goalY), strokeWidth = goalStroke, pathEffect = dash)
                     }
                     labelDraws.forEach { (layout, at) -> drawText(layout, topLeft = at) }
                     bars.forEach { bar -> if (bar != null) drawPath(bar.path, bar.brush) }
@@ -400,7 +400,7 @@ fun Sparkline(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val points = remember(data) { downsample(data.map(::finite), 40) }
+    val points = remember(data) { downsample(data.filter { it.isFinite() }, 40) }
     Box(
         modifier = modifier.drawWithCache {
             if (points.size < 2) return@drawWithCache onDrawBehind {}
