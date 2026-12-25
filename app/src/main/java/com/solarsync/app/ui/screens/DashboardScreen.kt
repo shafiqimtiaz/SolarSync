@@ -12,7 +12,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Watch
@@ -31,21 +34,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,7 +55,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.solarsync.app.R
 import com.solarsync.app.ble.AlarmSlot
 import com.solarsync.app.ble.HaylouConnectionManager.ConnectionState
 import com.solarsync.app.ble.describe
@@ -79,7 +78,6 @@ import com.solarsync.app.domain.nextAlarmText
 import com.solarsync.app.domain.nightEndingOn
 import com.solarsync.app.domain.recentBpm
 import com.solarsync.app.domain.relativeTimeText
-import com.solarsync.app.domain.todayInsight
 import com.solarsync.app.repository.SensorRepository.TodayStats
 import com.solarsync.app.ui.LocalIs24Hour
 import com.solarsync.app.ui.clockFormat
@@ -160,7 +158,6 @@ fun DashboardScreen(
         isSyncing = isSyncing,
         stats = todayStats,
         activeMinutes = todaySummary?.activeMinutes ?: 0,
-        restingHeartRate = todaySummary?.restingHeartRate ?: 0,
         heart = heart,
         night = nightEndingOn(nights, selectedDate),
         today = today,
@@ -210,6 +207,7 @@ private class Home(
     val isLinked: Boolean,
     val isBusy: Boolean,
     val statusColor: Color,
+    val showWatch: Boolean,
     val watchLabel: String,
     val batteryLevel: Int?,
     val today: LocalDate,
@@ -217,7 +215,6 @@ private class Home(
     val hour: Int,
     val stats: TodayStats,
     val activeMinutes: Int,
-    val restingHeartRate: Int,
     val heart: List<HeartRateEntity>,
     val live: Boolean,
     val night: SleepNight?,
@@ -225,7 +222,8 @@ private class Home(
     val stepGoal: Int,
     val distance: Pair<String, String>,
     val kcal: Int,
-    val syncLine: String,
+    /** Null when there is nothing to say, or the empty state already says it. */
+    val syncLine: String?,
     /** The last sync is more than two intervals old. */
     val syncStale: Boolean,
     val onWatchClick: () -> Unit,
@@ -277,7 +275,6 @@ fun DashboardContent(
     /** Days on the strip that have synced data; they get a dot. */
     daysWithData: Set<LocalDate> = emptySet(),
     stepGoal: Int = 8000,
-    restingHeartRate: Int = 0,
     heart: List<HeartRateEntity> = emptyList(),
     night: SleepNight? = null,
     workouts: List<WorkoutEntity> = emptyList(),
@@ -307,6 +304,8 @@ fun DashboardContent(
     val anyData = shown.totalSteps > 0 || heart.isNotEmpty() || night != null || workouts.isNotEmpty()
     // A picked day with nothing on it still shows its (empty) cards; only an empty today asks to connect.
     val showCards = !isLoading && (anyData || date != today)
+    // The empty state has its own Connect button; a pill and a sync time above it would contradict it.
+    val asksToConnect = !isLoading && !showCards && !isLinked && !isBusy
     val spot = LocalSpotlight.current
 
     val nowMs by produceState(nowProvider()) {
@@ -323,11 +322,13 @@ fun DashboardContent(
         statusColor = when {
             isLinked -> spot.live
             isBusy -> WarnColor
-            else -> Color(0xFFB0B8C4)
+            else -> spot.muted
         },
+        showWatch = !asksToConnect,
         watchLabel = when {
             isLinked -> deviceLabel
-            isBusy -> "Connecting..."
+            connectionState is ConnectionState.Reconnecting -> "Reconnecting"
+            isBusy -> "Connecting"
             else -> "Tap to connect"
         },
         batteryLevel = if (isLinked) batteryLevel else null,
@@ -336,7 +337,6 @@ fun DashboardContent(
         hour = hour,
         stats = shown,
         activeMinutes = activeMinutes,
-        restingHeartRate = restingHeartRate,
         heart = heart,
         live = isConnected && date == today && heart.lastOrNull()?.let { nowMs - it.timestamp < LIVE_MS } == true,
         night = night,
@@ -345,10 +345,11 @@ fun DashboardContent(
         distance = distanceText(shown.totalSteps, heightCm, metric),
         kcal = caloriesKcal(shown.totalSteps, weightKg),
         syncLine = when {
+            asksToConnect -> null
             isSyncing -> "syncing…"
             lastSyncMs > 0L -> "synced ${relativeTimeText(nowMs, lastSyncMs)}"
             isConnected -> "pull down to sync"
-            else -> "not connected"
+            else -> null
         },
         syncStale = !isSyncing && lastSyncMs > 0L && nowMs - lastSyncMs > 2 * syncIntervalMin * 60_000L,
         onWatchClick = { if (isLinked || isBusy) menuOpen = true else onConnectClick() },
@@ -392,8 +393,6 @@ fun DashboardContent(
                     showHealthBanner = showHealthBanner,
                     onFixHealth = onFixHealth,
                     onDismissHealthBanner = onDismissHealthBanner,
-                    alarms = alarms,
-                    nowProvider = nowProvider,
                     modifier = Modifier.padding(horizontal = 18.dp)
                 )
             }
@@ -407,9 +406,12 @@ fun DashboardContent(
                         hasSavedDevice = hasSavedDevice,
                         onConnectClick = onConnectClick,
                         onForgetClick = onForgetClick,
-                        modifier = Modifier.padding(horizontal = ScreenGutter, vertical = 16.dp)
+                        modifier = Modifier.padding(horizontal = ScreenGutter)
                     )
                 }
+            }
+            if (!isLoading) {
+                item { NextAlarmRow(alarms, nowProvider, Modifier.padding(horizontal = 18.dp)) }
             }
         }
     }
@@ -424,15 +426,13 @@ private fun Banners(
     showHealthBanner: Boolean,
     onFixHealth: () -> Unit,
     onDismissHealthBanner: () -> Unit,
-    alarms: List<AlarmSlot>,
-    nowProvider: () -> Long,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Spacer(Modifier.height(4.dp))
         when (connectionState) {
             is ConnectionState.Reconnecting, ConnectionState.Connecting -> StatusBanner(
-                text = if (connectionState is ConnectionState.Reconnecting) connectionState.describe() else "Connecting to $deviceLabel...",
+                text = if (connectionState is ConnectionState.Reconnecting) connectionState.describe() else "Connecting to $deviceLabel",
                 tone = WarnColor,
                 actionLabel = "Cancel",
                 onAction = onDisconnectClick
@@ -457,9 +457,6 @@ private fun Banners(
                 onAction = onFixHealth,
                 onDismiss = onDismissHealthBanner
             )
-        }
-        if (alarms.any { it.enabled }) {
-            NextAlarmText(alarms, Modifier.fillMaxWidth(), nowProvider)
         }
     }
 }
@@ -490,10 +487,10 @@ private fun LazyListScope.spotlightHeader(home: Home) {
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(greeting(home.hour), style = homeText(12, FontWeight.Medium), color = spot.muted, maxLines = 1)
+                Text(greeting(home.hour), style = SpotType.foot, color = spot.muted, maxLines = 1)
                 Text(
                     LONG_DATE.format(home.date),
-                    style = homeText(17, FontWeight.SemiBold),
+                    style = SpotType.strong.copy(fontSize = 17.sp, lineHeight = 22.sp),
                     color = spot.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -501,17 +498,21 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                Box {
-                    WatchPill(home, container = spot.card, content = spot.text)
-                    home.watchMenu()
+                if (home.showWatch) {
+                    Box {
+                        WatchPill(home)
+                        home.watchMenu()
+                    }
                 }
-                Text(
-                    home.syncLine,
-                    style = homeText(11, FontWeight.Medium),
-                    color = if (home.syncStale) spot.warn else spot.muted,
-                    maxLines = 1,
-                    modifier = Modifier.padding(top = 4.dp, end = 6.dp)
-                )
+                if (home.syncLine != null) {
+                    Text(
+                        home.syncLine,
+                        style = SpotType.foot,
+                        color = if (home.syncStale) spot.warn else spot.muted,
+                        maxLines = 1,
+                        modifier = Modifier.offset(y = (-4).dp).padding(end = 6.dp)
+                    )
+                }
             }
         }
     }
@@ -532,7 +533,7 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 58.dp)
-                        .clip(morphShape(selected, selectedPercent = 28f, restPercent = 50f))
+                        .clip(if (selected) RoundedCornerShape(16.dp) else CircleShape)
                         .background(if (selected) spot.selected else spot.chip)
                         .selectable(selected = selected, role = Role.Tab, onClick = { home.onSelectDate(day) })
                         .semantics { contentDescription = FULL_DATE.format(day) + if (hasData) ", has data" else ", no data" }
@@ -542,13 +543,13 @@ private fun LazyListScope.spotlightHeader(home: Home) {
                 ) {
                     Text(
                         day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()),
-                        style = homeText(11, FontWeight.SemiBold),
+                        style = SpotType.foot,
                         color = if (selected) spot.onSelected else spot.muted
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "${day.dayOfMonth}",
-                        style = homeText(18, FontWeight.Bold),
+                        style = SpotType.strong.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold),
                         color = if (selected) spot.onSelected else spot.text
                     )
                     Spacer(Modifier.height(4.dp))
@@ -581,67 +582,77 @@ private fun LazyListScope.spotlightCards(home: Home) {
         ) { SpotlightHero(home) }
     }
     item(key = "spot-grid") {
-        Row(
+        val modifier = Modifier.padding(horizontal = 18.dp).padding(top = 10.dp).fillMaxWidth().riseIn(1)
+        if (bigText()) {
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SpotlightHeart(home, Modifier.fillMaxWidth())
+                SpotlightSleep(home, Modifier.fillMaxWidth())
+                SpotlightActive(home, Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SpotlightHeart(home, Modifier.weight(1f).fillMaxHeight())
+                Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SpotlightSleep(home, Modifier.weight(1f).fillMaxWidth())
+                    SpotlightActive(home, Modifier.weight(1f).fillMaxWidth())
+                }
+            }
+        }
+    }
+    item(key = "spot-group") {
+        // Streaks and the workout read as one connected group.
+        Column(
             modifier = Modifier
                 .padding(horizontal = 18.dp)
                 .padding(top = 10.dp)
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .riseIn(1),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .riseIn(2)
+                .clip(RoundedCornerShape(SpotRadius)),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            SpotlightHeart(home, Modifier.weight(1f).fillMaxHeight().heightIn(min = 222.dp))
-            Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SpotlightSleep(home, Modifier.weight(1f).fillMaxWidth())
-                SpotlightActive(home, Modifier.weight(1f).fillMaxWidth())
+            if (home.isToday && (home.stepStreak > 0 || home.sleepStreak > 0)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    StreakTile(home.stepStreak, "day", "Step goal", home.onSteps, Modifier.weight(1f))
+                    StreakTile(home.sleepStreak, "night", "${compactDuration(home.sleepGoalMin)} sleep", home.onSleep, Modifier.weight(1f))
+                }
             }
+            WorkoutRow(home)
         }
     }
-    if (home.isToday && (home.stepStreak > 0 || home.sleepStreak > 0)) {
-        item(key = "spot-streaks") {
-            Row(
-                modifier = Modifier
-                    .padding(horizontal = 18.dp)
-                    .padding(top = 10.dp)
-                    .fillMaxWidth()
-                    .riseIn(2),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                StreakTile(home.stepStreak, "day", "Step goal", home.onSteps, Modifier.weight(1f))
-                StreakTile(home.sleepStreak, "night", "${compactDuration(home.sleepGoalMin)} sleep", home.onSleep, Modifier.weight(1f))
-            }
-        }
+}
+
+/** The day's newest workout in one line, with the way to start one. */
+@Composable
+private fun WorkoutRow(home: Home) {
+    val latest = home.workouts.maxByOrNull { it.startTime }
+    val title = if (latest == null) {
+        if (home.isToday) "No workout yet" else "No workout"
+    } else {
+        val end = latest.endTime
+        val length = if (end == null) "In progress" else durationText(((end - latest.startTime) / 60_000L).toInt().coerceAtLeast(0))
+        val more = if (home.workouts.size > 1) " · +${home.workouts.size - 1}" else ""
+        "${latest.sportName} · ${length.replace(' ', '\u00a0')}$more"
     }
-    item(key = "spot-workout") {
-        val (title, sub) = workoutLines(home, emptyTitle = "No workout yet")
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 18.dp)
-                .padding(top = 10.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(spot.card)
-                .clickable(onClickLabel = "Open workouts", onClick = home.onWorkouts)
-                .padding(14.dp)
-                .riseIn(2),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            WorkoutTile(home.workouts.maxByOrNull { it.startTime }?.sportKind)
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = homeText(15, FontWeight.SemiBold), color = spot.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(sub, style = homeText(12, FontWeight.Medium), color = spot.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.width(10.dp))
-            StartPill(container = spot.text, content = spot.ground, onClick = home.onWorkouts)
-        }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(GROUP_INNER))
+            .background(spot.card)
+            .clickable(onClickLabel = "Open workouts", onClick = home.onWorkouts)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        WorkoutTile(latest?.sportKind)
+        Spacer(Modifier.width(14.dp))
+        Text(title, style = SpotType.strong.copy(fontSize = 15.sp), color = spot.text, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(10.dp))
+        StartPill(onClick = home.onWorkouts)
     }
 }
 
 /** "5 days" in a row at a goal, with the goal underneath. */
 @Composable
 private fun StreakTile(count: Int, unit: String, goal: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val spot = LocalSpotlight.current
     // The flame swells for a moment when the streak grows while the screen is open; not from 0, which is also the value before loading.
     var seen by rememberSaveable { mutableIntStateOf(count) }
     val flame = remember { Animatable(1f) }
@@ -654,7 +665,7 @@ private fun StreakTile(count: Int, unit: String, goal: String, onClick: () -> Un
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(GROUP_INNER))
             .background(spot.card)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -671,8 +682,8 @@ private fun StreakTile(count: Int, unit: String, goal: String, onClick: () -> Un
         )
         Spacer(Modifier.width(10.dp))
         Column {
-            Text("$count $unit${if (count == 1) "" else "s"}", style = homeText(16, FontWeight.Bold), color = spot.text, maxLines = 1)
-            Text(goal, style = homeText(12, FontWeight.Medium), color = spot.muted, maxLines = 1)
+            Text("$count $unit${if (count == 1) "" else "s"}", style = SpotType.strong.copy(fontSize = 16.sp), color = spot.text)
+            Text(goal, style = SpotType.foot, color = spot.muted)
         }
     }
 }
@@ -683,7 +694,6 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
     val goal = home.stepGoal
     val (distance, unit) = home.distance
     val reached = steps >= goal
-    val toGo = if (reached) "Goal reached" else "${formatCount(goal - steps)} to go"
     val haptics = LocalHapticFeedback.current
     val pop = remember { Animatable(1f) }
     if (home.celebrateGoal) {
@@ -697,16 +707,16 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(SpotRadius))
             .background(spot.accent)
             .clickable(onClickLabel = "Open steps", onClick = home.onSteps)
-            .padding(start = 20.dp, end = 18.dp, top = 16.dp, bottom = 20.dp)
+            .padding(start = 20.dp, end = 18.dp, top = 16.dp, bottom = 18.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Steps", style = homeText(13, FontWeight.SemiBold), color = spot.onAccent, modifier = Modifier.weight(1f))
+            Text("Steps", style = SpotType.strong, color = spot.onAccent, modifier = Modifier.weight(1f))
             Text(
-                if (reached) "Goal reached" else "${percentOf(steps, goal)}% of goal",
-                style = homeText(12, FontWeight.SemiBold),
+                if (reached) "Goal reached" else "${percentOf(steps, goal)}%",
+                style = SpotType.strong.copy(fontSize = 12.sp),
                 color = spot.accent,
                 maxLines = 1,
                 modifier = Modifier
@@ -719,136 +729,105 @@ private fun SpotlightHero(home: Home, modifier: Modifier = Modifier) {
         }
         FitText(
             text = formatCount(countUp(steps)),
-            style = homeText(76, FontWeight.ExtraBold, tracking = -3f, lineHeight = 84),
+            style = SpotType.display.copy(fontSize = 112.sp, lineHeight = 120.sp, letterSpacing = (-5).sp),
             color = spot.onAccent,
-            modifier = Modifier.padding(top = 10.dp)
+            modifier = Modifier.padding(top = 4.dp)
         )
-        Text(
-            "$toGo · $distance $unit · ${formatCount(home.kcal)} kcal",
-            style = homeText(13, FontWeight.Medium),
-            color = spot.onAccentSoft
-        )
-        Spacer(Modifier.height(20.dp))
-        val filled = filledSegments(steps, goal, METER_CAPSULES)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(28.dp)
-                .semantics(mergeDescendants = true) { contentDescription = "${formatCount(steps)} of ${formatCount(goal)} steps" },
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            repeat(METER_CAPSULES) { i ->
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(if (i < filled) spot.onAccent else spot.accentDim)
-                )
-            }
+        if (home.isToday && home.hour < 12 && steps < goal / 10) {
+            Text("Try a 10 minute walk", style = SpotType.strong.copy(fontSize = 16.sp), color = spot.onAccentSoft)
         }
+        HeroMeter(goalProgress(steps, goal), "${formatCount(steps)} of ${formatCount(goal)} steps")
+        HeroFigures(
+            listOf(
+                if (reached) "Over goal" to "+${formatCount(steps - goal)}" else "To go" to formatCount(goal - steps),
+                "Distance" to "$distance $unit",
+                "Energy" to "${formatCount(home.kcal)} kcal"
+            )
+        )
     }
 }
 
 @Composable
-private fun SpotCard(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(26.dp))
-            .background(spot.card)
-            .clickable(onClickLabel = "Open $label", onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        content = content
-    )
-}
-
-@Composable
 private fun SpotlightHeart(home: Home, modifier: Modifier = Modifier) {
-    SpotCard("heart rate", home.onHeart, modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Heart rate", style = homeText(13, FontWeight.Medium), color = spot.muted, modifier = Modifier.weight(1f))
-            if (home.live) LiveDot(spot.heart)
+    val recent = recentBpm(home.heart)
+    Box(modifier) {
+        MetricTile(
+            label = "Heart rate",
+            icon = Icons.Rounded.Favorite,
+            value = home.bpm?.let { "${countUp(it)}" } ?: "No data",
+            unit = home.bpm?.let { "bpm" },
+            container = spot.heartCard,
+            tint = spot.heart,
+            onClick = home.onHeart,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            ThinBars(
+                // Stubs stand in for the readings not taken yet, so the newest stays at the right.
+                values = List((HEART_BARS - recent.size).coerceAtLeast(0)) { 0f } + recent.map { it.toFloat() },
+                color = spot.heart,
+                description = if (recent.isEmpty()) "No heart rate readings" else "Last ${recent.size} heart rate readings, ${recent.min()} to ${recent.max()} bpm, latest ${recent.last()}",
+                floor = if (recent.isEmpty()) 0f else recent.min() - 10f,
+                modifier = Modifier.fillMaxWidth().height(112.dp)
+            )
         }
-        Spacer(Modifier.height(14.dp))
-        ValueWithUnit(home.bpm?.let { "${countUp(it)}" } ?: "--", "bpm", 44, -1.5f, spot.text, spot.muted, unitSize = 14)
-        Spacer(Modifier.weight(1f).heightIn(min = 14.dp))
-        HeartBars(recentBpm(home.heart), Modifier.fillMaxWidth().height(72.dp))
-        Spacer(Modifier.height(12.dp))
-        Text(restMax(home), style = homeText(11, FontWeight.Medium), color = spot.muted, maxLines = 1)
+        if (home.live) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(20.dp)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(spot.heart)
+                    .semantics { contentDescription = "Live" }
+            )
+        }
     }
 }
 
 @Composable
 private fun SpotlightSleep(home: Home, modifier: Modifier = Modifier) {
     val night = home.night
-    SpotCard("sleep", home.onSleep, modifier) {
-        Text("Sleep", style = homeText(13, FontWeight.Medium), color = spot.muted)
-        Spacer(Modifier.height(6.dp))
-        FitText(
-            night?.let { compactDuration(it.asleepMin) } ?: "--",
-            style = homeText(28, FontWeight.Bold, tracking = -0.8f),
-            color = spot.text
-        )
-        Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
+    MetricTile(
+        label = "Sleep",
+        icon = Icons.Rounded.Bedtime,
+        value = night?.let { compactDuration(it.asleepMin) } ?: "No data",
+        container = spot.sleepCard,
+        tint = spot.light,
+        onClick = home.onSleep,
+        modifier = modifier
+    ) {
         SleepStageBar(night, Modifier.fillMaxWidth().height(8.dp))
-        Spacer(Modifier.height(8.dp))
-        Text(
-            night?.let { "${formatTime(it.startMs, clockFormat())} to ${formatTime(it.endMs, clockFormat())}" } ?: "No sleep recorded",
-            style = homeText(11, FontWeight.Medium),
-            color = spot.muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (night != null) {
+            Text(
+                "${formatTime(night.startMs, clockFormat())} to ${formatTime(night.endMs, clockFormat())}",
+                style = SpotType.foot,
+                color = spot.muted,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
     }
 }
 
+/** Active minutes, with the goal ring standing in for the tile's icon. */
 @Composable
 private fun SpotlightActive(home: Home, modifier: Modifier = Modifier) {
-    SpotCard("activity", home.onSteps, modifier) {
-        Text("Active", style = homeText(13, FontWeight.Medium), color = spot.muted)
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ValueWithUnit("${countUp(home.activeMinutes)}", "min", 28, -0.8f, spot.text, spot.muted, modifier = Modifier.weight(1f))
-            ProgressRing(
-                progress = goalProgress(home.activeMinutes, ACTIVE_MINUTES_GOAL),
-                color = spot.active,
-                track = spot.activeTrack,
-                modifier = Modifier.size(32.dp)
-            )
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(SpotRadius))
+            .background(spot.activeCard)
+            .clickable(onClickLabel = "Open activity", onClick = home.onSteps)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Active", style = SpotType.label, color = spot.muted)
+            SpotValue("${countUp(home.activeMinutes)}", modifier = Modifier.padding(top = 4.dp))
+            Text("of $ACTIVE_MINUTES_GOAL min", style = SpotType.foot, color = spot.muted)
         }
-        Spacer(Modifier.weight(1f).heightIn(min = 4.dp))
-        Text("of $ACTIVE_MINUTES_GOAL min", style = homeText(11, FontWeight.Medium), color = spot.muted, maxLines = 1)
-    }
-}
-
-/** Recent heart readings as thin bars, the newest at full strength. */
-@Composable
-private fun HeartBars(bpm: List<Int>, modifier: Modifier = Modifier) {
-    val description = if (bpm.isEmpty()) "No heart rate readings" else "Last ${bpm.size} heart rate readings, ${bpm.min()} to ${bpm.max()} bpm, latest ${bpm.last()}"
-    val p = spot
-    Canvas(modifier.semantics { contentDescription = description }) {
-        val slots = HEART_BARS
-        val barW = 3.4.dp.toPx()
-        val gap = if (slots > 1) (size.width - barW * slots) / (slots - 1) else 0f
-        val radius = CornerRadius(barW / 2, barW / 2)
-        if (bpm.isEmpty()) {
-            repeat(slots) { i ->
-                val h = 4.dp.toPx()
-                drawRoundRect(p.tile, Offset(i * (barW + gap), size.height - h), Size(barW, h), radius)
-            }
-            return@Canvas
-        }
-        val lo = bpm.min() - 10
-        val hi = maxOf(bpm.max(), lo + 20)
-        val minH = 6.dp.toPx()
-        val offset = slots - bpm.size
-        bpm.forEachIndexed { i, v ->
-            val h = minH + (size.height - minH) * (v - lo) / (hi - lo).toFloat()
-            val x = (offset + i) * (barW + gap)
-            drawRoundRect(
-                p.heart.copy(alpha = if (i == bpm.lastIndex) 1f else 0.45f),
-                Offset(x, size.height - h), Size(barW, h), radius
-            )
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(60.dp), contentAlignment = Alignment.Center) {
+            ProgressRing(goalProgress(home.activeMinutes, ACTIVE_MINUTES_GOAL), spot.active, spot.activeTrack, Modifier.fillMaxSize())
+            Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = spot.active, modifier = Modifier.size(24.dp))
         }
     }
 }
@@ -868,14 +847,7 @@ private fun SleepStageBar(night: SleepNight?, modifier: Modifier = Modifier) {
                     .weight(minutes.coerceAtLeast(1).toFloat())
                     .fillMaxHeight()
                     .clip(CircleShape)
-                    .background(
-                        when (stage) {
-                            SleepStage.AWAKE -> spot.awake
-                            SleepStage.LIGHT -> spot.light
-                            SleepStage.DEEP -> spot.deep
-                            SleepStage.REM -> spot.rem
-                        }
-                    )
+                    .background(spot.sleepStage(stage))
             )
         }
     }
@@ -884,7 +856,7 @@ private fun SleepStageBar(night: SleepNight?, modifier: Modifier = Modifier) {
 @Composable
 private fun ProgressRing(progress: Float, color: Color, track: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val stroke = 6.dp.toPx()
+        val stroke = 7.dp.toPx()
         val inset = stroke / 2
         val arcSize = Size(size.width - stroke, size.height - stroke)
         drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
@@ -898,15 +870,22 @@ private fun ProgressRing(progress: Float, color: Color, track: Color, modifier: 
 // Shared pieces
 // ---------------------------------------------------------------------------------------------
 
-/** The watch at the top right: a status dot and the battery, or what to do when it isn't linked. */
+/** The watch at the top right: a status dot and the battery, or the way to connect. The banner names a connect in progress. */
 @Composable
-private fun WatchPill(home: Home, container: Color, content: Color) {
+private fun WatchPill(home: Home) {
     val battery = home.batteryLevel
+    val text = when {
+        battery != null -> "$battery%"
+        home.isLinked -> home.watchLabel
+        home.isBusy -> null
+        else -> "Connect"
+    }
     Row(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .heightIn(min = 36.dp)
             .clip(CircleShape)
-            .background(container)
+            .background(spot.card)
             .clickable(role = Role.Button, onClick = home.onWatchClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = if (battery != null) "${home.watchLabel}, battery $battery%" else home.watchLabel
@@ -915,98 +894,38 @@ private fun WatchPill(home: Home, container: Color, content: Color) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(home.statusColor))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            if (battery != null) "$battery%" else home.watchLabel,
-            style = homeText(13, FontWeight.SemiBold),
-            color = content,
-            maxLines = 1
-        )
-        if (battery != null) {
+        if (text != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(text, style = SpotType.strong, color = spot.text, maxLines = 1)
+        }
+        if (battery != null || home.isBusy) {
             Spacer(Modifier.width(6.dp))
-            Icon(Icons.Rounded.Watch, contentDescription = null, tint = content, modifier = Modifier.size(15.dp))
+            Icon(Icons.Rounded.Watch, contentDescription = null, tint = spot.text, modifier = Modifier.size(16.dp))
         }
     }
 }
 
 @Composable
-private fun StartPill(container: Color, content: Color, onClick: () -> Unit) {
+private fun StartPill(onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .squish(press)
-            .heightIn(min = 36.dp)
+            .heightIn(min = 40.dp)
             .clip(CircleShape)
-            .background(container)
+            .background(spot.selected)
             .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "Start a workout", onClick = onClick)
             .padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text("Start", style = homeText(13, FontWeight.Bold), color = content, maxLines = 1)
+        Text("Start", style = SpotType.strong, color = spot.onSelected, maxLines = 1)
     }
 }
 
+/** The next alarm as a quiet line on the gutter, or nothing when no enabled alarm has a day chosen. */
 @Composable
-private fun LiveDot(color: Color) {
-    Box(
-        Modifier
-            .size(10.dp)
-            .clip(CircleShape)
-            .background(color)
-            .semantics { contentDescription = "Live" }
-    )
-}
-
-/** A big number with its unit set small on the same baseline; the number shrinks to fit. */
-@Composable
-private fun ValueWithUnit(
-    value: String,
-    unit: String,
-    size: Int,
-    tracking: Float,
-    color: Color,
-    unitColor: Color,
-    modifier: Modifier = Modifier,
-    unitSize: Int = 13
-) {
-    Row(modifier = modifier, verticalAlignment = Alignment.Bottom) {
-        FitText(
-            value,
-            style = homeText(size, FontWeight.Bold, tracking = tracking),
-            color = color,
-            modifier = Modifier.weight(1f, fill = false).alignByBaseline()
-        )
-        if (unit.isNotEmpty()) {
-            Spacer(Modifier.width(4.dp))
-            Text(unit, style = homeText(unitSize, FontWeight.Medium), color = unitColor, maxLines = 1, modifier = Modifier.alignByBaseline())
-        }
-    }
-}
-
-private fun restMax(home: Home): String {
-    fun bpm(v: Int) = if (v > 0) "$v" else "--"
-    return "Rest ${bpm(home.restingHeartRate)} · Max ${bpm(home.stats.maxHeartRate)}"
-}
-
-/** The workout card's two lines: the day's newest workout, or a nudge (today) or the last one recorded. */
-@Composable
-private fun workoutLines(home: Home, emptyTitle: String): Pair<String, String> {
-    val latest = home.workouts.maxByOrNull { it.startTime }
-    if (latest != null) {
-        val end = latest.endTime
-        val length = if (end == null) "In progress" else durationText(((end - latest.startTime) / 60_000L).toInt().coerceAtLeast(0))
-        val more = if (home.workouts.size > 1) " · +${home.workouts.size - 1} more" else ""
-        return latest.sportName to "${formatTime(latest.startTime, clockFormat())} · $length$more"
-    }
-    if (!home.isToday) return "No workout" to "Nothing recorded this day"
-    val insight = todayInsight(home.stats.totalSteps, home.stepGoal, home.activeMinutes, ACTIVE_MINUTES_GOAL, home.hour)
-    return emptyTitle to insight
-}
-
-/** "Next alarm Tue 07:30", or nothing when no enabled alarm has a day chosen. */
-@Composable
-internal fun NextAlarmText(alarms: List<AlarmSlot>, modifier: Modifier = Modifier, nowProvider: () -> Long = System::currentTimeMillis) {
+private fun NextAlarmRow(alarms: List<AlarmSlot>, nowProvider: () -> Long, modifier: Modifier = Modifier) {
     val nowMs by produceState(nowProvider()) {
         while (true) {
             kotlinx.coroutines.delay(30_000)
@@ -1014,38 +933,26 @@ internal fun NextAlarmText(alarms: List<AlarmSlot>, modifier: Modifier = Modifie
         }
     }
     val next = nextAlarm(alarms, Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDateTime()) ?: return
-    Text(
-        text = "Next alarm ${nextAlarmText(next, clockFormat())}",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
+    val text = nextAlarmText(next, clockFormat())
+    Row(
         modifier = modifier
-    )
+            .padding(start = 14.dp, top = 14.dp)
+            .clearAndSetSemantics { contentDescription = "Next alarm $text" },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.Alarm, contentDescription = null, tint = spot.muted, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = SpotType.label, color = spot.muted)
+    }
 }
 
-@OptIn(ExperimentalTextApi::class)
-private fun onestAt(weight: FontWeight) = Font(
-    R.font.onest, weight,
-    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
-)
-
-/** Onest up to ExtraBold, for the heavy home numerals. */
-private val HomeFont = FontFamily(
-    onestAt(FontWeight.Medium), onestAt(FontWeight.SemiBold), onestAt(FontWeight.Bold), onestAt(FontWeight.ExtraBold)
-)
-
-private fun homeText(size: Int, weight: FontWeight, tracking: Float = 0f, lineHeight: Int = (size * 1.3f).toInt()) = TextStyle(
-    fontFamily = HomeFont,
-    fontSize = size.sp,
-    lineHeight = lineHeight.sp,
-    fontWeight = weight,
-    letterSpacing = tracking.sp,
-    fontFeatureSettings = "lnum, pnum"
-)
+/** Large system fonts stack the bento instead of squeezing it. */
+@Composable
+private fun bigText(): Boolean = LocalDensity.current.fontScale > 1.3f
 
 private val EMPTY_STATS = TodayStats(0, 0f, 0, 0, 0, 0)
 
-private const val METER_CAPSULES = 40
+private val GROUP_INNER = 6.dp
 private const val HEART_BARS = 24
 private const val LIVE_MS = 10 * 60_000L
 
@@ -1067,38 +974,47 @@ private fun EmptyDashboard(
     onForgetClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    SolarCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp)) {
-        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            WatchIllustration()
-            Spacer(Modifier.height(8.dp))
+    // Fills what is left of the screen under the header and day strip, and may grow past it with large text.
+    val height = (LocalConfiguration.current.screenHeightDp - 300).dp
+    Column(
+        modifier = modifier.fillMaxWidth().heightIn(min = height).padding(top = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        WatchIllustration(size = 272.dp)
+        Spacer(Modifier.height(32.dp))
+        Text(
+            text = if (isLinked) "Waiting for first sync" else "Connect your watch",
+            style = SpotType.headline,
+            color = spot.text,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() }
+        )
+        if (!isBusy) {
             Text(
-                text = if (isLinked) "Waiting for your first sync" else "Connect your watch",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
+                text = if (isLinked) "Pull down to sync" else "Keep it close, Bluetooth on",
+                style = SpotType.label.copy(fontSize = 16.sp),
+                color = spot.muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp)
             )
-            if (!isBusy && !isLinked) {
-                Spacer(Modifier.height(24.dp))
-                val press = remember { MutableInteractionSource() }
-                Button(
-                    onClick = onConnectClick,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 28.dp),
-                    interactionSource = press,
-                    modifier = Modifier.squish(press).height(52.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.Bluetooth,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Connect watch", style = MaterialTheme.typography.labelLarge)
-                }
-                if (hasSavedDevice) {
-                    TextButton(onClick = onForgetClick) {
-                        Text("Forget watch", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+        }
+        if (!isBusy && !isLinked) {
+            Spacer(Modifier.height(32.dp))
+            val press = remember { MutableInteractionSource() }
+            Button(
+                onClick = onConnectClick,
+                shape = CircleShape,
+                interactionSource = press,
+                modifier = Modifier.squish(press).fillMaxWidth().heightIn(min = 60.dp)
+            ) {
+                Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Connect", style = SpotType.strong.copy(fontSize = 17.sp))
+            }
+            if (hasSavedDevice) {
+                TextButton(onClick = onForgetClick, modifier = Modifier.padding(top = 4.dp)) {
+                    Text("Forget watch", color = spot.muted)
                 }
             }
         }

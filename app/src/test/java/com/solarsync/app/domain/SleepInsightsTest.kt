@@ -137,9 +137,9 @@ class SleepInsightsTest {
     }
 
     @Test fun wellbeingReasonNamesWhatPulled() {
-        assertEquals("Pulled up by steps, down by sleep", wellbeingReason(Wellbeing(85, sleep = 75, steps = 100, heart = 82)))
-        assertEquals("Pulled up by sleep and steps, down by resting heart rate", wellbeingReason(Wellbeing(80, 95, 95, 50)))
-        assertEquals("All parts about even", wellbeingReason(Wellbeing(80, 81, 79, null)))
+        assertEquals("Steps up, sleep down", wellbeingReason(Wellbeing(85, sleep = 75, steps = 100, heart = 82)))
+        assertEquals("Sleep up, resting HR down", wellbeingReason(Wellbeing(80, 95, 95, 50)))
+        assertEquals("All about even", wellbeingReason(Wellbeing(80, 81, 79, null)))
         assertEquals("Only steps so far", wellbeingReason(Wellbeing(50, null, 50, null)))
     }
 

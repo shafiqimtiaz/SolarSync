@@ -309,7 +309,6 @@ class ScreenshotTest {
             isSyncing = false,
             stats = if (withData) todayStats else TodayStats(0, 0f, 0, 0, 0, 0),
             activeMinutes = if (withData) active else 0,
-            restingHeartRate = if (withData) 58 else 0,
             workouts = workouts,
             lastSyncMs = millis(hour, 0) - 4 * 60_000L,
             nowProvider = { millis(hour, 0) },
@@ -329,19 +328,19 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1010dp-xxhdpi")
     fun dashboardMorning() = capture("dashboard_morning") {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 8) }
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1060dp-xxhdpi")
     fun dashboardNextAlarm() = capture("dashboard_next_alarm") {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 8, alarms = alarmSlots) }
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1090dp-xxhdpi")
     fun dashboardHealthBanner() = capture("dashboard_health_banner") {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 8, healthBanner = true) }
     }
@@ -367,32 +366,46 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1450dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1010dp-xxhdpi")
     fun dashboardAfternoon() = capture("dashboard_afternoon") {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 14, workouts = fakeWorkouts().take(1).map { it.workout }) }
     }
 
     /** Largest common system font size: nothing may clip or overlap, and values must still be readable. */
     @Test
-    @Config(qualifiers = "w411dp-h2300dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1340dp-xxhdpi")
     fun dashboardFontScale15() = capture("dashboard_font_1_5", fontScale = 1.5f) {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 8, workouts = fakeWorkouts().take(1).map { it.workout }) }
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1010dp-xxhdpi")
     fun dashboardDusk() = capture("dashboard_dusk") {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 18) }
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1010dp-xxhdpi")
     fun dashboardNight() = capture("dashboard_night") {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 22) }
     }
 
     @Test
     fun dashboardEmptyDisconnected() = capture("dashboard_empty_disconnected") {
+        Framed(Routes.DASHBOARD) {
+            Dashboard(hour = 9, state = ConnectionState.Disconnected, withData = false, battery = null, saved = false)
+        }
+    }
+
+    @Test
+    fun dashboardEmptyLight() = capture("dashboard_empty_light", themeMode = ThemeMode.LIGHT) {
+        Framed(Routes.DASHBOARD) {
+            Dashboard(hour = 9, state = ConnectionState.Disconnected, withData = false, battery = null)
+        }
+    }
+
+    @Test
+    fun dashboardEmptyFontScale15() = capture("dashboard_empty_font_1_5", fontScale = 1.5f) {
         Framed(Routes.DASHBOARD) {
             Dashboard(hour = 9, state = ConnectionState.Disconnected, withData = false, battery = null, saved = false)
         }
@@ -482,7 +495,7 @@ class ScreenshotTest {
 
     /** Late morning with almost no steps and no hourly rows yet, as on a real first day. */
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1010dp-xxhdpi")
     fun dashboardQuietMorning() = capture("dashboard_quiet_morning") {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 11, todayStats = TodayStats(21, 87f, 99, 57, 0, 0), active = 0) }
     }
@@ -702,11 +715,11 @@ class ScreenshotTest {
 
     @Composable
     private fun Health(week: List<com.solarsync.app.domain.Wellbeing> = wellbeingWeek) = HealthContent(
-        stats = stats,
-        restingHeartRate = 58,
+        stats = stats.takeIf { week.isNotEmpty() },
+        restingHeartRate = if (week.isEmpty()) 0 else 58,
         stepGoal = 8000,
-        lastNightAsleepMin = null,
-        workouts = emptyList(),
+        lastNightAsleepMin = if (week.isEmpty()) null else 384,
+        workouts = if (week.isEmpty()) emptyList() else fakeWorkouts().take(1).map { it.workout },
         onOpenHeart = {}, onOpenSteps = {}, onOpenSleep = {}, onOpenWorkouts = {},
         wellbeing = week.mapIndexed { i, w -> today.minusDays(week.lastIndex - i.toLong()) to w },
         today = today
@@ -716,21 +729,28 @@ class ScreenshotTest {
         com.solarsync.app.domain.Wellbeing(score = 78, sleep = 91, steps = 63, heart = 80)
 
     @Test
+    @Config(qualifiers = "w411dp-h920dp-xxhdpi")
     fun healthTabLight() = capture("health_light", themeMode = ThemeMode.LIGHT, accent = Accent.MINT) {
         Framed(Routes.HEALTH) { Health() }
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h760dp-xxhdpi")
     fun healthTabEmpty() = capture("health_empty") { Framed(Routes.HEALTH) { Health(emptyList()) } }
 
     @Test
+    @Config(qualifiers = "w411dp-h760dp-xxhdpi")
+    fun healthTabEmptyLight() = capture("health_empty_light", themeMode = ThemeMode.LIGHT) { Framed(Routes.HEALTH) { Health(emptyList()) } }
+
+    @Test
+    @Config(qualifiers = "w411dp-h920dp-xxhdpi")
     fun healthTab() = capture("health") {
         Framed(Routes.HEALTH) { Health() }
     }
 
     /** All tabs at the largest common font size: every label must stay readable, none may clip. */
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1040dp-xxhdpi")
     fun healthTabFontScale15() = capture("health_font_1_5", fontScale = 1.5f) {
         Framed(Routes.HEALTH) { Health() }
     }
@@ -879,19 +899,19 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1010dp-xxhdpi")
     fun dashboardDark() = capture("dashboard_dark", themeMode = ThemeMode.DARK) {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 14) }
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1010dp-xxhdpi")
     fun dashboardLight() = capture("dashboard_light", themeMode = ThemeMode.LIGHT) {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 14) }
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h1250dp-xxhdpi")
+    @Config(qualifiers = "w411dp-h1010dp-xxhdpi")
     fun dashboardLightGrape() = capture("dashboard_light_grape", themeMode = ThemeMode.LIGHT, accent = Accent.GRAPE) {
         Framed(Routes.DASHBOARD) { Dashboard(hour = 14) }
     }

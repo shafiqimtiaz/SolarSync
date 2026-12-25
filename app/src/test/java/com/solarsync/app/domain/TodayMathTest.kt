@@ -8,17 +8,6 @@ import org.junit.Test
 class TodayMathTest {
 
     @Test
-    fun insightCoversTheDay() {
-        assertEquals("A fresh day. A short walk gets things going.", todayInsight(0, 8000, 0, 30, 7))
-        assertEquals("Quiet morning so far. A 10-minute walk would make a good start.", todayInsight(21, 8000, 0, 30, 11))
-        assertEquals("Past halfway: 3,000 steps to go.", todayInsight(5000, 8000, 10, 30, 15))
-        assertEquals("6,000 steps to your goal. About 60 minutes of walking.", todayInsight(2000, 8000, 10, 30, 15))
-        assertEquals("6,000 steps to your goal. An evening stroll would get you close.", todayInsight(2000, 8000, 10, 30, 21))
-        assertEquals("Step goal done. 5 more active minutes closes the day.", todayInsight(9000, 8000, 25, 30, 18))
-        assertEquals("Both goals done. Nice work today.", todayInsight(9000, 8000, 30, 30, 18))
-    }
-
-    @Test
     fun layoutRoundTripsAndMoves() {
         val layout = TodayLayout.Default.move(TodayCard.SLEEP, -1).toggle(TodayCard.HEART)
         assertEquals(listOf(TodayCard.HEART, TodayCard.SLEEP, TodayCard.WORKOUTS), layout.order)

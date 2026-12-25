@@ -261,6 +261,7 @@ fun ScreenHeader(
     }
 }
 
+/** An empty state straight on the ground: what is missing, one short line on what to do, and maybe the button for it. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EmptyStateCard(
@@ -272,32 +273,23 @@ fun EmptyStateCard(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    SolarCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(28.dp)) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            IconChip(icon, size = 64.dp, color = color)
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
-            )
-            if (message != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
-            if (actionLabel != null && onAction != null) {
-                Spacer(Modifier.height(20.dp))
-                Button(onClick = onAction, shapes = ButtonDefaults.shapes()) { Text(actionLabel) }
-            }
+    val spot = LocalSpotlight.current
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.size(96.dp).background(spot.card, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = ensureContrast(color, listOf(spot.card), AA_UI, spot.text), modifier = Modifier.size(40.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(title, style = SpotType.headline.copy(fontSize = 22.sp, lineHeight = 28.sp), color = spot.text, textAlign = TextAlign.Center)
+        if (message != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = spot.muted, textAlign = TextAlign.Center)
+        }
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = onAction, shapes = ButtonDefaults.shapes()) { Text(actionLabel) }
         }
     }
 }

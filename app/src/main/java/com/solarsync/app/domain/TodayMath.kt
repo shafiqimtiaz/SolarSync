@@ -4,23 +4,6 @@ import com.solarsync.app.data.entity.BatteryEntity
 import com.solarsync.app.data.entity.StepEntity
 import kotlin.math.abs
 
-/** The one plain sentence under the rings on Today. */
-fun todayInsight(steps: Int, stepGoal: Int, activeMinutes: Int, activeGoal: Int, hour: Int): String {
-    val stepsLeft = stepGoal - steps
-    val activeLeft = activeGoal - activeMinutes
-    return when {
-        stepsLeft <= 0 && activeLeft <= 0 -> "Both goals done. Nice work today."
-        stepsLeft <= 0 -> "Step goal done. $activeLeft more active minutes closes the day."
-        steps == 0 && hour < 12 -> "A fresh day. A short walk gets things going."
-        steps < stepGoal / 10 && hour < 12 -> "Quiet morning so far. A 10-minute walk would make a good start."
-        hour >= 20 -> "${formatCount(stepsLeft)} steps to your goal. An evening stroll would get you close."
-        steps * 2 >= stepGoal -> "Past halfway: ${formatCount(stepsLeft)} steps to go."
-        else -> "${formatCount(stepsLeft)} steps to your goal. About ${stepsLeft / STEPS_PER_MINUTE} minutes of walking."
-    }
-}
-
-private const val STEPS_PER_MINUTE = 100
-
 /** Cards on Today below the rings, in the order the user chose. */
 enum class TodayCard(val label: String) { HEART("Heart rate"), WORKOUTS("Workouts"), SLEEP("Sleep") }
 
