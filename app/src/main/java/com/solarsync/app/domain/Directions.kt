@@ -12,21 +12,24 @@ const val MAPS_PACKAGE = "com.google.android.apps.maps"
 
 private val DISTANCE = Regex("""(\d+(?:[.,]\d+)*)\s*(km|mi|ft|yd|m)\b""")
 private val HARD_SPACE = Regex("[\\u00A0\\u202F]")
+private val TOWARD = Regex("""^towards?\b""", RegexOption.IGNORE_CASE)
 private val SIDE_WORD = Regex("""\b(left|right)\b""", RegexOption.IGNORE_CASE)
 
 /**
  * Reads the next turn from a notification's [title], which holds the distance, its [text], usually only the street,
  * and the [side] its arrow points to. Android's Live Updates may leave those empty and give the distance in the
- * status bar [chip], or not at all. Null without anything to say about the turn.
+ * status bar [chip], or not at all. On a straight stretch Maps says only "toward Oak Rd". [navigating] is true when
+ * the notification is marked as navigation. Null without anything to say about the turn.
  */
-fun nextTurn(title: String, text: String, side: String?, chip: String = ""): NextTurn? {
+fun nextTurn(title: String, text: String, side: String?, chip: String = "", navigating: Boolean = false): NextTurn? {
     val plain = listOf(title, chip).map { it.replace(HARD_SPACE, " ") }.let { all -> all.firstOrNull(DISTANCE::containsMatchIn) ?: all[0] }
     val match = DISTANCE.find(plain)
     if (match == null) {
-        // Maps has other lasting notifications, such as location sharing; only a side makes this one a turn.
+        // Maps has other lasting notifications, such as location sharing; they are not directions.
         val words = listOf(plain, text.trim()).filter { it.isNotBlank() }
         val told = words.any(SIDE_WORD::containsMatchIn)
-        return if (side == null && !told) null else NextTurn(null, null, (listOfNotNull(side.takeIf { !told }) + words).joinToString(", "))
+        val directions = side != null || told || words.any(TOWARD::containsMatchIn) || navigating && words.isNotEmpty()
+        return if (!directions) null else NextTurn(null, null, (listOfNotNull(side.takeIf { !told }) + words).joinToString(", "))
     }
     val number = match.groupValues[1].replace(Regex(""",(?=\d{3}$)"""), "").replace(',', '.').toDoubleOrNull() ?: return null
     val perUnit = when (match.groupValues[2]) {
@@ -45,7 +48,8 @@ fun nextTurn(title: String, text: String, side: String?, chip: String = ""): Nex
 
 /**
  * Picks the moments to announce a turn: once about [LEAD_S] seconds before it at the current speed, and the first one
- * also when navigation starts. Without distances, each turn is announced when it first shows.
+ * also when navigation starts. Without distances, each left or right is announced when it first shows; going straight
+ * only when navigation starts.
  */
 class TurnTimer {
     private var what: String? = null
@@ -65,7 +69,10 @@ class TurnTimer {
     /** True when [turn], as shown at [nowMs], should be announced now. */
     fun isDue(turn: NextTurn, nowMs: Long): Boolean {
         val starting = what == null
-        if (turn.meters == null) return (turn.what != what).also { what = turn.what }
+        if (turn.meters == null) {
+            if (!starting && !SIDE_WORD.containsMatchIn(turn.what)) return false
+            return (turn.what != what).also { what = turn.what }
+        }
         // The same words with a much longer distance are the next turn, not a rounding step.
         if (turn.what != what || turn.meters > nearest * 2 + 30) {
             what = turn.what
