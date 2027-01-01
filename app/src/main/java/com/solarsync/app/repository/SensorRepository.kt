@@ -518,7 +518,7 @@ class SensorRepository @Inject constructor(
 
     fun syncTime() = connectionManager.syncTime()
 
-    fun sendAlert(type: Int, text: String): Boolean = connectionManager.sendAlert(type, text)
+    suspend fun sendAlert(type: Int, text: String): Boolean = connectionManager.sendAlert(type, text)
     fun setWeather(forecast: WeatherForecast) = connectionManager.setWeather(forecast)
     fun setWeather7Day(forecast: WeatherForecast7Day) = connectionManager.setWeather7Day(forecast)
 
