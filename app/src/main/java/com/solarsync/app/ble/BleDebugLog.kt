@@ -256,6 +256,12 @@ fun redactedNotificationHex(data: ByteArray): String {
     return if (hidden == 0) kept.toSpacedHex() else "${kept.toSpacedHex()} <$hidden bytes of text hidden>"
 }
 
+/** The last of [lines] that fit in [maxChars], in order. */
+fun newestLines(lines: List<String>, maxChars: Int): String {
+    var left = maxChars
+    return lines.takeLastWhile { line -> (left >= line.length + 1).also { left -= line.length + 1 } }.joinToString("\n")
+}
+
 /** Timestamped export name, e.g. "solarsync-bt-dump-20261209-155812.log". */
 fun bluetoothDumpFileName(nowMs: Long = System.currentTimeMillis()): String {
     val fmt = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")

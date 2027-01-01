@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import com.solarsync.app.ble.GattCharInfo
 import com.solarsync.app.ble.HaylouConnectionManager
 import com.solarsync.app.ble.describe
+import com.solarsync.app.ble.newestLines
 import com.solarsync.app.ble.parseHex
 import com.solarsync.app.domain.DAY_MS
 import com.solarsync.app.repository.SensorRepository
@@ -50,7 +51,8 @@ class DebugViewModel @Inject constructor(
     }
 
     /** Builds the shareable log text on the Default dispatcher (it can be large). */
-    suspend fun buildExport(appVersion: String): String = withContext(Dispatchers.Default) {
+    /** The whole log, or for the clipboard, which takes about 1 MB, only its newest lines and no raw packets. */
+    suspend fun buildExport(appVersion: String, forClipboard: Boolean = false): String = withContext(Dispatchers.Default) {
         val device = savedDevice.value
         val sb = StringBuilder()
         sb.append("SolarSync BLE log\n")
@@ -69,6 +71,7 @@ class DebugViewModel @Inject constructor(
         val dump = connectionManager.servicesDump.value
         sb.append(if (dump.isEmpty()) "(none discovered)" else dump).append("\n\n")
         sb.append("== Log (TX = app to watch, RX = watch to app) ==\n")
+        if (forClipboard) return@withContext sb.append(newestLines(log.value.map { it.toLine() }, CLIPBOARD_LOG_CHARS)).toString()
         log.value.forEach { sb.append(it.toLine()).append('\n') }
         val raw = repository.getRawPacketsSince(System.currentTimeMillis() - RAW_EXPORT_WINDOW_MS)
         sb.append("\n== Raw packets, last 14 days (time characteristic hex decoded) ==\n")
@@ -85,5 +88,6 @@ class DebugViewModel @Inject constructor(
 
     private companion object {
         const val RAW_EXPORT_WINDOW_MS = 14 * DAY_MS
+        const val CLIPBOARD_LOG_CHARS = 200_000
     }
 }

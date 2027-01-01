@@ -93,9 +93,9 @@ fun DebugScreen(
         onCopy = {
             scope.launch {
                 try {
-                    val text = withContext(Dispatchers.Default) { viewModel.buildExport(appVersionName(context)) }
+                    val text = withContext(Dispatchers.Default) { viewModel.buildExport(appVersionName(context), forClipboard = true) }
                     clipboard.setText(AnnotatedString(text))
-                    Toast.makeText(context, "Log copied (${viewModel.packetCount.value} packets)", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Newest part of the log copied", Toast.LENGTH_SHORT).show()
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -247,8 +247,8 @@ fun DebugContent(
                             "TX is a message from the app to the watch. RX is a message from the watch to the app. " +
                                 "Commands go to 6001 and replies arrive on 6002. Each command shows its name; " +
                                 "unrecognised ones show as UNKNOWN. The log holds up to 2,000 entries or 1 MB, " +
-                                "and the oldest are dropped first. Copy puts the whole log on the clipboard; " +
-                                "the share button saves it as a text file."
+                                "and the oldest are dropped first. Copy puts the newest part on the clipboard; " +
+                                "the share button saves all of it as a text file."
                         )
                     }
                 }

@@ -54,6 +54,7 @@ class HaylouConnectionManager(private val context: Context) {
          *  userId can factory-reset the watch. */
         private const val PREF_LS05_USER_ID = "ls05_user_id"
 
+        private const val BUZZ_MS = 1_000L
         private const val OP_TIMEOUT_MS = 5_000L
         private const val PERMISSION_MESSAGE = "Bluetooth permission is required — allow Nearby devices in app settings"
 
@@ -175,6 +176,7 @@ class HaylouConnectionManager(private val context: Context) {
     /** Whether the LS05-1 echoed each setting the app sent on this connection. */
     val settingAcks: StateFlow<Map<WatchSetting, AckState>> = acks.state
 
+    @Volatile private var buzzJob: Job? = null
     @Volatile private var stepHistoryJob: Job? = null
     @Volatile private var stepHistoryJobDays = 0
     /** One event per LS05-1 step-history frame; true for the `0a fd` end marker. */
@@ -1244,6 +1246,16 @@ class HaylouConnectionManager(private val context: Context) {
         }
     }
 
+    /** An LS05-1 stores an alert without a buzz (seen on RH192IAV001947), so its find-watch buzz follows each one. */
+    private fun buzz() {
+        findWatch(true)
+        buzzJob?.cancel()
+        buzzJob = scope.launch {
+            delay(BUZZ_MS)
+            findWatch(false)
+        }
+    }
+
     /**
      * Send a notification-style alert to the watch. Returns false if not connected.
      * [type] is an LS05-1 notification type ([Ls05NotificationType]); on LS02 it is
@@ -1257,6 +1269,7 @@ class HaylouConnectionManager(private val context: Context) {
                 Ls05Protocol.buildAlert(type, text).forEach {
                     writeToData(it, BleDebugLog.ACTION_NOTIFICATION, Ls05Protocol.maxPayloadBytes(negotiatedMtu))
                 }
+                buzz()
                 true
             }
             WatchModel.LS02 -> {
