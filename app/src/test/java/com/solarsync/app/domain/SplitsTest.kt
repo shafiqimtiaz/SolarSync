@@ -52,4 +52,13 @@ class SplitsTest {
         val shape = routeShape(listOf(TrackPoint(0, 60.0, 10.0), TrackPoint(1, 60.01, 10.02)))
         assertEquals(-shape[1].second, shape[1].first, 1f) // cos 60° halves a degree of longitude; north is up
     }
+
+    @Test fun routeRunsJoinStretchesOfTheSameHeat() {
+        assertEquals(
+            listOf(RouteRun(0, 2, 0f), RouteRun(2, 4, 1f), RouteRun(4, 5, null)),
+            routeRuns(listOf(100, 100, 100, 170, 170, null))
+        )
+        assertEquals(listOf(RouteRun(0, 2, null)), routeRuns(listOf(null, null, null)))
+        assertEquals(listOf(RouteRun(0, 1, null)), routeRuns(listOf(120, 120)))
+    }
 }
