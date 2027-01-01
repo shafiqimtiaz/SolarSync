@@ -1,0 +1,94 @@
+package com.solarsync.app.domain
+
+/** What a navigation notification says about the next turn: [distance] as the phone shows it, and [what] to do there. */
+data class NextTurn(val distance: String, val meters: Double, val what: String) {
+    val alert get() = "In $distance: $what"
+}
+
+private val DISTANCE = Regex("""(\d+(?:[.,]\d+)*)\s*(km|mi|ft|yd|m)\b""")
+private val HARD_SPACE = Regex("[\\u00A0\\u202F]")
+private val SIDE_WORD = Regex("""\b(left|right)\b""", RegexOption.IGNORE_CASE)
+
+/**
+ * Reads the next turn from a notification's [title], which holds the distance, its [text], usually only the street,
+ * and the [side] its arrow points to. Null without a distance or anything to say about the turn.
+ */
+fun nextTurn(title: String, text: String, side: String?): NextTurn? {
+    val plain = title.replace(HARD_SPACE, " ")
+    val match = DISTANCE.find(plain) ?: return null
+    val number = match.groupValues[1].replace(Regex(""",(?=\d{3}$)"""), "").replace(',', '.').toDoubleOrNull() ?: return null
+    val perUnit = when (match.groupValues[2]) {
+        "km" -> 1000.0
+        "mi" -> 1609.344
+        "ft" -> 0.3048
+        "yd" -> 0.9144
+        else -> 1.0
+    }
+    val rest = plain.removeRange(match.range).trim { !it.isLetterOrDigit() }
+    val words = listOf(rest, text.trim()).filter { it.isNotEmpty() }
+    val turn = side?.takeIf { words.none(SIDE_WORD::containsMatchIn) }
+    val what = (listOfNotNull(turn) + words).joinToString(", ")
+    return if (what.isEmpty()) null else NextTurn(match.value, number * perUnit, what)
+}
+
+/** Picks the one moment to announce each turn: about [LEAD_S] seconds before it at the current speed. */
+class TurnTimer {
+    private var what: String? = null
+    private var nearest = 0.0
+    private var announced = false
+    private var speed: Double? = null
+
+    /** When the shown distance last changed, and to what. The distance is rounded, so only changes tell the speed. */
+    private val changes = ArrayDeque<Pair<Long, Double>>()
+    private var shown = 0.0
+
+    /** True when [turn], as shown at [nowMs], should be announced now. */
+    fun isDue(turn: NextTurn, nowMs: Long): Boolean {
+        // The same words with a much longer distance are the next turn, not a rounding step.
+        if (turn.what != what || turn.meters > nearest * 2 + 30) {
+            what = turn.what
+            nearest = turn.meters
+            shown = turn.meters
+            announced = false
+            changes.clear()
+        } else if (turn.meters != shown) {
+            shown = turn.meters
+            nearest = minOf(nearest, shown)
+            changes += nowMs to shown
+            while (nowMs - changes.first().first > SPEED_WINDOW_MS) changes.removeFirst()
+            val (since, from) = changes.first()
+            if (nowMs - since >= MIN_SPEED_SPAN_MS) speed = (from - shown).coerceAtLeast(0.0) * 1000 / (nowMs - since)
+        }
+        val lead = speed?.let { (it * LEAD_S).coerceIn(MIN_LEAD_M, MAX_LEAD_M) } ?: DEFAULT_LEAD_M
+        if (announced || turn.meters > lead) return false
+        announced = true
+        return true
+    }
+
+    private companion object {
+        const val LEAD_S = 15
+        const val MIN_LEAD_M = 25.0
+        const val MAX_LEAD_M = 500.0
+        const val DEFAULT_LEAD_M = 50.0
+        const val SPEED_WINDOW_MS = 30_000L
+        const val MIN_SPEED_SPAN_MS = 3_000L
+    }
+}
+
+/**
+ * "Left" or "Right" for an arrow drawn in [pixels] (ARGB, [width] wide), from where its upper part sits compared
+ * to its foot; null when it is not clearly to one side, as for straight on.
+ */
+fun arrowSide(pixels: IntArray, width: Int): String? {
+    val ink = pixels.indices.filter { pixels[it] ushr 24 > 127 }
+    if (ink.isEmpty()) return null
+    val top = ink.first() / width
+    val tall = ink.last() / width - top + 1
+    val wide = ink.maxOf { it % width } - ink.minOf { it % width } + 1
+    val head = ink.filter { it / width < top + tall * 0.6 }.map { it % width }.average()
+    val foot = ink.filter { it / width >= top + tall * 0.85 }.map { it % width }.average()
+    val lean = (head - foot) / wide
+    return if (lean < -MIN_LEAN) "Left" else if (lean > MIN_LEAN) "Right" else null
+}
+
+private const val MIN_LEAN = 0.12
