@@ -84,7 +84,6 @@ data class AlarmSlot(val slot: Int, val repeatMask: Int, val hour: Int, val minu
 /** Notification type values for LS05-1 (0x0F). These differ from LS02's numbering. */
 object Ls05NotificationType {
     const val CALL = 1
-    const val SMS = 3
     const val GENERIC = 4
     const val WECHAT = 5
     const val FACEBOOK = 10
@@ -229,7 +228,7 @@ object Ls05Protocol {
 
     // ---- Model helpers ----
 
-    /** Android package -> LS05-1 notification type. Unknown apps are generic (4). */
+    /** Android package -> LS05-1 notification type. Other apps are generic (4), text messages too: a custom watch face didn't show type 3 (SMS). */
     fun notificationTypeFor(packageName: String, isCall: Boolean): Int {
         if (isCall) return Ls05NotificationType.CALL
         return when (packageName) {
@@ -243,8 +242,6 @@ object Ls05Protocol {
             "com.skype.raider" -> Ls05NotificationType.SKYPE
             "com.viber.voip" -> Ls05NotificationType.VIBER
             "com.vk.android" -> Ls05NotificationType.VK
-            "com.google.android.apps.messaging", "com.samsung.android.messaging" ->
-                Ls05NotificationType.SMS
             else -> Ls05NotificationType.GENERIC
         }
     }
@@ -261,7 +258,7 @@ object Ls05Protocol {
         Ls05NotificationType.LINE -> 0x0B
         Ls05NotificationType.INSTAGRAM -> 0x0D
         Ls05NotificationType.VIBER -> 0x0E
-        else -> 0x04 // SMS, VK and anything unmapped -> LS02 generic
+        else -> 0x04 // VK and anything unmapped -> LS02 generic
     }
 
     /** WMO weather code (Open-Meteo) -> LS05-1 icon code. Snow is sent as sleet (6). */
