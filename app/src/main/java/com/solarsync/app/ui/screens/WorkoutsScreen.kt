@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.PedalBike
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Rowing
@@ -32,6 +33,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -96,6 +98,7 @@ import java.util.Locale
 @Composable
 fun WorkoutsScreen(
     onBack: (() -> Unit)? = null,
+    onOpenMap: (Long?) -> Unit = {},
     viewModel: WorkoutsViewModel = hiltViewModel(),
     liveModel: WorkoutLiveViewModel = hiltViewModel()
 ) {
@@ -126,6 +129,8 @@ fun WorkoutsScreen(
     WorkoutsContent(
         workouts = workouts,
         onBack = onBack,
+        onOpenMap = onOpenMap,
+        activeId = active?.id,
         activeStartMs = active?.startTime,
         activeDistanceMeters = distance,
         activeTrack = activeTrack,
@@ -178,6 +183,8 @@ fun WorkoutsContent(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
+    onOpenMap: (Long?) -> Unit = {},
+    activeId: Long? = null,
     activeStartMs: Long? = null,
     activeDistanceMeters: Double = 0.0,
     activeTrack: List<TrackPoint> = emptyList(),
@@ -214,6 +221,7 @@ fun WorkoutsContent(
                 summary, today,
                 modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = ScreenGutter).padding(bottom = 32.dp),
                 track = track?.second.orEmpty(),
+                onOpenMap = { onOpenMap(summary.workout.id) },
                 onShareGpx = onShareGpx?.let { share -> { share(summary.workout) } },
                 onDelete = onDeleteWorkout?.let { delete -> { selectedId = null; delete(summary.workout) } },
                 onRename = onRenameWorkout?.let { rename -> { name: String -> rename(summary.workout.id, name) } }
@@ -223,7 +231,11 @@ fun WorkoutsContent(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ScreenHeader(title = "Workouts", onBack = onBack)
+            ScreenHeader(title = "Workouts", onBack = onBack) {
+                IconButton(onClick = { onOpenMap(null) }, modifier = Modifier.clip(CircleShape).background(LocalSpotlight.current.tile)) {
+                    Icon(Icons.Rounded.Map, contentDescription = "Map of all routes")
+                }
+            }
             // While the phone records, its open workout is the hero, not a row in the history.
             val history = workouts.orEmpty().filterNot { activeStartMs != null && it.workout.startTime == activeStartMs }
             LazyColumn(
@@ -251,15 +263,13 @@ fun WorkoutsContent(
                 }
                 if (activeStartMs != null && activeTrack.size > 1) {
                     item(key = "live-map", contentType = "map") {
-                        RouteMap(
-                            listOf(MapRoute(activeTrack)),
-                            Modifier
-                                .padding(vertical = 9.dp)
-                                .fillMaxWidth()
-                                .height(260.dp)
-                                .clip(RoundedCornerShape(SpotRadius))
-                                .semantics { contentDescription = "Your route so far" }
-                        )
+                        Box(Modifier.padding(vertical = 9.dp).fillMaxWidth().height(260.dp).clip(RoundedCornerShape(SpotRadius))) {
+                            RouteMap(
+                                listOf(MapRoute(activeTrack)),
+                                Modifier.fillMaxSize().semantics { contentDescription = "Your route so far" }
+                            )
+                            Box(Modifier.matchParentSize().clickable(onClickLabel = "Open the map") { onOpenMap(activeId) })
+                        }
                     }
                 }
                 itemsIndexed(walks, key = { _, walk -> "walk-${walk.startMs}" }, contentType = { _, _ -> "walk" }) { i, walk ->

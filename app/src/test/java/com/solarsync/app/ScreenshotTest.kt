@@ -64,6 +64,7 @@ import com.solarsync.app.domain.SleepStage
 import com.solarsync.app.domain.SleepStageSpan
 import com.solarsync.app.domain.StatsRange
 import com.solarsync.app.domain.WorkoutSummary
+import com.solarsync.app.ui.components.MapRoute
 import com.solarsync.app.domain.caloriesKcal
 import com.solarsync.app.domain.distanceText
 import com.solarsync.app.domain.maxHeartRate
@@ -636,6 +637,25 @@ class ScreenshotTest {
         val r = 0.0075 + 0.0012 * sin(a * 5) + 0.0006 * sin(a * 11)
         com.solarsync.app.domain.TrackPoint(w.startTime + i * 6_000L, 38.72 + r * sin(a), -9.14 + 1.5 * r * kotlin.math.cos(a))
     }
+
+    /** Four loops spread over a few kilometres. */
+    private val fakeRoutes by lazy {
+        val loop = fakeTrack(fakeWorkouts().first().workout)
+        listOf(0.0 to 0.0, 0.021 to 0.018, -0.016 to 0.027, 0.008 to -0.032).map { (north, east) ->
+            MapRoute(loop.map { it.copy(lat = it.lat + north, lon = it.lon + east) })
+        }
+    }
+
+    @Test
+    fun map() = capture("map") { Framed(Routes.WORKOUTS) { MapContent(fakeRoutes, onBack = {}) } }
+
+    @Test
+    fun mapLightFontScale15() = capture("map_light_font_1_5", themeMode = ThemeMode.LIGHT, fontScale = 1.5f) {
+        Framed(Routes.WORKOUTS) { MapContent(fakeRoutes, onBack = {}) }
+    }
+
+    @Test
+    fun mapEmpty() = capture("map_empty") { Framed(Routes.WORKOUTS) { MapContent(emptyList(), onBack = {}) } }
 
     @Composable
     private fun Detail(summary: WorkoutSummary, track: List<com.solarsync.app.domain.TrackPoint> = emptyList()) =

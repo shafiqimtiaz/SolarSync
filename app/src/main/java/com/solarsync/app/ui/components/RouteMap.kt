@@ -3,6 +3,7 @@ package com.solarsync.app.ui.components
 import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -29,7 +30,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -61,6 +64,9 @@ import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.textColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -84,10 +90,11 @@ private val FitInset = 40.dp
 
 /**
  * Routes on a street map, north up. Until the map has drawn, and when there is no connection, it is a plain drawing
- * of the routes. A single route also gets its start, in green, and its end, a ring.
+ * of the routes. A single route also gets its start, in green, and its end, a ring. [movable] lets it pan and zoom;
+ * [foot] is room kept clear of the routes at the bottom.
  */
 @Composable
-fun RouteMap(routes: List<MapRoute>, modifier: Modifier = Modifier) {
+fun RouteMap(routes: List<MapRoute>, modifier: Modifier = Modifier, movable: Boolean = false, foot: Dp = 0.dp) {
     val spot = LocalSpotlight.current
     val lines = remember(routes, spot) {
         routes.flatMap { route ->
@@ -102,13 +109,13 @@ fun RouteMap(routes: List<MapRoute>, modifier: Modifier = Modifier) {
     }
     val single = routes.size == 1
     Box(modifier.background(spot.card)) {
-        PlainRoutes(lines, single, Modifier.matchParentSize())
-        if (LocalStreetMaps.current) StreetMap(lines, single, Modifier.matchParentSize())
+        PlainRoutes(lines, single, foot, Modifier.matchParentSize())
+        if (LocalStreetMaps.current) StreetMap(lines, single, movable, foot, Modifier.matchParentSize())
     }
 }
 
 @Composable
-private fun PlainRoutes(lines: List<MapLine>, ends: Boolean, modifier: Modifier) {
+private fun PlainRoutes(lines: List<MapLine>, ends: Boolean, foot: Dp, modifier: Modifier) {
     val spot = LocalSpotlight.current
     val shape = remember(lines) { routeShape(lines.flatMap { it.points }) }
     Box(
@@ -118,9 +125,10 @@ private fun PlainRoutes(lines: List<MapLine>, ends: Boolean, modifier: Modifier)
             val top = shape.minOf { it.second }
             val wide = shape.maxOf { it.first } - left
             val tall = shape.maxOf { it.second } - top
-            val scale = min((size.width - 2 * inset) / max(wide, 1f), (size.height - 2 * inset) / max(tall, 1f))
+            val height = size.height - foot.toPx()
+            val scale = min((size.width - 2 * inset) / max(wide, 1f), (height - 2 * inset) / max(tall, 1f))
             val at = shape.map { (x, y) ->
-                Offset(size.width / 2 + (x - left - wide / 2) * scale, size.height / 2 + (y - top - tall / 2) * scale)
+                Offset(size.width / 2 + (x - left - wide / 2) * scale, height / 2 + (y - top - tall / 2) * scale)
             }
             var next = 0
             val paths = lines.map { line ->
@@ -161,20 +169,27 @@ private fun PlainRoutes(lines: List<MapLine>, ends: Boolean, modifier: Modifier)
 
 /** MapLibre with OpenFreeMap's streets; invisible until it has drawn once, so a map that can't load never covers the plain one. */
 @Composable
-private fun StreetMap(lines: List<MapLine>, ends: Boolean, modifier: Modifier) {
+private fun StreetMap(lines: List<MapLine>, ends: Boolean, movable: Boolean, foot: Dp, modifier: Modifier) {
     val spot = LocalSpotlight.current
     val inset = with(LocalDensity.current) { FitInset.roundToPx() }
+    val bottom = with(LocalDensity.current) { (FitInset + foot).roundToPx() }
     var drawn by remember { mutableStateOf(false) }
+    var fitted by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf<Pair<MapLibreMap, Style>?>(null) }
     val view = rememberMapView()
+    val links = LocalUriHandler.current
     LaunchedEffect(view) {
         view.addOnDidFinishRenderingMapListener { fully -> if (fully && ready != null) drawn = true }
     }
     LaunchedEffect(view, spot) {
         view.getMapAsync { map ->
-            map.uiSettings.setAllGesturesEnabled(false)
+            map.uiSettings.setAllGesturesEnabled(movable)
+            // North stays up, so the map can't be turned into something hard to read.
+            map.uiSettings.isRotateGesturesEnabled = false
+            map.uiSettings.isTiltGesturesEnabled = false
             map.setMaxZoomPreference(MAX_ZOOM)
             map.setStyle(Style.Builder().fromUri(if (spot.dark) DARK_STYLE else LIGHT_STYLE)) { style ->
+                if (spot.dark) style.brighten(spot)
                 style.addRoutes(spot)
                 ready = map to style
             }
@@ -188,8 +203,11 @@ private fun StreetMap(lines: List<MapLine>, ends: Boolean, modifier: Modifier) {
             style.getSourceAs<GeoJsonSource>(START)?.setGeoJson(points.first().toPoint())
             style.getSourceAs<GeoJsonSource>(END)?.setGeoJson(points.last().toPoint())
         }
+        // A map the user can move stays where they put it while a live route grows.
+        if (movable && fitted) return@LaunchedEffect
         val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.lat, it.lon) }).build()
-        map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, inset))
+        map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, inset, inset, inset, bottom))
+        fitted = true
     }
     val alpha by animateFloatAsState(if (drawn) 1f else 0f, label = "map")
     Box(modifier.alpha(alpha).clearAndSetSemantics {}) {
@@ -198,7 +216,11 @@ private fun StreetMap(lines: List<MapLine>, ends: Boolean, modifier: Modifier) {
             "© OpenMapTiles © OpenStreetMap",
             style = SpotType.foot,
             color = spot.muted,
-            modifier = Modifier.align(Alignment.TopEnd).background(spot.card.copy(alpha = 0.8f)).padding(horizontal = 8.dp, vertical = 2.dp)
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .then(if (movable) Modifier.clickable { links.openUri(CREDITS) } else Modifier)
+                .background(spot.card.copy(alpha = 0.8f))
+                .padding(horizontal = 8.dp, vertical = 2.dp)
         )
     }
 }
@@ -238,6 +260,12 @@ private fun newMapView(context: Context): MapView {
     return MapView(context, options).apply { onCreate(null) }
 }
 
+/** OpenFreeMap's dark style draws its streets almost black on black and their names in dark grey. */
+private fun Style.brighten(spot: SpotlightPalette) = layers.forEach { layer ->
+    if (layer is LineLayer && layer.id.startsWith("highway")) layer.setProperties(lineColor(DARK_STREET))
+    if (layer is SymbolLayer) layer.setProperties(textColor(spot.muted.toArgb()), textHaloColor(spot.ground.toArgb()))
+}
+
 private fun Style.addRoutes(spot: SpotlightPalette) {
     listOf(LINES, START, END).forEach { addSource(GeoJsonSource(it)) }
     val round = arrayOf(lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND))
@@ -264,6 +292,8 @@ private fun TrackPoint.toPoint() = Point.fromLngLat(lon, lat)
 
 private const val DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
 private const val LIGHT_STYLE = "https://tiles.openfreemap.org/styles/positron"
+private const val DARK_STREET = "#383838"
+private const val CREDITS = "https://www.openstreetmap.org/copyright"
 private const val LINES = "route-lines"
 private const val START = "route-start"
 private const val END = "route-end"

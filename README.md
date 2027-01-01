@@ -30,6 +30,7 @@ No account, no ads, no tracking.
 **Train with the phone and watch together**
 - Outdoor workouts with the phone's GPS and the watch's heart rate
 - Your route on a street map in heart rate colours, live while you record, with distance, pace and splits per km
+- One map of everywhere you have recorded a route
 - A buzz on the watch every kilometre with your pace and heart rate
 - GPX export for other apps
 

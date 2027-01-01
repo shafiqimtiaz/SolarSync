@@ -60,9 +60,11 @@ import androidx.compose.animation.scaleIn
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.navArgument
 import com.solarsync.app.ui.components.morphShape
 import com.solarsync.app.ui.screens.*
 import com.solarsync.app.viewmodel.DashboardViewModel
@@ -81,6 +83,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
 
+/** The workout whose route the map shows; without it, all of them. */
+const val WORKOUT_ARG = "workout"
+
 object Routes {
     const val DASHBOARD = "dashboard"
     const val HEART_RATE = "heart_rate"
@@ -89,6 +94,8 @@ object Routes {
     const val TRENDS = "trends"
     const val WORKOUTS = "workouts"
     const val SLEEP = "sleep"
+    const val MAP = "map"
+    const val MAP_OF_WORKOUT = "$MAP?$WORKOUT_ARG={$WORKOUT_ARG}"
     const val SETTINGS = "settings"
     const val DEBUG = "debug"
     const val CONNECTION_HEALTH = "connection_health"
@@ -110,7 +117,7 @@ private val tabs = listOf(
 private val tabRoutes = tabs.map { it.route }.toSet()
 
 /** Health's own screens: the bar shows Health on them, even when Today opened them. */
-private val healthScreens = setOf(Routes.HEART_RATE, Routes.STEPS, Routes.SLEEP, Routes.WORKOUTS)
+private val healthScreens = setOf(Routes.HEART_RATE, Routes.STEPS, Routes.SLEEP, Routes.WORKOUTS, Routes.MAP_OF_WORKOUT)
 
 /**
  * Switches to a tab. Today is the start destination: going there always pops back to it, so
@@ -373,7 +380,16 @@ fun SolarSyncNavGraph(navController: NavHostController) {
                     })
                 }
             }
-            composable(Routes.WORKOUTS) { entry -> WorkoutsScreen(onBack = { navController.back(entry) }) }
+            composable(Routes.WORKOUTS) { entry ->
+                WorkoutsScreen(
+                    onBack = { navController.back(entry) },
+                    onOpenMap = { id -> navController.open(entry, if (id == null) Routes.MAP else "${Routes.MAP}?$WORKOUT_ARG=$id") }
+                )
+            }
+            composable(
+                Routes.MAP_OF_WORKOUT,
+                arguments = listOf(navArgument(WORKOUT_ARG) { type = NavType.LongType; defaultValue = 0L })
+            ) { entry -> MapScreen(onBack = { navController.back(entry) }) }
             composable(Routes.SLEEP) { entry -> SleepScreen(onBack = { navController.back(entry) }) }
             composable(Routes.SETTINGS) { entry ->
                 SettingsScreen(
