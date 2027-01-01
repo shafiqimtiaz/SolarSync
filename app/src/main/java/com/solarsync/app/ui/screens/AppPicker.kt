@@ -27,7 +27,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.solarsync.app.settings.AppEntry
 import com.solarsync.app.ui.components.*
 
-/** Search box and a checkbox list of the phone's launchable apps. */
+/** Search box and a checkbox list of the phone's launchable apps, the chosen ones first. */
 @Composable
 fun AppPickerContent(
     apps: List<AppEntry>?,
@@ -36,8 +36,10 @@ fun AppPickerContent(
     modifier: Modifier = Modifier
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val shown = remember(apps, query) {
-        apps.orEmpty().filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
+    // Ordered once when the list opens, so a row doesn't move away as it is ticked.
+    val ordered = remember(apps) { apps.orEmpty().sortedByDescending { it.packageName in selected } }
+    val shown = remember(ordered, query) {
+        ordered.filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
     }
     Column(modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
