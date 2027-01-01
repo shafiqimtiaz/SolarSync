@@ -252,9 +252,9 @@ class Ls05ProtocolTest {
     }
 
     @Test fun notifyTruncatedToWhatTheWatchKeeps() {
-        val p = Ls05Protocol.buildAlert(Ls05NotificationType.SMS, "x".repeat(200))
+        val p = Ls05Protocol.buildAlert(Ls05NotificationType.GENERIC, "x".repeat(200))
         assertEquals(160, p[0][3].toInt() and 0xFF)
-        val emojiAtTheCut = Ls05Protocol.buildAlert(Ls05NotificationType.SMS, "x".repeat(79) + "\uD83D\uDE00")
+        val emojiAtTheCut = Ls05Protocol.buildAlert(Ls05NotificationType.GENERIC, "x".repeat(79) + "\uD83D\uDE00")
         assertEquals(158, emojiAtTheCut[0][3].toInt() and 0xFF)
         assertTrue(p.all { it.size <= 20 })
     }
@@ -270,7 +270,8 @@ class Ls05ProtocolTest {
         assertEquals(16, Ls05Protocol.notificationTypeFor("jp.naver.line.android", false))
         assertEquals(20, Ls05Protocol.notificationTypeFor("com.viber.voip", false))
         assertEquals(5, Ls05Protocol.notificationTypeFor("com.tencent.mm", false))
-        assertEquals(3, Ls05Protocol.notificationTypeFor("com.google.android.apps.messaging", false))
+        assertEquals(4, Ls05Protocol.notificationTypeFor("com.google.android.apps.messaging", false))
+        assertEquals(4, Ls05Protocol.notificationTypeFor("com.samsung.android.messaging", false))
         assertEquals(4, Ls05Protocol.notificationTypeFor("com.example.unknown", false))
     }
 
