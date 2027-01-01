@@ -107,7 +107,7 @@ before sending anything model-specific, and LS02 code runs only for an LS02 watc
 | `0x18` | R (pushed) | HR summary (`18 04 … <max> <min> <avg>`) and per-minute samples (`18 03 … <bpm>`). No history-pull command exists. |
 | `0x0A` | W/R | Step history request (`0a YY YY MM DD 00 00`); reply is one 18-byte frame per hour in the live-steps layout (`YY YY MM DD hh`, total u16 at 6, run u16 at 11, walk u16 at 16), then `0a fd`. The last 7 days are fetched one day at a time on connect and on pull to refresh; periodic syncs fetch today. Frames whose total isn't run + walk stay raw. |
 | `0x1D` / `0x1E` | W `1d 01` / R | Sleep history. Reply: `1d 01 YY YY MM DD <count>`, `1e` records `hh mm stage 01 <minutes u16>` (seen once 6102 was read), `1d 02`. Requested on every sync; a reply identical to the last one stored is skipped; stored raw and decoded by `SleepDecoder`. |
-| `0x0F` | W | Notification (UTF-16BE, first frame <= 16 B, next <= 18 B, end `0F FD`) |
+| `0x0F` | W | Notification (UTF-16BE, first frame <= 16 B, next <= 18 B, end `0F FD`). Firmware RH192IAV001947 stores it without a buzz, so the app sends find-my-watch for 1 s after each one |
 | `0x11` | W | Weather, 7 days in 3 frames (temps are sign-magnitude) |
 | `0x06` | W | Alarm (3 slots, set / disable) and find-my-watch (ring / stop) |
 | `0x0E` | R | Camera shutter key from the watch (`0e 02`); presses the shutter of the camera app in front, as Play/Pause does |

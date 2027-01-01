@@ -137,6 +137,12 @@ class BleDebugLogTest {
         assertEquals(name, bluetoothDumpFileName(1796250000000L))
     }
 
+    @Test fun theClipboardKeepsTheNewestLinesThatFit() {
+        assertEquals("bb\ncc", newestLines(listOf("aaaa", "bb", "cc"), 8))
+        assertEquals("aaaa\nbb\ncc", newestLines(listOf("aaaa", "bb", "cc"), 11))
+        assertEquals("", newestLines(emptyList(), 8))
+    }
+
     @Test fun exportTextRendersEntriesInOrder() {
         val log = BleDebugLog()
         log.tx(char6001, b(0x03))
