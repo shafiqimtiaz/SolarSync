@@ -39,6 +39,7 @@ No account, no ads, no tracking.
 - **Macro pad**: when no music plays, the watch's music buttons can open the camera, ring the phone or call your webhook
 - **Camera shutter**: with your camera app open, Play/Pause on the watch takes the photo. Optional: it uses an Android accessibility service that you turn on, looks for the shutter only when you press, and stores nothing
 - **Find my watch**
+- Google Maps directions on the watch about 15 seconds before each turn: add Maps to the apps that send notifications
 - Notifications from the apps you choose, weather, alarms, quiet hours and your own watch faces
 
 **Make it yours**
