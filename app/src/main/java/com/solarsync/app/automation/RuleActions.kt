@@ -33,7 +33,7 @@ class RuleActions @Inject constructor(
         RuleActionKind.RING_PHONE -> ringPhone(rule)
     }
 
-    private fun watchAlert(rule: Rule): String {
+    private suspend fun watchAlert(rule: Rule): String {
         val text = rule.actionText.ifBlank { rule.name }.take(120)
         val sent = repository.sendAlert(ALERT_TYPE_MESSAGE, text)
         return if (sent) "Alert sent to the watch" else "Watch is not connected"

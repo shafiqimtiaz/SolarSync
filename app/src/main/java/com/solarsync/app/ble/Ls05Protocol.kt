@@ -180,7 +180,8 @@ object Ls05Protocol {
     const val MAX_FIRST_NOTIFY_BYTES: Int = 16
     const val MAX_NEXT_NOTIFY_BYTES: Int = 18
     /** Notification text is truncated to 255 bytes (UTF-16BE). */
-    const val MAX_NOTIFY_TEXT_BYTES: Int = 255
+    /** A 240-byte text was confirmed as 160 bytes (firmware RH192IAV001947). */
+    const val MAX_NOTIFY_TEXT_BYTES: Int = 160
     const val DEFAULT_MTU: Int = 23
 
     /** Usable payload for a write-without-response at the negotiated MTU (ATT overhead is 3). */
@@ -534,14 +535,12 @@ object Ls05Protocol {
 
     /**
      * First frame `0f 00 <type> <totalLen> <<=16 B UTF-16BE>`, next frames
-     * `0f <seq=1,2…> <<=18 B>`, end `0f fd`. Text truncated to 255 bytes.
+     * `0f <seq=1,2…> <<=18 B>`, end `0f fd`. Text truncated to [MAX_NOTIFY_TEXT_BYTES].
      */
     fun buildAlert(type: Int, text: String): List<ByteArray> {
-        var bytes = text.toByteArray(Charsets.UTF_16BE)
-        if (bytes.size > MAX_NOTIFY_TEXT_BYTES) {
-            // Keep a whole number of UTF-16 code units (even byte count).
-            bytes = bytes.copyOfRange(0, MAX_NOTIFY_TEXT_BYTES - 1)
-        }
+        val fitting = text.take(MAX_NOTIFY_TEXT_BYTES / 2)
+        // An emoji is two UTF-16 units; half of one is dropped.
+        val bytes = (if (fitting.lastOrNull()?.isHighSurrogate() == true) fitting.dropLast(1) else fitting).toByteArray(Charsets.UTF_16BE)
         val packets = ArrayList<ByteArray>()
         val first = bytes.copyOfRange(0, minOf(bytes.size, MAX_FIRST_NOTIFY_BYTES))
         packets.add(byteArrayOf(CMD_NOTIFY.toByte(), 0x00, type.toByte(), bytes.size.toByte()) + first)

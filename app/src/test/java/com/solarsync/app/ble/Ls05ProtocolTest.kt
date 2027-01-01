@@ -251,9 +251,11 @@ class Ls05ProtocolTest {
         assertEquals(120, total)
     }
 
-    @Test fun notifyTruncatedTo255Bytes() {
+    @Test fun notifyTruncatedToWhatTheWatchKeeps() {
         val p = Ls05Protocol.buildAlert(Ls05NotificationType.SMS, "x".repeat(200))
-        assertEquals(254, p[0][3].toInt() and 0xFF) // whole UTF-16 units only
+        assertEquals(160, p[0][3].toInt() and 0xFF)
+        val emojiAtTheCut = Ls05Protocol.buildAlert(Ls05NotificationType.SMS, "x".repeat(79) + "\uD83D\uDE00")
+        assertEquals(158, emojiAtTheCut[0][3].toInt() and 0xFF)
         assertTrue(p.all { it.size <= 20 })
     }
 
