@@ -132,11 +132,12 @@ class WatchNotificationListener : NotificationListenerService() {
             extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
             extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty(),
             side,
-            extras.getCharSequence(SHORT_CRITICAL_TEXT)?.toString().orEmpty()
+            extras.getCharSequence(SHORT_CRITICAL_TEXT)?.toString().orEmpty(),
+            n.category == Notification.CATEGORY_NAVIGATION
         )
         val fields = extras.keySet().sorted().mapNotNull { key -> (extras.get(key) as? CharSequence)?.let { "${key.removePrefix("android.")}: $it" } }
         settings.mapsStatus.update {
-            MapsStatus(turn?.alert ?: "No direction found", (fields + "arrow: ${side ?: if (arrow == null) "none" else "unclear"}").joinToString("\n"), it?.lastSent)
+            MapsStatus(turn?.alert ?: "No direction found", (fields + "arrow: ${side ?: if (arrow == null) "none" else "no side"}" + "category: ${n.category}").joinToString("\n"), it?.lastSent)
         }
         if (turn == null) return
         if (turnTimer.isDue(turn, SystemClock.elapsedRealtime())) {

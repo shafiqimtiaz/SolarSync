@@ -18,7 +18,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.VectorPath
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -67,6 +69,28 @@ class DirectionsTest {
         assertEquals("In 180 m: Left", nextTurn("", "", "Left", chip = "180 m")?.alert)
         assertEquals("Next: Left", nextTurn("", "", "Left", chip = "12 min")?.alert)
         assertEquals("Next: Turn right onto Oak St", nextTurn("Turn right onto Oak St", "", null)?.alert)
+    }
+
+    @Test
+    fun aStraightStretchSaysOnlyToward() {
+        // As seen on a Galaxy S24 Ultra; which field holds the line is not known.
+        assertEquals("Next: toward Oak Rd", nextTurn("toward Oak Rd", "", null)?.alert)
+        assertEquals("Next: toward Oak Rd", nextTurn("", "toward Oak Rd", null)?.alert)
+        assertEquals("Next: Left, toward Oak Rd", nextTurn("toward Oak Rd", "", "Left")?.alert)
+        assertEquals("Next: Right, toward Oak Rd", nextTurn("toward Oak Rd", "", "Right")?.alert)
+        assertEquals("Next: Richtung Oak Rd", nextTurn("Richtung Oak Rd", "", null, navigating = true)?.alert)
+        assertNull(nextTurn("Sharing your location", "", null))
+    }
+
+    @Test
+    fun goingStraightIsAnnouncedOnlyAtTheStart() {
+        val timer = TurnTimer()
+        val straight = NextTurn(null, null, "toward Oak Rd")
+        assertTrue(timer.isDue(straight, 0))
+        val left = NextTurn("40 m", 40.0, "Left, Elm St")
+        assertTrue(timer.isDue(left, 10_000))
+        assertFalse(timer.isDue(straight.copy(what = "toward Elm St"), 11_000))
+        assertFalse(timer.isDue(left, 12_000))
     }
 
     @Test
