@@ -1,6 +1,7 @@
 package com.solarsync.app.settings
 
 import com.solarsync.app.domain.DAY_MS
+import com.solarsync.app.domain.MapsStatus
 import com.solarsync.app.domain.toLocalDateOrNull
 import com.solarsync.app.ui.theme.Accent
 import com.solarsync.app.ui.theme.ThemeMode
@@ -277,6 +278,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
     private val _forwardedApps = MutableStateFlow(prefs.getStringSet(FORWARDED_APPS, emptySet())?.toSet() ?: emptySet())
     val forwardedApps: StateFlow<Set<String>> = _forwardedApps.asStateFlow()
     fun setForwardedApps(v: Set<String>) = put(_forwardedApps, v.toSet()) { putStringSet(FORWARDED_APPS, v.toSet()) }
+
+    /** Kept in memory only: it holds where the user is going. Null until Maps navigates. */
+    val mapsStatus = MutableStateFlow<MapsStatus?>(null)
 
     private val _weatherEnabled = MutableStateFlow(prefs.getBoolean(WEATHER_ENABLED, true))
     val weatherEnabled: StateFlow<Boolean> = _weatherEnabled.asStateFlow()

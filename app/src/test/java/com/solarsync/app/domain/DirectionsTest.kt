@@ -47,7 +47,7 @@ class DirectionsTest {
 
     @Test
     fun readsEveryUnit() {
-        fun meters(title: String) = nextTurn(title, "Oak St", null)!!.meters
+        fun meters(title: String) = nextTurn(title, "Oak St", null)!!.meters!!
         assertEquals(1400.0, meters("1.4 km"), 0.1)
         assertEquals(1400.0, meters("1,4 km"), 0.1)
         assertEquals(482.8, meters("0.3 mi"), 0.1)
@@ -59,20 +59,42 @@ class DirectionsTest {
     fun otherNotificationsAreNotTurns() {
         assertNull(nextTurn("Sharing your location", "With Sam", null))
         assertNull(nextTurn("180 m", "", null))
-        assertNull(nextTurn("12 min", "Oak St", "Left"))
+        assertNull(nextTurn("", "", null))
+    }
+
+    @Test
+    fun liveUpdatesMayHideTheDistance() {
+        assertEquals("In 180 m: Left", nextTurn("", "", "Left", chip = "180 m")?.alert)
+        assertEquals("Next: Left", nextTurn("", "", "Left", chip = "12 min")?.alert)
+        assertEquals("Next: Turn right onto Oak St", nextTurn("Turn right onto Oak St", "", null)?.alert)
+    }
+
+    @Test
+    fun withoutDistancesEachNewTurnIsAnnouncedOnce() {
+        val timer = TurnTimer()
+        val sides = listOf("Left", "Left", "Right", "Right", "Left")
+        assertEquals(listOf(true, false, true, false, true), sides.mapIndexed { i, side -> timer.isDue(NextTurn(null, null, side), i * 1000L) })
+    }
+
+    @Test
+    fun theFirstTurnIsAlsoAnnouncedWhenNavigationStarts() {
+        val timer = TurnTimer()
+        assertEquals(listOf(600, 200), announced(timer, "Oak St", from = 600, speed = 14.0, startMs = 0))
+        timer.reset()
+        assertEquals(listOf(300, 210), announced(timer, "Elm St", from = 300, speed = 14.0, startMs = 60_000))
     }
 
     @Test
     fun aDriverHearsOfEachTurnOnceAboutFifteenSecondsBefore() {
         val timer = TurnTimer()
         // 14 m/s, shown in steps of 10 m, one update a second.
-        assertEquals(listOf(200), announced(timer, "Oak St", from = 600, speed = 14.0, startMs = 0))
+        assertEquals(listOf(600, 200), announced(timer, "Oak St", from = 600, speed = 14.0, startMs = 0))
         assertEquals(listOf(200), announced(timer, "Elm St", from = 600, speed = 14.0, startMs = 60_000))
     }
 
     @Test
     fun aWalkerHearsOfItCloser() {
-        assertEquals(listOf(20), announced(TurnTimer(), "Oak St", from = 200, speed = 1.4, startMs = 0))
+        assertEquals(listOf(200, 20), announced(TurnTimer(), "Oak St", from = 200, speed = 1.4, startMs = 0))
     }
 
     @Test

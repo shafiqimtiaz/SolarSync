@@ -56,6 +56,8 @@ import com.solarsync.app.data.entity.DailySummaryEntity
 import com.solarsync.app.data.entity.HeartRateEntity
 import com.solarsync.app.data.entity.StepEntity
 import com.solarsync.app.data.entity.WorkoutEntity
+import com.solarsync.app.domain.MAPS_PACKAGE
+import com.solarsync.app.domain.MapsStatus
 import com.solarsync.app.domain.RuleActionKind
 import com.solarsync.app.domain.RuleConditionKind
 import com.solarsync.app.domain.SleepDecoder
@@ -1155,6 +1157,18 @@ class ScreenshotTest {
             settingsState.copy(quietHoursEnabled = true, watchIsLs05 = true, watchConnected = true),
             object : SettingsActions {}, fakeApps, onBack = {},
             initialPage = SettingsPage.QUIET
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1150dp-xxhdpi")
+    fun settingsMaps() = capture("settings_maps") {
+        SettingsContent(
+            settingsState.copy(
+                notificationAccess = true, forwardedApps = setOf(MAPS_PACKAGE),
+                mapsStatus = MapsStatus("In 180 m: Left, Oak St", "title: 180 m\ntext: Oak St\narrow: Left")
+            ),
+            object : SettingsActions {}, fakeApps, onBack = {},
         )
     }
 

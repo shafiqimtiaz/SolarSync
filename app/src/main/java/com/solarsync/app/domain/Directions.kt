@@ -1,9 +1,14 @@
 package com.solarsync.app.domain
 
-/** What a navigation notification says about the next turn: [distance] as the phone shows it, and [what] to do there. */
-data class NextTurn(val distance: String, val meters: Double, val what: String) {
-    val alert get() = "In $distance: $what"
+/** What a navigation notification says about the next turn: [distance] as the phone shows it, if it does, and [what] to do there. */
+data class NextTurn(val distance: String?, val meters: Double?, val what: String) {
+    val alert get() = if (distance == null) "Next: $what" else "In $distance: $what"
 }
+
+/** What was last read from Google Maps and done with it, for the user to check; [fields] is the notification as it came. */
+data class MapsStatus(val result: String, val fields: String, val lastSent: String? = null)
+
+const val MAPS_PACKAGE = "com.google.android.apps.maps"
 
 private val DISTANCE = Regex("""(\d+(?:[.,]\d+)*)\s*(km|mi|ft|yd|m)\b""")
 private val HARD_SPACE = Regex("[\\u00A0\\u202F]")
@@ -11,11 +16,18 @@ private val SIDE_WORD = Regex("""\b(left|right)\b""", RegexOption.IGNORE_CASE)
 
 /**
  * Reads the next turn from a notification's [title], which holds the distance, its [text], usually only the street,
- * and the [side] its arrow points to. Null without a distance or anything to say about the turn.
+ * and the [side] its arrow points to. Android's Live Updates may leave those empty and give the distance in the
+ * status bar [chip], or not at all. Null without anything to say about the turn.
  */
-fun nextTurn(title: String, text: String, side: String?): NextTurn? {
-    val plain = title.replace(HARD_SPACE, " ")
-    val match = DISTANCE.find(plain) ?: return null
+fun nextTurn(title: String, text: String, side: String?, chip: String = ""): NextTurn? {
+    val plain = listOf(title, chip).map { it.replace(HARD_SPACE, " ") }.let { all -> all.firstOrNull(DISTANCE::containsMatchIn) ?: all[0] }
+    val match = DISTANCE.find(plain)
+    if (match == null) {
+        // Maps has other lasting notifications, such as location sharing; only a side makes this one a turn.
+        val words = listOf(plain, text.trim()).filter { it.isNotBlank() }
+        val told = words.any(SIDE_WORD::containsMatchIn)
+        return if (side == null && !told) null else NextTurn(null, null, (listOfNotNull(side.takeIf { !told }) + words).joinToString(", "))
+    }
     val number = match.groupValues[1].replace(Regex(""",(?=\d{3}$)"""), "").replace(',', '.').toDoubleOrNull() ?: return null
     val perUnit = when (match.groupValues[2]) {
         "km" -> 1000.0
@@ -31,7 +43,10 @@ fun nextTurn(title: String, text: String, side: String?): NextTurn? {
     return if (what.isEmpty()) null else NextTurn(match.value, number * perUnit, what)
 }
 
-/** Picks the one moment to announce each turn: about [LEAD_S] seconds before it at the current speed. */
+/**
+ * Picks the moments to announce a turn: once about [LEAD_S] seconds before it at the current speed, and the first one
+ * also when navigation starts. Without distances, each turn is announced when it first shows.
+ */
 class TurnTimer {
     private var what: String? = null
     private var nearest = 0.0
@@ -42,8 +57,15 @@ class TurnTimer {
     private val changes = ArrayDeque<Pair<Long, Double>>()
     private var shown = 0.0
 
+    /** Navigation ended: the next turn starts a new one. */
+    fun reset() {
+        what = null
+    }
+
     /** True when [turn], as shown at [nowMs], should be announced now. */
     fun isDue(turn: NextTurn, nowMs: Long): Boolean {
+        val starting = what == null
+        if (turn.meters == null) return (turn.what != what).also { what = turn.what }
         // The same words with a much longer distance are the next turn, not a rounding step.
         if (turn.what != what || turn.meters > nearest * 2 + 30) {
             what = turn.what
@@ -60,7 +82,7 @@ class TurnTimer {
             if (nowMs - since >= MIN_SPEED_SPAN_MS) speed = (from - shown).coerceAtLeast(0.0) * 1000 / (nowMs - since)
         }
         val lead = speed?.let { (it * LEAD_S).coerceIn(MIN_LEAD_M, MAX_LEAD_M) } ?: DEFAULT_LEAD_M
-        if (announced || turn.meters > lead) return false
+        if (announced || turn.meters > lead) return starting
         announced = true
         return true
     }

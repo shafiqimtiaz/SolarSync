@@ -19,6 +19,8 @@ import com.solarsync.app.ui.theme.Accent
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,6 +70,8 @@ import com.solarsync.app.domain.formatCount
 import com.solarsync.app.health.HealthConnectUi
 import com.solarsync.app.health.healthSummary
 import com.solarsync.app.settings.AppEntry
+import com.solarsync.app.domain.MAPS_PACKAGE
+import com.solarsync.app.domain.MapsStatus
 import com.solarsync.app.domain.compactDuration
 import com.solarsync.app.ui.components.*
 import com.solarsync.app.viewmodel.SettingsViewModel
@@ -96,6 +100,7 @@ data class SettingsState(
     val forwardNotifications: Boolean = false,
     val notificationAccess: Boolean = false,
     val forwardedApps: Set<String> = emptySet(),
+    val mapsStatus: MapsStatus? = null,
     val weatherEnabled: Boolean = false,
     val weatherCity: String = "",
     val weatherStatus: String? = null,
@@ -248,6 +253,7 @@ fun SettingsScreen(
     val watchConnected by viewModel.watchConnected.collectAsStateWithLifecycle()
     val watchAcks by viewModel.settingAcks.collectAsStateWithLifecycle()
     val forwardedApps by s.forwardedApps.collectAsStateWithLifecycle()
+    val mapsStatus by s.mapsStatus.collectAsStateWithLifecycle()
     val weatherEnabled by s.weatherEnabled.collectAsStateWithLifecycle()
     val weatherCity by s.weatherCity.collectAsStateWithLifecycle()
     val autoConnect by s.autoConnect.collectAsStateWithLifecycle()
@@ -283,7 +289,7 @@ fun SettingsScreen(
 
     val state = SettingsState(
         heightCm, weightKg, age, gender, stepGoal, metric, is24h, liftWrist, screenTimeout, hrMonitoring,
-        forward, notificationAccess, forwardedApps,
+        forward, notificationAccess, forwardedApps, mapsStatus,
         weatherEnabled, weatherCity, weatherStatus, sendingWeather, autoConnect, syncInterval,
         savedDevice?.name ?: savedDevice?.address, firmware, appVersionName(context),
         healthItems?.let { healthSummary(it) },
@@ -798,6 +804,23 @@ private fun PhoneRemindersCard(state: SettingsState, actions: SettingsActions) {
     }
 }
 
+/** What Google Maps last sent, so a missing direction can be explained. */
+@Composable
+internal fun MapsDialog(status: MapsStatus?, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        title = { Text("Maps directions") },
+        text = {
+            Text(
+                if (status == null) "Nothing from Google Maps yet. Start navigation, then go to your home screen."
+                else "${status.result}\n\nTo the watch: ${status.lastSent ?: "nothing yet"}\n\nFrom Google Maps:\n${status.fields}",
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            )
+        }
+    )
+}
+
 @Composable
 private fun NotificationsCard(state: SettingsState, actions: SettingsActions, onPickApps: () -> Unit, onOpenQuiet: () -> Unit) {
     SettingsCard("Notifications") {
@@ -819,6 +842,17 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions, on
                 onClick = onPickApps,
                 icon = Icons.Rounded.Apps
             )
+            if (MAPS_PACKAGE in state.forwardedApps) {
+                var showMaps by rememberSaveable { mutableStateOf(false) }
+                SettingsDivider()
+                ActionRow(
+                    title = "Maps directions",
+                    subtitle = state.mapsStatus?.result ?: "Start navigation to test",
+                    onClick = { showMaps = true },
+                    icon = Icons.Rounded.Directions
+                )
+                if (showMaps) MapsDialog(state.mapsStatus, onDismiss = { showMaps = false })
+            }
         }
         // Quiet hours also switch the watch itself to Do Not Disturb, so they are shown even when
         // notifications are not forwarded.

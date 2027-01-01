@@ -9,6 +9,8 @@ import android.util.Log
 import androidx.core.graphics.drawable.toBitmap
 import com.solarsync.app.ble.LsProtocol
 import com.solarsync.app.ble.Ls05Protocol
+import com.solarsync.app.domain.MAPS_PACKAGE
+import com.solarsync.app.domain.MapsStatus
 import com.solarsync.app.domain.TurnTimer
 import com.solarsync.app.domain.arrowSide
 import com.solarsync.app.domain.isInQuietHours
@@ -24,6 +26,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import java.time.LocalTime
@@ -61,11 +64,13 @@ class WatchNotificationListener : NotificationListenerService() {
         super.onCreate()
         scope.launch {
             while (true) {
-                val alert = select {
-                    turns.onReceive { it }
-                    queue.onReceive { it }
+                select {
+                    turns.onReceive { alert ->
+                        val sent = repository.sendAlert(alert.type, alert.text)
+                        settings.mapsStatus.update { it?.copy(lastSent = if (sent) alert.text else "Watch not connected") }
+                    }
+                    queue.onReceive { repository.sendAlert(it.type, it.text) } // false (watch not connected) just drops it
                 }
-                repository.sendAlert(alert.type, alert.text) // false (watch not connected) just drops it
                 delay(MIN_ALERT_INTERVAL_MS)
             }
         }
@@ -85,15 +90,22 @@ class WatchNotificationListener : NotificationListenerService() {
         }
     }
 
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (sbn?.packageName == MAPS_PACKAGE && sbn.isOngoing) turnTimer.reset()
+    }
+
     private fun forward(sbn: StatusBarNotification) {
         if (!settings.forwardNotifications.value) return
         if (settings.quietHoursEnabled.value &&
             isInQuietHours(LocalTime.now().toSecondOfDay() / 60, settings.quietStartMin.value, settings.quietEndMin.value)
-        ) return
+        ) {
+            if (sbn.packageName == MAPS_PACKAGE) settings.mapsStatus.value = MapsStatus("Quiet hours are on", "not read")
+            return
+        }
         val pkg = sbn.packageName ?: return
         if (pkg == packageName || pkg !in settings.forwardedApps.value) return
         val n = sbn.notification ?: return
-        if (pkg == MAPS && n.flags and Notification.FLAG_ONGOING_EVENT != 0) return forwardTurn(n)
+        if (pkg == MAPS_PACKAGE && sbn.isOngoing) return forwardTurn(n)
         if (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         val extras = n.extras ?: return
@@ -111,6 +123,7 @@ class WatchNotificationListener : NotificationListenerService() {
     }
 
     /** Maps updates this one notification all the way; its title is the distance, its text the street, its icon the arrow. */
+    @Suppress("DEPRECATION") // Bundle.get: the type of each field is not known.
     private fun forwardTurn(n: Notification) {
         val extras = n.extras ?: return
         val arrow = runCatching { n.getLargeIcon()?.loadDrawable(this)?.toBitmap(config = Bitmap.Config.ARGB_8888) }.getOrNull()
@@ -118,15 +131,22 @@ class WatchNotificationListener : NotificationListenerService() {
         val turn = nextTurn(
             extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
             extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty(),
-            side
-        ) ?: return
+            side,
+            extras.getCharSequence(SHORT_CRITICAL_TEXT)?.toString().orEmpty()
+        )
+        val fields = extras.keySet().sorted().mapNotNull { key -> (extras.get(key) as? CharSequence)?.let { "${key.removePrefix("android.")}: $it" } }
+        settings.mapsStatus.update {
+            MapsStatus(turn?.alert ?: "No direction found", (fields + "arrow: ${side ?: if (arrow == null) "none" else "unclear"}").joinToString("\n"), it?.lastSent)
+        }
+        if (turn == null) return
         if (turnTimer.isDue(turn, SystemClock.elapsedRealtime())) {
-            turns.trySend(Alert(alertTypeFor(MAPS, n.category), turn.alert.take(LsProtocol.MAX_ALERT_CHARS)))
+            turns.trySend(Alert(alertTypeFor(MAPS_PACKAGE, n.category), turn.alert.take(LsProtocol.MAX_ALERT_CHARS)))
         }
     }
 
     companion object {
-        private const val MAPS = "com.google.android.apps.maps"
+        /** Notification.EXTRA_SHORT_CRITICAL_TEXT, from Android 16. */
+        private const val SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         private const val TAG = "WatchNotificationListener"
         private const val DUPLICATE_WINDOW_MS = 5_000L
         private const val MIN_ALERT_INTERVAL_MS = 2_000L
