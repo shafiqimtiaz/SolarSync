@@ -25,6 +25,10 @@ class TrackRepository @Inject constructor(private val dao: TrackDao) {
 
     fun observePointsFor(workoutId: Long): Flow<List<TrackPoint>> = dao.observeFor(workoutId).map { list -> list.map { it.toDomain() } }
 
+    /** Every recorded track, by workout. */
+    suspend fun allTracks(): List<List<TrackPoint>> =
+        dao.getAll().groupBy { it.workoutId }.values.map { track -> track.map { it.toDomain() } }
+
     suspend fun countFor(workoutId: Long): Int = dao.countFor(workoutId)
 
     suspend fun deleteFor(workoutId: Long) = dao.deleteFor(workoutId)

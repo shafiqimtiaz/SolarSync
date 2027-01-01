@@ -1,6 +1,7 @@
 package com.solarsync.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -66,6 +67,7 @@ fun WorkoutDetailContent(
     today: LocalDate,
     modifier: Modifier = Modifier,
     track: List<TrackPoint> = emptyList(),
+    onOpenMap: (() -> Unit)? = null,
     onShareGpx: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
     onRename: ((String) -> Unit)? = null
@@ -89,7 +91,7 @@ fun WorkoutDetailContent(
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         DetailHeader(summary, today, onDelete, onRename)
         if (meters > 0) {
-            RoutePanel(track, hr, meters)
+            RoutePanel(track, hr, meters, onOpenMap)
             Row(Modifier.padding(start = 4.dp).semantics(mergeDescendants = true) {}) {
                 FitText(
                     String.format(Locale.ENGLISH, "%.2f", meters / 1000),
@@ -246,7 +248,7 @@ private fun DetailHeader(summary: WorkoutSummary, today: LocalDate, onDelete: ((
 
 /** The GPS track on a map, north up: violet at the lowest heart rate, red at the highest. Green starts, the ring ends. */
 @Composable
-private fun RoutePanel(track: List<TrackPoint>, hr: List<HeartRateEntity>, meters: Double) {
+private fun RoutePanel(track: List<TrackPoint>, hr: List<HeartRateEntity>, meters: Double, onOpen: (() -> Unit)?) {
     val spot = LocalSpotlight.current
     val bpm = remember(track, hr) { trackBpm(track, hr) }
     val low = bpm.filterNotNull().minOrNull()
@@ -258,6 +260,8 @@ private fun RoutePanel(track: List<TrackPoint>, hr: List<HeartRateEntity>, meter
             listOf(MapRoute(track, bpm)),
             Modifier.fillMaxWidth().height(312.dp).semantics { contentDescription = "Route of $km$byHeart" }
         )
+        // On top of the map, which would otherwise take the touches.
+        if (onOpen != null) Box(Modifier.matchParentSize().clickable(onClickLabel = "Open the map", onClick = onOpen))
         if (byHeart.isNotEmpty()) {
             Row(
                 Modifier
