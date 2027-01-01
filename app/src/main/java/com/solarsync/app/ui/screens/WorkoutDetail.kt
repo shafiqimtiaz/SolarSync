@@ -258,7 +258,8 @@ private fun RoutePanel(track: List<TrackPoint>, hr: List<HeartRateEntity>, meter
     Box(Modifier.fillMaxWidth().clip(PanelShape)) {
         RouteMap(
             listOf(MapRoute(track, bpm)),
-            Modifier.fillMaxWidth().height(312.dp).semantics { contentDescription = "Route of $km$byHeart" }
+            Modifier.fillMaxWidth().height(312.dp).semantics { contentDescription = "Route of $km$byHeart" },
+            foot = if (byHeart.isEmpty()) 0.dp else 24.dp
         )
         // On top of the map, which would otherwise take the touches.
         if (onOpen != null) Box(Modifier.matchParentSize().clickable(onClickLabel = "Open the map", onClick = onOpen))
