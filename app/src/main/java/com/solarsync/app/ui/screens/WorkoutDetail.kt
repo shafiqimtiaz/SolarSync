@@ -22,15 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -56,7 +48,6 @@ import com.solarsync.app.domain.durationText
 import com.solarsync.app.domain.formatCount
 import com.solarsync.app.domain.lineChartDescription
 import com.solarsync.app.domain.paceText
-import com.solarsync.app.domain.routeShape
 import com.solarsync.app.domain.trackBpm
 import com.solarsync.app.domain.trackDistanceMeters
 import com.solarsync.app.domain.trackSplits
@@ -68,7 +59,6 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 @Composable
 fun WorkoutDetailContent(
@@ -254,76 +244,29 @@ private fun DetailHeader(summary: WorkoutSummary, today: LocalDate, onDelete: ((
     }
 }
 
-/** Steps between the coolest and the hottest route colour. */
-private const val ROUTE_SHADES = 8
-
-/** The GPS track as a line, north up: violet at the lowest heart rate, red at the highest. Green starts, the ring ends. */
+/** The GPS track on a map, north up: violet at the lowest heart rate, red at the highest. Green starts, the ring ends. */
 @Composable
 private fun RoutePanel(track: List<TrackPoint>, hr: List<HeartRateEntity>, meters: Double) {
     val spot = LocalSpotlight.current
-    val shape = remember(track) { routeShape(track) }
     val bpm = remember(track, hr) { trackBpm(track, hr) }
     val low = bpm.filterNotNull().minOrNull()
     val high = bpm.filterNotNull().maxOrNull()
     val km = String.format(Locale.ENGLISH, "%.2f km", meters / 1000)
     val byHeart = if (low != null && high != null && low < high) ", coloured by heart rate from $low to $high bpm" else ""
-    Box(Modifier.fillMaxWidth().clip(PanelShape).background(spot.card)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(312.dp)
-                .semantics { contentDescription = "Route of $km$byHeart" }
-                .drawWithCache {
-                    val inset = 30.dp.toPx()
-                    val foot = 24.dp.toPx() // room for the heart-rate scale
-                    val left = shape.minOf { it.first }
-                    val top = shape.minOf { it.second }
-                    val wide = shape.maxOf { it.first } - left
-                    val tall = shape.maxOf { it.second } - top
-                    val scale = min((size.width - 2 * inset) / max(wide, 1f), (size.height - 2 * inset - foot) / max(tall, 1f))
-                    val at = shape.map { (x, y) ->
-                        Offset(size.width / 2 + (x - left - wide / 2) * scale, (size.height - foot) / 2 + (y - top - tall / 2) * scale)
-                    }
-                    // One path per stretch of the same shade, so a long track is still a few draws.
-                    val shades = bpm.map { b ->
-                        if (b == null || low == null || high == null || low == high) null
-                        else ((b - low) * (ROUTE_SHADES - 1f) / (high - low)).roundToInt()
-                    }
-                    val runs = ArrayList<Pair<Color, Path>>()
-                    for (i in 1..at.lastIndex) {
-                        if (i == 1 || shades[i] != shades[i - 1]) {
-                            val color = shades[i]?.let { lerp(spot.light, spot.heart, it / (ROUTE_SHADES - 1f)) } ?: spot.accentInk
-                            runs += color to Path().apply { moveTo(at[i - 1].x, at[i - 1].y) }
-                        }
-                        runs.last().second.lineTo(at[i].x, at[i].y)
-                    }
-                    val line = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    val dot = 8.dp.toPx()
-                    val ring = Stroke(4.dp.toPx())
-                    val cell = 36.dp.toPx()
-                    val hair = 1.dp.toPx()
-                    onDrawBehind {
-                        // A faint grid, centred, to give the line a ground.
-                        var x = size.width / 2 % cell
-                        while (x < size.width) {
-                            drawLine(spot.tile, Offset(x, 0f), Offset(x, size.height), hair)
-                            x += cell
-                        }
-                        var y = size.height / 2 % cell
-                        while (y < size.height) {
-                            drawLine(spot.tile, Offset(0f, y), Offset(size.width, y), hair)
-                            y += cell
-                        }
-                        runs.forEach { (color, path) -> drawPath(path, color, style = line) }
-                        drawCircle(spot.card, dot, at.last())
-                        drawCircle(spot.text, dot, at.last(), style = ring)
-                        drawCircle(spot.live, dot, at.first())
-                    }
-                }
+    Box(Modifier.fillMaxWidth().clip(PanelShape)) {
+        RouteMap(
+            listOf(MapRoute(track, bpm)),
+            Modifier.fillMaxWidth().height(312.dp).semantics { contentDescription = "Route of $km$byHeart" }
         )
         if (byHeart.isNotEmpty()) {
             Row(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp).clearAndSetSemantics {},
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp)
+                    .clip(CircleShape)
+                    .background(spot.card)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .clearAndSetSemantics {},
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("$low", style = SpotType.foot, color = spot.muted)

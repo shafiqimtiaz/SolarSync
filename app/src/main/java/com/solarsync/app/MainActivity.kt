@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.solarsync.app.settings.SettingsRepository
 import com.solarsync.app.ui.LocalIs24Hour
 import com.solarsync.app.ui.SolarSyncNavGraph
+import com.solarsync.app.ui.components.LocalStreetMaps
 import com.solarsync.app.ui.theme.SolarSyncTheme
 import com.solarsync.app.repository.SensorRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -70,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
-            CompositionLocalProvider(LocalIs24Hour provides is24h) {
+            CompositionLocalProvider(LocalIs24Hour provides is24h, LocalStreetMaps provides true) {
                 SolarSyncTheme(themeMode = themeMode, accent = accent) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         val navController = rememberNavController()

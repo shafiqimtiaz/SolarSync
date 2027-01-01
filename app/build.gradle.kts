@@ -17,6 +17,8 @@ android {
         versionCode = 52
         versionName = "1.37.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // MapLibre's native code is about 11 MB for each of these; phones are ARM.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -124,6 +126,7 @@ dependencies {
     // Phone-recorded workouts and Health Connect sync
     implementation(libs.play.services.location)
     implementation(libs.androidx.health.connect)
+    implementation(libs.maplibre)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

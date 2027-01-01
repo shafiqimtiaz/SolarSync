@@ -1350,6 +1350,7 @@ class ScreenshotTest {
             activeStartMs = millis(14, 0),
             activeDistanceMeters = 2_340.0,
             activeHeartRate = 112,
+            activeTrack = fakeTrack(fakeWorkouts().first().workout).take(170),
             onStartLive = {},
             onStopLive = {}
         )

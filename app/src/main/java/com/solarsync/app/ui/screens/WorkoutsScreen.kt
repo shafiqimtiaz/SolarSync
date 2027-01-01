@@ -101,6 +101,7 @@ fun WorkoutsScreen(
 ) {
     val workouts by viewModel.workouts.collectAsStateWithLifecycle()
     val active by liveModel.workout.collectAsStateWithLifecycle()
+    val activeTrack by liveModel.points.collectAsStateWithLifecycle()
     val distance by liveModel.distanceMeters.collectAsStateWithLifecycle()
     val heartRate by liveModel.heartRate.collectAsStateWithLifecycle()
     val kmAlert by liveModel.kmAlert.collectAsStateWithLifecycle()
@@ -127,6 +128,7 @@ fun WorkoutsScreen(
         onBack = onBack,
         activeStartMs = active?.startTime,
         activeDistanceMeters = distance,
+        activeTrack = activeTrack,
         activeHeartRate = heartRate,
         permissionDenied = permissionDenied,
         kmAlert = kmAlert,
@@ -178,6 +180,7 @@ fun WorkoutsContent(
     today: LocalDate = LocalDate.now(),
     activeStartMs: Long? = null,
     activeDistanceMeters: Double = 0.0,
+    activeTrack: List<TrackPoint> = emptyList(),
     activeHeartRate: Int? = null,
     permissionDenied: Boolean = false,
     kmAlert: Boolean = true,
@@ -244,6 +247,19 @@ fun WorkoutsContent(
                         )
                     } else if (onStartLive != null) {
                         StartWorkoutCard(onStartLive, permissionDenied, kmAlert, onKmAlert, shape)
+                    }
+                }
+                if (activeStartMs != null && activeTrack.size > 1) {
+                    item(key = "live-map", contentType = "map") {
+                        RouteMap(
+                            listOf(MapRoute(activeTrack)),
+                            Modifier
+                                .padding(vertical = 9.dp)
+                                .fillMaxWidth()
+                                .height(260.dp)
+                                .clip(RoundedCornerShape(SpotRadius))
+                                .semantics { contentDescription = "Your route so far" }
+                        )
                     }
                 }
                 itemsIndexed(walks, key = { _, walk -> "walk-${walk.startMs}" }, contentType = { _, _ -> "walk" }) { i, walk ->

@@ -84,6 +84,25 @@ fun trackBpm(points: List<TrackPoint>, readings: List<HeartRateEntity>): List<In
 /** How far a reading may be from a moment and still count as the heart rate then. */
 const val NEAR_READING_MS = 5 * 60_000L
 
+/** A stretch of a track, from point [first] to point [last], at one [heat]: 0 at the lowest heart rate, 1 at the highest. */
+data class RouteRun(val first: Int, val last: Int, val heat: Float?)
+
+/** Steps between the coolest and the hottest stretch, so a long track is still a few lines. */
+private const val HEAT_STEPS = 7
+
+/** Cuts a track into stretches of the same heat, from the heart rate at each of its points. */
+fun routeRuns(bpm: List<Int?>): List<RouteRun> {
+    val low = bpm.filterNotNull().minOrNull() ?: 0
+    val high = bpm.filterNotNull().maxOrNull() ?: 0
+    val heat = bpm.map { b -> if (b == null || low == high) null else ((b - low) * HEAT_STEPS.toFloat() / (high - low)).roundToInt() / HEAT_STEPS.toFloat() }
+    val runs = ArrayList<RouteRun>()
+    for (i in 1..heat.lastIndex) {
+        if (i > 1 && heat[i] == heat[i - 1]) runs[runs.lastIndex] = runs.last().copy(last = i)
+        else runs += RouteRun(i - 1, i, heat[i])
+    }
+    return runs
+}
+
 /** The track as flat metres (x to the east, y to the south) from its first point, for drawing. */
 fun routeShape(points: List<TrackPoint>): List<Pair<Float, Float>> {
     val origin = points.firstOrNull() ?: return emptyList()

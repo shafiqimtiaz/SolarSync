@@ -29,7 +29,7 @@ No account, no ads, no tracking.
 
 **Train with the phone and watch together**
 - Outdoor workouts with the phone's GPS and the watch's heart rate
-- Your route drawn in heart rate colours, with distance, pace and splits per km
+- Your route on a street map in heart rate colours, live while you record, with distance, pace and splits per km
 - A buzz on the watch every kilometre with your pace and heart rate
 - GPX export for other apps
 
@@ -47,7 +47,7 @@ No account, no ads, no tracking.
 **Keep your data**
 - Stored on your phone, with a full backup file, restore and CSV export
 - Optional sync to Health Connect, which SolarSync only writes to
-- Two features go online. Weather, on by default, sends your city or approximate location to [Open-Meteo](https://open-meteo.com); turn it off in Settings. Webhooks go only to the address you set. Android's own backup may also copy app data if you use it
+- Three features go online. Weather, on by default, sends your city or approximate location to [Open-Meteo](https://open-meteo.com); turn it off in Settings. Street maps load from [OpenFreeMap](https://openfreemap.org) when you view a route, which tells it the area you look at; the route itself stays on your phone. Webhooks go only to the address you set. Android's own backup may also copy app data if you use it
 
 ## What you need
 
